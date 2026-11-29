@@ -9,7 +9,6 @@ const STORAGE_SCHEMA_KEY = 'audioTool.storageSchemaVersion'
 const STORAGE_SCHEMA_VERSION = 4
 const RECOVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 const RECOVERY_KINDS = new Set(['project', 'record', 'favorite', 'record-project-link', 'legacy-recent'])
-const projectWiring = require('./project-wiring')
 let normalizedRecordSource
 let normalizedRecords = []
 let recordSignatureIndex = new Map()
@@ -917,7 +916,7 @@ function getProjectRecordView(record, projectId) {
   return view
 }
 
-function isValidStoredWiringSchedule(value) {
+function isValidStoredWiringSchedule(value, projectWiring) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || value.version !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0
     || !Number.isSafeInteger(value.nextNumber) || value.nextNumber < 1
@@ -959,7 +958,7 @@ function isValidStoredWiringSchedule(value) {
   return true
 }
 
-function readProjectWiringStorage(projectId) {
+function readProjectWiringStorage(projectId, projectWiring = require('./project-wiring')) {
   const projectsResult = readStorageValue(PROJECTS_KEY, [])
   if (!projectsResult.ok) return { ok: false, project: null, schedule: null, error: '读取项目布线失败，请检查本地存储' }
   if (!Array.isArray(projectsResult.value)) {
@@ -972,7 +971,7 @@ function readProjectWiringStorage(projectId) {
   }
   const project = { id: rawProject.id, name: rawProject.name }
   if (Object.prototype.hasOwnProperty.call(rawProject, 'wiringSchedule')
-    && !isValidStoredWiringSchedule(rawProject.wiringSchedule)) {
+    && !isValidStoredWiringSchedule(rawProject.wiringSchedule, projectWiring)) {
     return { ok: false, project, schedule: null, error: '项目布线数据格式或版本异常，已阻止覆盖' }
   }
   return {
@@ -1002,7 +1001,8 @@ function saveProjectWiring(projectId, command, expectedRevision) {
   if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
     return { ok: false, project: null, schedule: null, error: '缺少有效的布线版本号，请刷新项目后重试' }
   }
-  const current = readProjectWiringStorage(projectId)
+  const projectWiring = require('./project-wiring')
+  const current = readProjectWiringStorage(projectId, projectWiring)
   if (!current.ok) return current
   if (current.schedule.revision !== expectedRevision) {
     return { ok: false, project: current.project, schedule: current.schedule, error: '项目布线已在其他页面更新，请刷新后重试' }

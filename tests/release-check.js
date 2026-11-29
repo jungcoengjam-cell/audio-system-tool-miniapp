@@ -416,6 +416,7 @@ const auditRegressionScripts = [
   'record-write-recovery-regression.cjs',
   'record-write-journal-public-regression.cjs',
   'favorite-direct-entry-regression.cjs',
+  'lighting-workspace-lazy-load-regression.cjs',
   'record-storage-refactor-regression.cjs',
   'homepage-refactor-2026-10-18/projects-storage-recovery.cjs',
   'homepage-refactor-2026-10-18/projects-context-lifecycle.cjs',

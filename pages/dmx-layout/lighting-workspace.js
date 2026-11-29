@@ -1,5 +1,3 @@
-const { calculateDmxAddressPlan, UNIVERSE_LABELS } = require('../../utils/dmx-address')
-const { stageLightingProductIndex } = require('../../data/stage-lighting')
 const records = require('../../utils/records')
 
 const WORKSPACE_KEY = 'audioTool.dmxLightingWorkspace.v2'
@@ -138,35 +136,7 @@ function calculateEngineInput(scheme) {
   if (!['auto', 'manual'].includes(preferences.allocationMode)) {
     return { valid: false, error: '编址方式无效，已阻止保存。' }
   }
-  const groups = preferences.groups.map((group, index) => {
-    const fixtureModel = String(group.fixtureModel || '').trim()
-    const knownFixture = stageLightingProductIndex.get(fixtureModel)
-    const fixtureSource = group.fixtureSource === 'library'
-      ? 'library'
-      : group.fixtureSource === 'custom'
-        ? 'custom'
-        : knownFixture ? 'library' : 'custom'
-    const channelCount = Number(group.channelCount)
-    if (fixtureSource === 'library') {
-      if (!knownFixture || !knownFixture.channelModes.includes(channelCount)) {
-        return { invalid: `第 ${index + 1} 组的型号或通道模式不在灯具库中，已阻止保存。` }
-      }
-    }
-    if (preferences.allocationMode === 'manual' && !UNIVERSE_LABELS.includes(String(group.targetUniverse || '').toUpperCase())) {
-      return { invalid: `第 ${index + 1} 组的起排域无效，已阻止保存。` }
-    }
-    return {
-      ...group,
-      id: scheme.groupIds[index] || `validation-group-${index + 1}`,
-      fixtureModel: group.fixtureSource === 'custom'
-        || (!group.fixtureSource && !stageLightingProductIndex.has(fixtureModel))
-        ? ''
-        : fixtureModel,
-    }
-  })
-  const invalid = groups.find((group) => group?.invalid)
-  if (invalid) return { valid: false, error: invalid.invalid }
-  if (!groups.length) {
+  if (!preferences.groups.length) {
     const startAddress = Number(preferences.startAddressText)
     if (!Number.isInteger(startAddress) || startAddress < 1 || startAddress > 512) {
       return { valid: false, error: '起始地址必须是 1 至 512 的整数。' }
@@ -195,6 +165,36 @@ function calculateEngineInput(scheme) {
       },
     }
   }
+  const { stageLightingProductIndex } = require('../../data/stage-lighting')
+  const { calculateDmxAddressPlan, UNIVERSE_LABELS } = require('../../utils/dmx-address')
+  const groups = preferences.groups.map((group, index) => {
+    const fixtureModel = String(group.fixtureModel || '').trim()
+    const knownFixture = stageLightingProductIndex.get(fixtureModel)
+    const fixtureSource = group.fixtureSource === 'library'
+      ? 'library'
+      : group.fixtureSource === 'custom'
+        ? 'custom'
+        : knownFixture ? 'library' : 'custom'
+    const channelCount = Number(group.channelCount)
+    if (fixtureSource === 'library') {
+      if (!knownFixture || !knownFixture.channelModes.includes(channelCount)) {
+        return { invalid: `第 ${index + 1} 组的型号或通道模式不在灯具库中，已阻止保存。` }
+      }
+    }
+    if (preferences.allocationMode === 'manual' && !UNIVERSE_LABELS.includes(String(group.targetUniverse || '').toUpperCase())) {
+      return { invalid: `第 ${index + 1} 组的起排域无效，已阻止保存。` }
+    }
+    return {
+      ...group,
+      id: scheme.groupIds[index] || `validation-group-${index + 1}`,
+      fixtureModel: group.fixtureSource === 'custom'
+        || (!group.fixtureSource && !stageLightingProductIndex.has(fixtureModel))
+        ? ''
+        : fixtureModel,
+    }
+  })
+  const invalid = groups.find((group) => group?.invalid)
+  if (invalid) return { valid: false, error: invalid.invalid }
   const result = calculateDmxAddressPlan({
     startAddress: preferences.startAddressText,
     allocationMode: preferences.allocationMode,
