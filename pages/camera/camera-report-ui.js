@@ -1,5 +1,5 @@
 const { vibrate } = require('../../utils/haptics')
-const { isPageContextCurrent } = require('../../utils/report-image-actions')
+const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-image-actions')
 const nativeImagePreview = require('../native-image-preview')
 
 const PREVIEW_CLOSE_DURATION = 320
@@ -84,21 +84,6 @@ function cancelCameraReportUi(page) {
 function showToast(title) {
   if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') {
     wx.showToast({ title, icon: 'none' })
-  }
-}
-
-function accessLocalImage(path, onSuccess, onFailure) {
-  try {
-    const fileSystem = typeof wx !== 'undefined' && typeof wx.getFileSystemManager === 'function'
-      ? wx.getFileSystemManager()
-      : null
-    if (!fileSystem || typeof fileSystem.access !== 'function') {
-      onFailure()
-      return
-    }
-    fileSystem.access({ path, success: onSuccess, fail: onFailure })
-  } catch (error) {
-    onFailure()
   }
 }
 

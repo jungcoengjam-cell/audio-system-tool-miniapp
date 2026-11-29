@@ -488,7 +488,7 @@ function addCameraMountGuidance(result) {
 }
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     inputTabs: CAMERA_INPUT_TABS,
     inputTabIndex: 0,
@@ -648,14 +648,6 @@ Page({
       captureEditorBaseline(this)
       finishInitialization({ model: camera.model })
     })
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   onShow() {

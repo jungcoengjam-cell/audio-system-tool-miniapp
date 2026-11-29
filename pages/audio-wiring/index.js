@@ -442,7 +442,7 @@ function buildSelectorOptions(options, side, outputId) {
 }
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     outputOptions: OUTPUT_OPTIONS,
     inputOptions: INPUT_OPTIONS,
@@ -769,14 +769,6 @@ Page({
 
   getEditorPreferences() {
     return serializeWiringPreferences(this.data)
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   getRecordPayload() {

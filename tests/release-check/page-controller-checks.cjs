@@ -132,8 +132,8 @@ function createPageControllerChecks(context) {
       'SPL 转发与保存必须在无缓存、生成中、检查缓存或计算待定时禁用',
     )
     assert(splJs.includes('generateResultReportImage()')
-      && splJs.includes('wx.getFileSystemManager()')
-      && splJs.includes('fileSystem.access({ path, success: showCached, fail: regenerate })')
+      && splJs.includes("require('../../utils/report-image-actions')")
+      && splJs.includes('accessLocalImage(path, showCached, regenerate)')
       && !splJs.includes('updateShareImageLayout')
       && !splJs.includes('shareImageFrameStyle')
       && !splJs.includes('updateShareImageScrollStyle')

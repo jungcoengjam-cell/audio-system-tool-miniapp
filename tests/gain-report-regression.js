@@ -3,6 +3,7 @@
 const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
+const expandWxss = require('./helpers/expand-wxss.cjs')
 
 const root = path.resolve(__dirname, '..')
 const preferencesKey = 'audioTool.gainStructure.preferences'
@@ -524,7 +525,7 @@ assert.throws(() => calculateResultReportHeight({
 
 const pageSource = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.js'), 'utf8')
 const wxml = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxml'), 'utf8')
-const wxss = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxss'), 'utf8')
+const wxss = expandWxss(path.join(root, 'pages/gain-structure/gain-structure.wxss'))
 const railStart = wxml.indexOf('<view class="action-rail"')
 const railEnd = wxml.indexOf('\n    </view>', railStart)
 const railBlock = railStart >= 0 && railEnd > railStart

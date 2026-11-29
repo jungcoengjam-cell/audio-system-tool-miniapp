@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
+const expandWxss = require('../helpers/expand-wxss.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const baseline = require('./ui-test-first.json')
@@ -32,6 +33,7 @@ function hasLocalSvgMask(rule) {
 
 function assertSharedActionIconCascade() {
   const globalStyles = read('app.wxss')
+  const sharedActionStyles = read('styles/calculator-action-rail-shared.wxss')
   const consolidatedPages = [
     'pages/cable/cable.wxss',
     'pages/gain-structure/gain-structure.wxss',
@@ -48,6 +50,26 @@ function assertSharedActionIconCascade() {
       assert.equal(cssRuleBody(read(relativePath), `.${icon}`), '',
         `${relativePath} must use the shared .${icon} rule from app.wxss`)
     }
+  }
+
+  assert(sharedActionStyles.includes('ISC License') && sharedActionStyles.includes('The MIT License (MIT)'),
+    'the shared action icon file must retain both upstream license notices')
+  for (const relativePath of ['pages/limiter/limiter.wxss', 'pages/gain-structure/gain-structure.wxss']) {
+    const source = read(relativePath)
+    const sharedImport = '@import "../../styles/calculator-action-rail-shared.wxss";'
+    const sharedImportLines = source.split(/\r?\n/)
+      .filter((line) => line.trim() === sharedImport)
+    const sharedImportIndex = source.indexOf(sharedImport)
+    const firstLocalRuleIndex = source.search(/(?:^|\n)\s*[.#][^{]+\{/)
+    assert.equal(sharedImportLines.length, 1,
+      `${relativePath} must import the shared action rail exactly once`)
+    assert(sharedImportIndex >= 0 && firstLocalRuleIndex > sharedImportIndex,
+      `${relativePath} must import shared action rail styles before page-local rules`)
+    const expanded = expandWxss(path.join(root, relativePath)).replace(/\s+/g, '')
+    assert(expanded.includes('.action-button.action-button{box-sizing:border-box;display:flex;'),
+      `${relativePath} does not receive the shared action button rule through WXSS imports`)
+    assert(expanded.includes('.action-icon{position:relative;display:flex;'),
+      `${relativePath} does not receive the shared action icon rule through WXSS imports`)
   }
 
   const audioStyles = read('pages/audio-wiring/index.wxss')
@@ -800,7 +822,10 @@ for (const [relativePath, expectedHash] of Object.entries({
       && source.includes('class="share-image" src="{{resultReportImagePath}}" mode="widthFix"')
       && source.includes('bindtap="previewResultReportImage"')
       && !source.includes('share-image-frame')
-      && controller.includes('fileSystem.access({ path, success: showCached, fail: regenerate })')
+      && controller.includes("require('../../utils/report-image-actions')")
+      && controller.includes('const showCached = () => {')
+      && controller.includes('const regenerate = () => {')
+      && controller.includes('accessLocalImage(path, showCached, regenerate)')
       && !controller.includes('updateShareImageLayout')
       && !controller.includes('shareImageFrameStyle')
       && styles.includes('.share-image{display:block;max-width:100%;max-height:none;flex:none}'),
@@ -879,7 +904,7 @@ for (const [relativePath, expectedHash] of Object.entries({
       && pageController.includes('...gainProjectMethods'),
     'gain page must compose its project controller methods')
     const controller = `${pageController}\n${projectController}`
-    const styles = read('pages/gain-structure/gain-structure.wxss')
+    const styles = expandWxss(path.join(root, 'pages/gain-structure/gain-structure.wxss'))
     const hasWxmlClass = (className) => [...source.matchAll(/class="([^"]*)"/g)]
       .some((match) => match[1].split(/\s+/).includes(className))
     assert(source.indexOf('class="result-pane"') < source.indexOf('class="input-pane"'),

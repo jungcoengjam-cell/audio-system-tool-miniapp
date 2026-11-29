@@ -25,7 +25,7 @@ const {
   addRecordToProject, createProject, getProjectRecordView, getRecordById, getRecordByPayload, getWorkspaceSnapshot,
 } = require('../../utils/records')
 const { drawAndExportReport } = require('../../utils/report-canvas')
-const { isPageContextCurrent } = require('../../utils/report-image-actions')
+const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-image-actions')
 const {
   REPORT_CANVAS_ID, REPORT_WIDTH, buildResultReportPayload, getExportDimensions,
 } = require('../../utils/result-report')
@@ -266,7 +266,7 @@ const limiterProjectMethods = createLimiterProjectMethods({
 })
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     selectedAmplifier: null, selectedSpeaker: null,
     counts: [1, 2, 3, 4],
@@ -362,14 +362,6 @@ Page({
       if (this._pageVisible && view.hasValidResult) syncPageFavorite(this)
       finishInitialization({ valid: view.hasValidResult })
     })
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   onShow() {
@@ -1082,11 +1074,7 @@ Page({
           if (this.isShareSheetActionAvailable()) this.generateResultReportImage()
         })
       }
-      try {
-        const fileSystem = typeof wx.getFileSystemManager === 'function' ? wx.getFileSystemManager() : null
-        if (!fileSystem || typeof fileSystem.access !== 'function') return regenerate()
-        fileSystem.access({ path, success: showCached, fail: regenerate })
-      } catch (error) { regenerate() }
+      accessLocalImage(path, showCached, regenerate)
     })
   },
 

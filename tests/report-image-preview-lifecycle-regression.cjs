@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const { createEnvironment } = require('./p2-safety/harness.cjs')
 const nativeImagePreview = require('../pages/native-image-preview')
+const { accessLocalImage } = require('../utils/report-image-actions')
 
 const delay = (ms = 8) => new Promise((resolve) => setTimeout(resolve, ms))
 const clone = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
@@ -424,6 +425,42 @@ async function verifyHelperTimeout() {
   assert.equal(page._nativeImagePreview, null)
 }
 
+function verifyLocalImageAccessCallbacks() {
+  const previousWx = global.wx
+  const path = 'wxfile://cached-report.png'
+  let succeeded = 0
+  let failed = 0
+  const onSuccess = () => { succeeded += 1 }
+  const onFailure = () => { failed += 1 }
+  const access = (wx) => {
+    global.wx = wx
+    accessLocalImage(path, onSuccess, onFailure)
+  }
+
+  try {
+    access({ getFileSystemManager: () => ({ access: (options) => {
+      assert.equal(options.path, path)
+      options.success()
+    } }) })
+    assert.deepEqual([succeeded, failed], [1, 0], 'cached local image access calls the success callback')
+
+    access({ getFileSystemManager: () => ({ access: (options) => options.fail() }) })
+    assert.deepEqual([succeeded, failed], [1, 1], 'failed local image access calls the failure callback')
+
+    delete global.wx
+    accessLocalImage(path, onSuccess, onFailure)
+    access({})
+    access({ getFileSystemManager: () => ({}) })
+    access({ getFileSystemManager: () => { throw new Error('filesystem manager unavailable') } })
+    access({ getFileSystemManager: () => ({ access() { throw new Error('filesystem access unavailable') } }) })
+    assert.deepEqual([succeeded, failed], [1, 6],
+      'missing filesystem APIs and synchronous access errors fall back through the failure callback')
+  } finally {
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+}
+
 async function verifyAllShareEntrances() {
   const names = ['cable', 'camera', 'gain', 'dmx-address', 'led', 'project-wiring',
     'dmx-layout', 'limiter', 'spl', 'audio-wiring']
@@ -497,6 +534,7 @@ async function verifyRouteLateFailures() {
 }
 
 async function run() {
+  verifyLocalImageAccessCallbacks()
   const routes = []
   routes.push(await verifyRouteReturn('cable', 'immediate'))
   for (const name of ['camera', 'gain', 'dmx-address', 'led', 'project-wiring', 'dmx-layout', 'limiter', 'spl', 'audio-wiring']) {

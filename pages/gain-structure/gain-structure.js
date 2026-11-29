@@ -6,7 +6,7 @@ const { amplifierInputStages } = require('../../data/amplifier-input-stages')
 const { calculateGainStructure, voltageToDbu } = require('../../utils/gain-structure')
 const { readPreferences, removePreferences, writePreferences } = require('../../utils/preferences')
 const { vibrate } = require('../../utils/haptics')
-const { isPageContextCurrent } = require('../../utils/report-image-actions')
+const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-image-actions')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 const {
@@ -384,7 +384,7 @@ const gainProjectMethods = createGainProjectMethods({
 })
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     amplifierCategories,
     ...buildAmplifierState(-1),
@@ -483,14 +483,6 @@ Page({
       }
       finishInitialization({ valid: Boolean(result?.valid), hasSavedDraft })
     })
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   onShow() {
@@ -1138,11 +1130,7 @@ Page({
               && this.getResultReportSignature() === signature) this.generateResultReportImage()
           })
         }
-        try {
-          const fileSystem = typeof wx.getFileSystemManager === 'function' ? wx.getFileSystemManager() : null
-          if (!fileSystem || typeof fileSystem.access !== 'function') return regenerate()
-          fileSystem.access({ path, success: showCached, fail: regenerate })
-        } catch (error) { regenerate() }
+        accessLocalImage(path, showCached, regenerate)
       })
       return true
     }

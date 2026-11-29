@@ -362,7 +362,7 @@ function buildPreferences(state) {
 finishLedScreenModuleLoad()
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   ...ledOperationMethods,
   ...ledProjectMethods,
   data: {
@@ -474,14 +474,6 @@ Page({
 
   getEditorPreferences(state = this.data) {
     return buildPreferences(state)
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   onHide() {

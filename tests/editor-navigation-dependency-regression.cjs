@@ -152,6 +152,7 @@ function captureNavigationTrace(methods, requestEditorLeave) {
 function makeRequestSpy() {
   const spy = function requestEditorLeaveSpy(page, options) {
     spy.calls.push({ page, options })
+    return spy.returnValue
   }
   spy.calls = []
   return spy
@@ -230,18 +231,37 @@ run('guard close path navigates back exactly once and missing session does nothi
   assert.equal(spy.calls.length, 0)
 })
 
-run('all seven real pages pass their imported leave action into the navigation factory', () => {
+run('all seven real pages share editor action methods with their navigation methods', () => {
   const originalLoad = require('node:module')._load
   const realActions = require(actionsPath)
   for (const relativePath of pageFiles) {
     const source = fs.readFileSync(path.join(root, relativePath), 'utf8')
-    assert.match(source, /\.\.\.createEditorNavigationMethods\(requestEditorLeave\)/, relativePath)
+    assert.match(source, /\.\.\.createEditorNavigationMethods\(requestEditorLeave, saveEditorRecordAction\)/, relativePath)
     const spy = makeRequestSpy()
-    const actionExports = { ...realActions, requestEditorLeave: spy }
+    const saveSpy = (page, saveAs) => {
+      saveSpy.calls.push({ page, saveAs })
+      return saveAs ? 'saved-as' : 'saved'
+    }
+    saveSpy.calls = []
+    spy.returnValue = 'left'
+    const actionExports = { ...realActions, requestEditorLeave: spy, saveEditorRecord: saveSpy }
     const definition = loadPageDefinition(relativePath, actionExports)
     assert.equal(typeof definition.onEditorNavigationBeforeLeave, 'function', relativePath)
     assert.equal(typeof definition.onEditorNavigationAfterLeave, 'function', relativePath)
+    assert.equal(typeof definition.saveEditorContext, 'function', relativePath)
+    assert.equal(typeof definition.leaveEditorContext, 'function', relativePath)
 
+    const actionPage = makePage(definition)
+    assert.equal(actionPage.saveEditorContext({ currentTarget: { dataset: { saveAs: 'true' } } }), 'saved-as', relativePath)
+    assert.equal(actionPage.saveEditorContext({}), 'saved', relativePath)
+    assert.deepEqual(saveSpy.calls, [
+      { page: actionPage, saveAs: true },
+      { page: actionPage, saveAs: false },
+    ], `${relativePath}: saveAs and page receiver are preserved`)
+    assert.equal(actionPage.leaveEditorContext(), 'left', relativePath)
+    assert.equal(spy.calls[spy.calls.length - 1].page, actionPage, `${relativePath}: leave receiver is preserved`)
+
+    spy.calls.length = 0
     const page = makePage(definition)
     page.onEditorNavigationBeforeLeave()
     assert.equal(page._editorNativeLeavePending, true, relativePath)

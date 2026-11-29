@@ -125,7 +125,7 @@ const cableProjectMethods = createCableProjectMethods({
   })
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     modes: [
       { key: 'constant', label: '定压广播', subtitle: '100 V 广播喇叭线' },
@@ -194,14 +194,6 @@ Page({
         this._favoriteSyncedSinceLoad = true
       }
     })
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   onShow() {

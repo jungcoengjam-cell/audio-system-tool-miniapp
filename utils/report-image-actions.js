@@ -1,5 +1,20 @@
 const { vibrate } = require('./haptics')
 
+function accessLocalImage(path, onSuccess, onFailure) {
+  try {
+    const fileSystem = typeof wx !== 'undefined' && typeof wx.getFileSystemManager === 'function'
+      ? wx.getFileSystemManager()
+      : null
+    if (!fileSystem || typeof fileSystem.access !== 'function') {
+      onFailure()
+      return
+    }
+    fileSystem.access({ path, success: onSuccess, fail: onFailure })
+  } catch (error) {
+    onFailure()
+  }
+}
+
 function getCurrentPage() {
   if (typeof getCurrentPages !== 'function') return { supported: false, page: null }
   try {
@@ -83,6 +98,7 @@ function saveGeneratedImage(imagePath, options = {}) {
 }
 
 module.exports = {
+  accessLocalImage,
   isPageContextCurrent,
   previewGeneratedImage,
   saveGeneratedImage,

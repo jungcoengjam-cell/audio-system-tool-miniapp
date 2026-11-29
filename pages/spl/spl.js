@@ -12,7 +12,7 @@ const {
 const { vibrate } = require('../../utils/haptics')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
-const { isPageContextCurrent } = require('../../utils/report-image-actions')
+const { accessLocalImage, isPageContextCurrent, saveGeneratedImage } = require('../../utils/report-image-actions')
 const {
   cancelResultReportGeneration,
   createResultReportData,
@@ -28,9 +28,6 @@ const {
   getExportDimensions,
 } = require('./spl-report')
 const { drawAndExportReport } = require('../../utils/report-canvas')
-const {
-  saveGeneratedImage,
-} = require('../../utils/report-image-actions')
 const {
   buildCatalogCategories,
   buildCatalogOptions,
@@ -202,7 +199,7 @@ const splProjectMethods = createSplProjectMethods({
 })
 
 Page({
-  ...createEditorNavigationMethods(requestEditorLeave),
+  ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     selectedSpeaker: speakerOptions[defaultSpeakerIndex],
     speakerCategories,
@@ -319,14 +316,6 @@ Page({
       }
       finishInitialization({ speaker: pageState.selectedSpeaker?.model || '' })
     })
-  },
-
-  saveEditorContext(event) {
-    return saveEditorRecordAction(this, event?.currentTarget?.dataset?.saveAs === 'true')
-  },
-
-  leaveEditorContext() {
-    return requestEditorLeave(this)
   },
 
   onShow() {
@@ -903,11 +892,7 @@ Page({
             if (isCurrent(revision)) this.generateResultReportImage()
           })
         }
-        try {
-          const fileSystem = typeof wx.getFileSystemManager === 'function' ? wx.getFileSystemManager() : null
-          if (!fileSystem || typeof fileSystem.access !== 'function') return regenerate()
-          fileSystem.access({ path, success: showCached, fail: regenerate })
-        } catch (error) { regenerate() }
+        accessLocalImage(path, showCached, regenerate)
       })
       return true
     }

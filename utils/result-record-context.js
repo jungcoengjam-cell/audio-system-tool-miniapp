@@ -236,8 +236,8 @@ function attachResultEditor(page, moduleKey, options = {}) {
   return session
 }
 
-function createEditorNavigationMethods(requestEditorLeave) {
-  return {
+function createEditorNavigationMethods(requestEditorLeave, saveEditorRecord) {
+  const methods = {
     onEditorNavigationBeforeLeave() {
       if (this._editorGuardClosingForNavigation) return
       this._editorNativeLeavePending = true
@@ -260,6 +260,15 @@ function createEditorNavigationMethods(requestEditorLeave) {
       })
     },
   }
+  if (typeof saveEditorRecord === 'function') {
+    methods.saveEditorContext = function saveEditorContext(event) {
+      return saveEditorRecord(this, event?.currentTarget?.dataset?.saveAs === 'true')
+    }
+    methods.leaveEditorContext = function leaveEditorContext() {
+      return requestEditorLeave(this)
+    }
+  }
+  return methods
 }
 
 function currentPreferences(page) {
