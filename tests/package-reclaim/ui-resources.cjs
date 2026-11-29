@@ -1082,9 +1082,10 @@ for (const [relativePath, expectedHash] of Object.entries({
       assert(placementController.includes('showCrossTargetFeedback(wx, fixture, from)')
         && placementController.includes("const title = '到' + from + '撤出'")
         && placementController.includes("showPlacementModal(wx, fixture.addressText + ' 已在' + from + '，位置保持不变。请到' + from + '单击撤出。')")
-        && placementController.includes("if (!saved) wx.showToast({ title: '撤出未保存', icon: 'none' })")
+        && placementController.includes('if (!saved) {')
+        && placementController.includes("title: isCurrentTarget ? '撤出未保存' : '位置未保存'")
         && !placementController.includes('placementNotice'),
-      'cross-target source and failed withdrawal feedback remain visible without a shifting inline row')
+      'cross-target source and target-specific save-failure feedback remain visible without a shifting inline row')
       assert(placementController.includes('wx.showActionSheet({')
         && placementController.includes("title: '按地址排序'")
         && placementController.includes("title: '清空当前灯杆'")

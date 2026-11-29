@@ -479,7 +479,7 @@ button.placement-clear-rod-button{border-color:var(--theme-divider,#d8d8dd);back
 .placement-actions{display:flex;flex:0 0 auto;gap:6px}
 .rod-inline-error{margin:5px 0 0 67px;padding:6px 8px;border-radius:7px;background:rgba(220,55,55,.1);color:#a5231d;font-size:10px;line-height:1.4;overflow-wrap:anywhere}
 .layout-page.dark-mode .rod-inline-error{color:#ff8b83}
-.overview-tick-selected{z-index:3;width:5px;height:15px;top:-4px;box-shadow:0 0 0 3px rgba(0,122,255,.18)}
+.overview-tick.overview-tick-selected{top:50%;z-index:4;box-sizing:border-box;width:9px;height:9px;border:1.5px solid var(--theme-surface,#fff);border-radius:2px;background:var(--theme-accent,#007aff)!important;box-shadow:0 0 0 1px var(--theme-text,#1d1d1f);transform:translate(-50%,-50%) rotate(45deg)}
 .reduction-overlay{animation:dialog-overlay-in .16s ease-out}
 .reduction-card{animation:dialog-in .2s cubic-bezier(.2,.8,.2,1)}
 .sheet-closing{animation:sheet-out .18s ease-in forwards!important}
@@ -590,13 +590,15 @@ button.placement-tool-button,button.placement-search-toggle{min-width:44px;heigh
 button.placement-search-toggle{width:44px;padding:0;font-size:20px;font-weight:400}
 .placement-preview-top{min-width:0;flex:0 0 auto}
 .rod-overview{margin:0 12px;padding:0;background:transparent}
-.overview-caption{display:flex;min-width:0;margin:0 2px 3px;align-items:center;justify-content:space-between;gap:8px;color:var(--theme-text-secondary,#54545a);font-size:10px;line-height:13px}
-.overview-caption text:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.overview-track{height:10px;margin:0;border:1px solid var(--theme-divider,#d8d8dd);border-radius:5px;background:var(--theme-control,#f2f2f7)}
+.overview-caption{display:flex;min-width:0;margin:0 2px 4px;align-items:center;justify-content:flex-start;gap:8px;color:var(--theme-text-secondary,#54545a);font-size:10px;line-height:13px}
+.overview-caption .overview-rod-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+.overview-caption .overview-selected-caption{box-sizing:border-box;max-width:48%;margin:0 8px;padding:1px 5px;overflow:hidden;border:1px solid var(--theme-accent,#007aff);border-radius:999px;background:var(--theme-accent-soft,#eaf3ff);color:var(--theme-accent-text,#005eb8);font-size:11px;font-weight:700;line-height:14px;text-overflow:ellipsis;white-space:nowrap;flex:0 0 auto}
+.overview-caption .overview-rod-count{margin-left:auto;flex:0 0 auto;white-space:nowrap}
+.overview-track{height:10px;margin:0;overflow:visible;border:1px solid var(--theme-divider,#d8d8dd);border-radius:5px;background:var(--theme-control,#f2f2f7)}
 .overview-rail{top:3px}
-.overview-tick{top:0;height:8px}
+.overview-tick{top:1px;height:8px}
 .overview-empty{top:-2px;font-size:8px}
-.placement-preview-strip{height:48px;margin:3px 0 2px}
+.placement-preview-strip{height:48px;margin:4px 0 2px}
 .preview-track{height:46px;padding:0 8px}
 .preview-rail{top:10px;right:10px;left:10px;height:4px}
 .preview-light-column{width:48px;height:46px;flex-basis:48px}

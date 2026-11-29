@@ -55,7 +55,11 @@
       <view wx:if="{{placementSearchExpanded}}" class="placement-search"><text>⌕</text><input value="{{placementFilterText}}" placeholder="搜索地址、灯具组或型号" confirm-type="search" bindinput="onPlacementFilterInput" /></view>
       <view class="placement-preview-top">
         <view wx:if="{{selectedRodId}}" class="rod-overview">
-          <view class="overview-caption"><text>{{selectedRodName}}</text><text>{{selectedRodCount}} 台</text></view>
+          <view class="overview-caption">
+            <text class="overview-rod-name">{{selectedRodName}}</text>
+            <text wx:if="{{currentRodSelectedAddress}}" class="overview-selected-caption">已选 {{currentRodSelectedAddress}}</text>
+            <text class="overview-rod-count">{{selectedRodCount}} 台</text>
+          </view>
           <view class="overview-track">
             <view class="overview-rail"></view>
             <view wx:for="{{previewItems}}" wx:key="id" class="overview-tick {{item.id === selectedFixtureId ? 'overview-tick-selected' : ''}}" style="left: {{item.t * 100}}%; background: {{item.color}}"></view>

@@ -1,6 +1,7 @@
 'use strict'
 
 const assert = require('node:assert/strict')
+const { mock } = require('node:test')
 const { createRuntime, clone, model, stageLightingProductIndex } = require('./dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
 
 const cases = []
@@ -28,6 +29,164 @@ function currentScheme(runtime, contextId) {
   assert.equal(latest.ok, true, 'Expected the current synthetic workspace to remain readable')
   return latest.scheme
 }
+function currentRevision(runtime, contextId) {
+  const latest = runtime.workspace.readLightingWorkspace(contextId)
+  assert.equal(latest.ok, true, 'Expected the current synthetic workspace to remain readable')
+  return latest.revision
+}
+function withControlledClock(body) {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  try {
+    return body({ advance: milliseconds => mock.timers.tick(milliseconds) })
+  } finally {
+    mock.timers.reset()
+  }
+}
+function withVibrationSpy(body) {
+  const originalVibrateShort = global.wx.vibrateShort
+  const vibrationTypes = []
+  global.wx.vibrateShort = options => vibrationTypes.push(options && options.type)
+  try {
+    return body(vibrationTypes)
+  } finally {
+    global.wx.vibrateShort = originalVibrateShort
+  }
+}
+function placementRow(page, fixtureId) {
+  return (page.data.placementGroups || []).flatMap(group => group.fixtures || [])
+    .find(fixture => fixture.id === String(fixtureId))
+}
+function assertSelectedRodPreview(page, selectedFixture, rodId, expectedFixtureIds) {
+  assert.equal(page.data.selectedRodId, rodId, 'The preview belongs to the active rod')
+  assert.equal(page.data.selectedRodCount, expectedFixtureIds.length, 'The rod count reflects the visible preview')
+  assert.deepEqual(page.data.previewItems.map(item => item.id).sort(),
+    expectedFixtureIds.slice().sort(),
+    'The rod preview contains the expected fixture identities')
+  assert.equal(page.data.currentRodSelectedAddress, selectedFixture.addressText,
+    'The selected address is visible in the current rod summary')
+  assert.equal(placementRow(page, selectedFixture.stableId)?.placedOnSelectedTarget, true,
+    'The selected fixture row reflects its active-target preview state')
+}
+
+test('placement search filters the cached priority and remaining groups without rebuilding layout data', () => {
+  const runtime = createRuntime()
+  try {
+    runtime.seed([
+      { name: '已放灯组', fixtureSource: 'library', fixtureModel: 'TL-SL323', channelCount: '2', fixtureCount: '1', targetUniverse: 'A' },
+      { name: '未放灯组', fixtureSource: 'library', fixtureModel: 'TL-SL323', channelCount: '2', fixtureCount: '1', targetUniverse: 'A' },
+    ])
+    const page = makeCurrentPage(runtime)
+    const targetRodId = page._layout.internalRods[0].id
+    runtime.place(page, 0)
+    page.openPlacementPanel(targetRodId)
+    const priorityAddress = page._fixtures[0].addressText
+    const remainingAddress = page._fixtures[1].addressText
+    const originalIds = page.data.placementGroups.flatMap(group => group.fixtures.map(fixture => fixture.id))
+    assert.equal(originalIds.length, 2, 'Small fixture groups are present before filtering')
+    assert.equal(page.data.placementGroups[0].renderId.startsWith('priority:'), true)
+    assert.equal(page.data.placementGroups[1].renderId.startsWith('remaining:'), true)
+    assert.equal(page.data.placementGroups[1].showPriorityDivider, true, 'Mixed priority and remaining groups show one divider')
+    const unchangedOverview = JSON.stringify({
+      layout: page.data.layout,
+      previewItems: page.data.previewItems,
+      selectedRodOverview: page.data.selectedRodOverview,
+      groundPreviewItems: page.data.groundPreviewItems,
+    })
+
+    const search = (value) => {
+      const start = page._qaPatches.length
+      page.onPlacementFilterInput(runtime.event({}, { value }))
+      return page._qaPatches.slice(start)
+    }
+    const remainingPatch = search(remainingAddress)
+    assert.equal(remainingPatch.length, 1, 'A search produces one setData call')
+    assert.deepEqual(Object.keys(remainingPatch[0]).sort(), ['placementFilterText', 'placementGroups'])
+    assert.deepEqual(remainingPatch[0].placementGroups.flatMap(group => group.fixtures.map(fixture => fixture.id)), [page._fixtures[1].stableId])
+    assert.equal(remainingPatch[0].placementGroups[0].renderId.startsWith('remaining:'), true)
+    assert.equal(remainingPatch[0].placementGroups[0].showPriorityDivider, false,
+      'Filtering out all priority fixtures removes the divider')
+    assert.equal(JSON.stringify({
+      layout: page.data.layout,
+      previewItems: page.data.previewItems,
+      selectedRodOverview: page.data.selectedRodOverview,
+      groundPreviewItems: page.data.groundPreviewItems,
+    }), unchangedOverview, 'Filtering does not resend or mutate layout and overview state')
+    assert.equal(search(remainingAddress).length, 0, 'Repeating the exact search text skips setData')
+
+    const priorityPatch = search(priorityAddress)
+    assert.equal(priorityPatch.length, 1)
+    assert.deepEqual(priorityPatch[0].placementGroups.flatMap(group => group.fixtures.map(fixture => fixture.id)), [page._fixtures[0].stableId])
+    assert.equal(priorityPatch[0].placementGroups[0].renderId.startsWith('priority:'), true)
+    const emptyPatch = search('no-such-fixture')
+    assert.equal(emptyPatch.length, 1)
+    assert.deepEqual(emptyPatch[0].placementGroups, [], 'No-match search renders an empty placement list')
+    const restoredPatch = search('')
+    assert.equal(restoredPatch.length, 1)
+    assert.deepEqual(restoredPatch[0].placementGroups.flatMap(group => group.fixtures.map(fixture => fixture.id)), originalIds,
+      'Clearing search restores the exact fixture identities and order')
+    assert.equal(restoredPatch[0].placementGroups[1].showPriorityDivider, true,
+      'Clearing search restores the mixed priority divider')
+
+    search(remainingAddress)
+    page.onPanelFixtureTap(runtime.event({ fixtureId: page._fixtures[1].stableId }))
+    assert(page._pendingFixtureTap, 'The fixture tap remains pending before the double-tap window ends')
+    const patchesBeforeSameInput = page._qaPatches.length
+    page.onPlacementFilterInput(runtime.event({}, { value: remainingAddress }))
+    assert.equal(page._pendingFixtureTap, null, 'Repeated input still settles the pending fixture tap first')
+    assert(page._layout.positionsById[page._fixtures[1].stableId], 'Settling the pending tap places the fixture')
+    assert(page._qaPatches.slice(patchesBeforeSameInput).some(patch => Array.isArray(patch.placementGroups)),
+      'The placement update refreshes cached list state without a redundant filter patch')
+    const placedRow = page.data.placementGroups.flatMap(group => group.fixtures)
+      .find(fixture => fixture.id === page._fixtures[1].stableId)
+    assert.equal(placedRow.placedOnSelectedRod, true, 'The refreshed search row reports its new placement state')
+    assert.equal(placedRow.priorityOnOpen, false, 'Placement does not reorder a fixture within the open panel session')
+
+    const positionsBeforeArrange = clone(page._layout.positionsById)
+    page.applySettingsLayout(clone(page._layout), new Set(), true)
+    assert.notDeepEqual(page._layout.positionsById, positionsBeforeArrange, 'Uniform arrangement changes current positions')
+    page.undoLayoutArrangement()
+    assert.deepEqual(page._layout.positionsById, positionsBeforeArrange, 'Undo restores the saved arrangement')
+    const undoSearchRows = page.data.placementGroups.flatMap(group => group.fixtures)
+    assert.deepEqual(undoSearchRows.map(fixture => fixture.addressText), [remainingAddress], 'Undo keeps the current placement filter')
+    assert.equal(undoSearchRows[0].placedOnSelectedRod, true, 'Undo refreshes cached row placement state')
+    const patchesBeforeSameAfterUndo = page._qaPatches.length
+    page.onPlacementFilterInput(runtime.event({}, { value: remainingAddress }))
+    assert.equal(page._qaPatches.length, patchesBeforeSameAfterUndo, 'The same raw query remains a no-op after undo refresh')
+  } finally { runtime.dispose() }
+})
+
+test('500-fixture placement search sends only the matching list rows', () => {
+  const runtime = createRuntime()
+  try {
+    runtime.seed([200, 200, 100].map((fixtureCount, index) => ({
+      name: `大场景灯组 ${index + 1}`,
+      fixtureSource: 'library',
+      fixtureModel: 'TL-SL323',
+      channelCount: '2',
+      libraryChannelCount: '2',
+      fixtureCount: String(fixtureCount),
+      targetUniverse: 'A',
+    })))
+    const page = makeCurrentPage(runtime)
+    page.openPlacementPanel(page._layout.internalRods[0].id)
+    const fullPatch = [...page._qaPatches].reverse().find(patch => Array.isArray(patch.placementGroups))
+    assert(fullPatch, 'Opening the placement panel produces the full-list baseline patch')
+    const fullPatchBytes = Buffer.byteLength(JSON.stringify(fullPatch), 'utf8')
+    assert.equal(fullPatch.placementGroups.reduce((count, group) => count + group.fixtures.length, 0), 500,
+      'The reproducible large scene uses the supported 500-fixture limit')
+
+    const start = page._qaPatches.length
+    page.onPlacementFilterInput(runtime.event({}, { value: 'A001' }))
+    const searchPatches = page._qaPatches.slice(start)
+    assert.equal(searchPatches.length, 1)
+    assert.deepEqual(Object.keys(searchPatches[0]).sort(), ['placementFilterText', 'placementGroups'])
+    assert.deepEqual(searchPatches[0].placementGroups.flatMap(group => group.fixtures.map(fixture => fixture.addressText)), ['A001'])
+    const searchPatchBytes = Buffer.byteLength(JSON.stringify(searchPatches[0]), 'utf8')
+    assert(searchPatchBytes < fullPatchBytes / 20,
+      `Search patch should be at least 20x smaller than the 500-fixture refresh (${searchPatchBytes}/${fullPatchBytes} bytes)`)
+    console.log(`500-fixture placement search payload: ${fullPatchBytes} -> ${searchPatchBytes} bytes`)
+  } finally { runtime.dispose() }
+})
 
 test('30 current-page fixture placements keep unique positions and preserve verified checks when unplaced', () => {
   const runtime = createRuntime()
@@ -72,6 +231,263 @@ test('30 current-page fixture placements keep unique positions and preserve veri
   } finally { runtime.dispose() }
 })
 
+test('the first fixture tap previews the selected rod and address before one placement save', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime, 2)
+    const page = makeCurrentPage(runtime)
+    const fixture = page._fixtures[0]
+    const rodId = page._layout.internalRods[0].id
+    page.openPlacementPanel(rodId)
+    const localBefore = clone(page._layout)
+    const savedBefore = clone(currentScheme(runtime, page._contextId).layout)
+    const writesBefore = runtime.stats.writes
+    const revisionBefore = currentRevision(runtime, page._contextId)
+
+    assert.equal(page.data.selectedRodCount, 0)
+    assert.deepEqual(page.data.previewItems, [])
+    assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+
+    withControlledClock(clock => withVibrationSpy(vibrationTypes => {
+      page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+      assert.deepEqual(vibrationTypes, ['light'], 'The first tap vibrates before placement persistence')
+      assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+      assert.deepEqual(page._layout, localBefore, 'First-tap preview does not mutate the committed layout')
+      assert.deepEqual(currentScheme(runtime, page._contextId).layout, savedBefore,
+        'First-tap preview does not write layout storage')
+      assert.equal(runtime.stats.writes, writesBefore, 'The placement is not persisted before gesture disambiguation')
+      assert.equal(currentRevision(runtime, page._contextId), revisionBefore,
+        'The first tap does not create a placement revision before disambiguation')
+
+      page.updateLayoutData()
+      assert(page._pendingFixtureTap, 'A no-argument layout refresh retains the pending fixture intent')
+      assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+      assert.deepEqual(page._layout, localBefore, 'A layout refresh does not commit the pending placement')
+      const commitPatchStart = page._qaPatches.length
+      clock.advance(500)
+      const commitPatches = page._qaPatches.slice(commitPatchStart)
+        .filter(patch => Array.isArray(patch.previewItems))
+      assert(commitPatches.length > 0, 'The completed timer commit refreshes the rod preview')
+      assert(commitPatches.every(patch => patch.previewItems.some(item => item.id === fixture.stableId)
+        && patch.selectedRodCount === 1), 'A successful timer commit never briefly refreshes the old empty preview')
+      assert.deepEqual(vibrationTypes, ['light'], 'The delayed successful save does not add a second vibration')
+    }))
+
+    const savedAfter = currentScheme(runtime, page._contextId).layout
+    assert.equal(page._layout.positionsById[fixture.stableId].rodId, rodId)
+    assert.deepEqual(savedAfter, page._layout, 'The completed tap leaves local and persisted layouts consistent')
+    assert.equal(currentRevision(runtime, page._contextId), revisionBefore + 1,
+      'A completed single tap saves the placement in one workspace revision')
+    assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+  } finally { runtime.dispose() }
+})
+
+test('a same-address double tap verifies without a transient placement or withdrawal', () => {
+  for (const initiallyPlaced of [false, true]) {
+    const runtime = createRuntime()
+    try {
+      seedSingleGroup(runtime, 2)
+      const page = makeCurrentPage(runtime)
+      const fixture = page._fixtures[0]
+      const rodId = page._layout.internalRods[0].id
+      if (initiallyPlaced) runtime.place(page, 0)
+      page.openPlacementPanel(rodId)
+      const layoutBefore = clone(page._layout)
+      const savedBefore = clone(currentScheme(runtime, page._contextId).layout)
+      const writesBefore = runtime.stats.writes
+      const revisionBefore = currentRevision(runtime, page._contextId)
+
+      withControlledClock(clock => withVibrationSpy(vibrationTypes => {
+        page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+        assert.deepEqual(vibrationTypes, ['light'], 'The first tap provides the only immediate double-tap feedback')
+        if (initiallyPlaced) {
+          assert.equal(page.data.selectedRodCount, 0, 'A single tap immediately previews withdrawing the current-rod fixture')
+          assert.deepEqual(page.data.previewItems, [])
+          assert.equal(page.data.currentRodSelectedAddress, '')
+          assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+        } else {
+          assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+        }
+        assert.deepEqual(page._layout, layoutBefore, 'First-tap preview does not mutate the committed layout')
+        assert.equal(currentRevision(runtime, page._contextId), revisionBefore,
+          'The first tap does not create a placement revision before disambiguation')
+        assert.equal(runtime.stats.writes, writesBefore, 'The first tap does not persist before the second tap')
+        clock.advance(80)
+        page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+        assert.deepEqual(vibrationTypes, ['light'], 'The same-address second tap does not vibrate again')
+        clock.advance(500)
+        assert.deepEqual(vibrationTypes, ['light'], 'Address verification does not add a delayed vibration')
+      }))
+
+      const savedAfter = currentScheme(runtime, page._contextId)
+      assert.deepEqual(page._layout, layoutBefore, 'Double tap leaves the original placement state unchanged')
+      assert.deepEqual(savedAfter.layout, savedBefore, 'Double tap performs no transient placement storage write')
+      assert(savedAfter.checksById[fixture.stableId], 'Double tap verifies only the selected fixture address')
+      assert.equal(currentRevision(runtime, page._contextId), revisionBefore + 1,
+        'Double tap saves the address check once and no placement')
+      if (initiallyPlaced) {
+        assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+      } else {
+        assert.equal(page.data.selectedRodCount, 0, 'Unplaced address verification leaves the rod preview empty')
+        assert.deepEqual(page.data.previewItems, [])
+        assert.equal(page.data.currentRodSelectedAddress, '')
+        assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+      }
+    } finally { runtime.dispose() }
+  }
+})
+
+test('different address taps commit in order and switching rods settles against the original rod', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime, 3)
+    const page = makeCurrentPage(runtime)
+    const [first, second] = page._fixtures
+    const originalRodId = page._layout.internalRods[0].id
+    const otherRodId = page._layout.frontRods[0].id
+    page.openPlacementPanel(originalRodId)
+    const writesBefore = runtime.stats.writes
+    const revisionBefore = currentRevision(runtime, page._contextId)
+
+    withControlledClock(clock => withVibrationSpy(vibrationTypes => {
+      page.onPanelFixtureTap(runtime.event({ fixtureId: first.stableId }))
+      assert.deepEqual(vibrationTypes, ['light'], 'The first distinct address vibrates immediately')
+      assertSelectedRodPreview(page, first, originalRodId, [first.stableId])
+      assert.equal(currentRevision(runtime, page._contextId), revisionBefore,
+        'The first address remains a preview before a second different code')
+      clock.advance(80)
+      page.onPanelFixtureTap(runtime.event({ fixtureId: second.stableId }))
+      assert.deepEqual(vibrationTypes, ['light', 'light'], 'A second distinct address gets one immediate vibration')
+      assert.equal(currentRevision(runtime, page._contextId), revisionBefore + 1,
+        'Only the first address is committed when the second code begins')
+      assert.equal(page._layout.positionsById[first.stableId].rodId, originalRodId,
+        'A different next address settles the prior tap on its captured rod')
+      assert.equal(page._layout.positionsById[second.stableId], undefined,
+        'The new address remains uncommitted until its own gesture is resolved')
+      assert.equal(currentRevision(runtime, page._contextId), revisionBefore + 1,
+        'Only the first completed placement has been saved')
+      assertSelectedRodPreview(page, second, originalRodId, [first.stableId, second.stableId])
+      clock.advance(500)
+      assert.deepEqual(vibrationTypes, ['light', 'light'], 'The second delayed save adds no vibration')
+    }))
+
+    assert.equal(page._layout.positionsById[second.stableId].rodId, originalRodId)
+    assert.equal(currentRevision(runtime, page._contextId), revisionBefore + 2,
+      'Each distinct single tap creates one workspace revision')
+    const positions = [first, second].map(fixture => page._layout.positionsById[fixture.stableId])
+    assert.equal(new Set(positions.map(position => position.t)).size, 2, 'Different fixtures keep unique rod coordinates')
+    assert.deepEqual(currentScheme(runtime, page._contextId).layout, page._layout,
+      'Both consecutive placements end with the same local and persisted layout')
+
+    page.openPlacementPanel(originalRodId)
+    const switchedFixture = page._fixtures[2]
+    const revisionBeforeSwitch = currentRevision(runtime, page._contextId)
+    withControlledClock(clock => withVibrationSpy(vibrationTypes => {
+      page.onPanelFixtureTap(runtime.event({ fixtureId: switchedFixture.stableId }))
+      assert.deepEqual(vibrationTypes, ['light'], 'The rod-switch fixture receives immediate feedback')
+      assertSelectedRodPreview(page, switchedFixture, originalRodId, [first.stableId, second.stableId, switchedFixture.stableId])
+      assert.equal(currentRevision(runtime, page._contextId), revisionBeforeSwitch,
+        'The switched fixture remains pending before the rod change')
+      page.onSelectRod(runtime.event({ rodId: otherRodId }))
+      assert.deepEqual(vibrationTypes, ['light'], 'Flushing the pending placement during rod switch adds no vibration')
+      clock.advance(500)
+      assert.deepEqual(vibrationTypes, ['light'], 'The flushed timer does not produce another vibration')
+    }))
+    const switchedPosition = page._layout.positionsById[switchedFixture.stableId]
+    assert.equal(switchedPosition.rodId, originalRodId, 'Changing rods settles the pending tap on the old rod')
+    assert.equal(currentRevision(runtime, page._contextId), revisionBeforeSwitch + 1,
+      'Rod switching creates one placement revision')
+    assert.deepEqual(page.data.previewItems, [], 'The new rod preview does not retain the old rod placement')
+    assert.equal(page.data.selectedRodCount, 0)
+    assert.equal(page.data.currentRodSelectedAddress, '')
+    assert.equal(placementRow(page, switchedFixture.stableId).placedOnSelectedTarget, false)
+    assert.deepEqual(currentScheme(runtime, page._contextId).layout, page._layout,
+      'Switching rods leaves local and persisted placement state consistent')
+  } finally { runtime.dispose() }
+})
+
+test('a failed tap save keeps preview state dirty and retry restores persisted consistency', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime, 2)
+    const page = makeCurrentPage(runtime)
+    const fixture = page._fixtures[0]
+    const rodId = page._layout.internalRods[0].id
+    page.openPlacementPanel(rodId)
+    const savedBefore = clone(currentScheme(runtime, page._contextId).layout)
+    const writesBefore = runtime.stats.writes
+    const revisionBefore = currentRevision(runtime, page._contextId)
+    runtime.state.failWrites = true
+
+    withControlledClock(clock => withVibrationSpy(vibrationTypes => {
+      page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+      assert.deepEqual(vibrationTypes, ['light'], 'A tap vibrates before attempting the delayed save')
+      assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+      assert.deepEqual(currentScheme(runtime, page._contextId).layout, savedBefore,
+        'The pending preview leaves the last saved layout intact')
+      clock.advance(500)
+      assert.deepEqual(vibrationTypes, ['light'], 'A failed delayed save does not add a vibration')
+    }))
+
+    assert.equal(page._layout.positionsById[fixture.stableId].rodId, rodId,
+      'A failed save retains the intended placement in the live editor')
+    assert.equal(runtime.stats.writes, writesBefore, 'A rejected storage write is not counted as a save')
+    assert.equal(currentRevision(runtime, page._contextId), revisionBefore,
+      'A rejected placement save does not advance the workspace revision')
+    assert.equal(page._layoutDirty, true)
+    assert.equal(page.data.saveRetryVisible, true)
+    assert.equal(runtime.toasts.at(-1).title, '位置未保存', 'Failed placement uses the placement-specific message')
+    assert.deepEqual(currentScheme(runtime, page._contextId).layout, savedBefore,
+      'Failed persistence does not change the stored layout')
+    assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+
+    runtime.state.failWrites = false
+    page.retryLayoutSave()
+    assert.equal(page._layoutDirty, false)
+    assert.equal(page.data.saveRetryVisible, false)
+    assert.deepEqual(currentScheme(runtime, page._contextId).layout, page._layout,
+      'Retry persists the retained placement and restores final consistency')
+    assert.equal(currentRevision(runtime, page._contextId), revisionBefore + 1,
+      'Retry stores the placement in one workspace revision')
+    assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
+  } finally { runtime.dispose() }
+})
+
+test('a failed current-rod withdrawal uses the withdrawal-specific save message', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime, 2)
+    const page = makeCurrentPage(runtime)
+    const fixture = page._fixtures[0]
+    const rodId = page._layout.internalRods[0].id
+    runtime.place(page, 0)
+    page.openPlacementPanel(rodId)
+    const localBefore = clone(page._layout)
+    const savedBefore = clone(currentScheme(runtime, page._contextId).layout)
+    const writesBefore = runtime.stats.writes
+    runtime.state.failWrites = true
+
+    withControlledClock(clock => {
+      page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+      assert.equal(page.data.selectedRodCount, 0, 'A single tap immediately previews withdrawal')
+      assert.deepEqual(page.data.previewItems, [])
+      assert.equal(page.data.currentRodSelectedAddress, '')
+      assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+      assert.deepEqual(page._layout, localBefore, 'The pending withdrawal leaves the committed layout unchanged')
+      assert.deepEqual(currentScheme(runtime, page._contextId).layout, savedBefore,
+        'The pending withdrawal leaves storage unchanged')
+      clock.advance(500)
+    })
+
+    assert.equal(page._layout.positionsById[fixture.stableId], undefined)
+    assert.deepEqual(currentScheme(runtime, page._contextId).layout, savedBefore,
+      'A rejected withdrawal save keeps the last persisted placement')
+    assert.equal(runtime.stats.writes, writesBefore, 'A failed withdrawal does not write storage')
+    assert.equal(page._layoutDirty, true)
+    assert.equal(runtime.toasts.at(-1).title, '撤出未保存', 'Failed withdrawal uses the withdrawal-specific message')
+  } finally { runtime.dispose() }
+})
+
 test('single tap withdraws only on its source target before a later canvas target can place elsewhere', () => {
   const runtime = createRuntime()
   try {
@@ -86,7 +502,12 @@ test('single tap withdraws only on its source target before a later canvas targe
 
     const cancelBaseline = clone(currentScheme(runtime, page._contextId).layout)
     const writesBeforeCancel = runtime.stats.writes
-    page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+    withVibrationSpy(vibrationTypes => {
+      page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
+      assert.deepEqual(vibrationTypes, [], 'A cross-rod single tap remains silent immediately')
+      page.settlePendingFixtureTap()
+      assert.deepEqual(vibrationTypes, [], 'Flushing a cross-rod tap stays silent')
+    })
     assert.equal(runtime.modals.length, 0, 'Inspecting a cross-target fixture never opens a transfer confirmation')
     assert.equal(runtime.stats.writes, writesBeforeCancel, 'A cross-target tap remains pending and does not persist early')
     assert.deepEqual(page._layout.positionsById[fixture.stableId], cancelBaseline.positionsById[fixture.stableId],
@@ -114,6 +535,11 @@ test('single tap withdraws only on its source target before a later canvas targe
     assert.equal(saved.layout.positionsById[fixture.stableId].rodId, destinationRodId)
     assert.equal(Object.keys(saved.layout.positionsById).length, 1, 'the unplaced fixture is added to the new rod once')
     assert.equal(page._fixtures[0].addressText, addressBefore, 'Changing a layout position must not change address identity')
+
+    withVibrationSpy(vibrationTypes => {
+      page.assignFixtureToRod(page._fixtures[1], destinationRodId)
+      assert.deepEqual(vibrationTypes, ['light'], 'A successful non-panel placement retains its light feedback')
+    })
   } finally { runtime.dispose() }
 })
 

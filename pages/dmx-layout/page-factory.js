@@ -250,6 +250,26 @@ function makeCanvasLegend(groups, canvasShellHeight) {
   }
 }
 
+function filterPlacementGroups(groups, keyword) {
+  const filter = String(keyword || '').trim().toLocaleLowerCase()
+  if (!filter) return groups
+  const priorityGroups = []
+  const remainingGroups = []
+  ;(groups || []).forEach((group) => {
+    const fixtures = (group.fixtures || []).filter((fixture) => [fixture.addressText, fixture.groupName, fixture.fixtureModel]
+      .some((value) => String(value || '').toLocaleLowerCase().includes(filter))
+      || findModelAliasMatches(fixture.fixtureModel, filter).length > 0)
+    if (!fixtures.length) return
+    const filteredGroup = { ...group, fixtures }
+    if (fixtures[0].priorityOnOpen) priorityGroups.push(filteredGroup)
+    else remainingGroups.push(filteredGroup)
+  })
+  remainingGroups.forEach((group, index) => {
+    group.showPriorityDivider = priorityGroups.length > 0 && index === 0
+  })
+  return priorityGroups.concat(remainingGroups)
+}
+
 function allFixtureCount(groups) {
   return (groups || []).reduce((sum, group) => sum + group.fixtures.length, 0)
 }
@@ -433,6 +453,7 @@ function createDmxLayoutPage(options = {}) {
       this._groups = []
       this._layout = null
       this._placementOrderSnapshot = null
+      this._unfilteredPlacementGroups = null
       this._persistedLayoutFingerprint = layoutFingerprint(null)
       this._geometry = null
       this._geometryKey = ''
@@ -753,6 +774,7 @@ function createDmxLayoutPage(options = {}) {
       this.cancelPendingFixtureTap()
       this.cancelPlacementTransfer()
       this._placementOrderSnapshot = null
+      this._unfilteredPlacementGroups = null
       this._visible = false
       this._visibilityToken += 1
       this._measureToken += 1
@@ -809,6 +831,7 @@ function createDmxLayoutPage(options = {}) {
       if (this._undoTimer) clearTimeout(this._undoTimer)
       this._layoutUndoSnapshot = null
       this._layoutUndoExpiresAt = 0
+      this._unfilteredPlacementGroups = null
       if (this._themeChangeHandler && typeof wx.offThemeChange === 'function') {
         try { wx.offThemeChange(this._themeChangeHandler) } catch (_) {}
       }
@@ -1026,28 +1049,38 @@ function createDmxLayoutPage(options = {}) {
     },
 
     updateLayoutData(extra = {}) {
-      const layout = this._layout || {}
+      const pendingTap = this._pendingFixtureTap
+      const pendingLayout = pendingTap && pendingTap.previewLayout
+        && pendingTap.contextId === String(this._contextId)
+        && pendingTap.visibilityToken === this._visibilityToken
+        && pendingTap.targetId === (String(this._activeRodId || '') || 'ground')
+        && layoutFingerprint(this._layout) === pendingTap.layoutFingerprint
+        ? pendingTap.previewLayout
+        : null
+      const layout = pendingLayout || this._layout || {}
+      const committedLayout = this._layout || {}
       const groups = makeGroups(this._groups, this._fixtures, this._scheme, layout)
       const targetId = String(this._activeRodId || '') || 'ground'
       if (!this.data.placementVisible) this._placementOrderSnapshot = null
       if (this.data.placementVisible && (!this._placementOrderSnapshot || this._placementOrderSnapshot.targetId !== targetId)) {
-        const orderedFixtures = groups.flatMap((group) => group.fixtures)
         const isOnTarget = (fixture) => {
-          const position = layout.positionsById && layout.positionsById[String(fixture.stableId)]
+          const position = committedLayout.positionsById && committedLayout.positionsById[String(fixture.stableId)]
           return targetId === 'ground' ? isGroundPosition(position)
             : Boolean(position && !isGroundPosition(position) && String(position.rodId) === targetId)
         }
-        const priorityIds = orderedFixtures.filter(isOnTarget).map((fixture) => String(fixture.stableId))
-        const prioritySet = new Set(priorityIds)
+        const priorityIds = new Set()
+        groups.forEach((group) => group.fixtures.forEach((fixture) => {
+          if (isOnTarget(fixture)) priorityIds.add(String(fixture.stableId))
+        }))
         this._placementOrderSnapshot = {
           targetId,
           priorityIds,
-          remainingIds: orderedFixtures.filter((fixture) => !prioritySet.has(String(fixture.stableId)))
-            .map((fixture) => String(fixture.stableId)),
         }
       }
       const placementOrder = this._placementOrderSnapshot
-      const priorityIds = new Set(placementOrder && placementOrder.targetId === targetId ? placementOrder.priorityIds : [])
+      const priorityIds = placementOrder && placementOrder.targetId === targetId
+        ? placementOrder.priorityIds
+        : new Set()
       const legend = makeCanvasLegend(groups, this.data.canvasShellHeight)
       const validRodIds = new Set(rodRows(layout).map((rod) => String(rod.id)))
       let placed = 0
@@ -1058,6 +1091,13 @@ function createDmxLayoutPage(options = {}) {
       const rods = rodRows(layout)
       const fixtureById = new Map(this._fixtures.map((fixture) => [String(fixture.stableId), fixture]))
       const selectedFixture = fixtureById.get(String(this.data.selectedFixtureId || ''))
+      const selectedFixturePosition = selectedFixture && layout.positionsById
+        && layout.positionsById[String(selectedFixture.stableId)]
+      const currentRodSelectedAddress = activeRod && selectedFixturePosition
+        && !isGroundPosition(selectedFixturePosition)
+        && String(selectedFixturePosition.rodId) === String(activeRod.id)
+        ? String(selectedFixture.addressText || '')
+        : ''
       const selectedCheck = selectedFixture && this._scheme && this._scheme.checksById
         && this._scheme.checksById[String(selectedFixture.stableId)]
       const selectedFixtureChecked = Boolean(selectedCheck
@@ -1090,15 +1130,6 @@ function createDmxLayoutPage(options = {}) {
           yPercent: Math.max(0, Math.min(100, Number(position.y) * 100)),
         }
       })
-      const filter = String(this.data.placementFilterText || '').trim().toLocaleLowerCase()
-      const filteredGroups = filter
-        ? groups.map((group) => ({
-          ...group,
-          fixtures: group.fixtures.filter((fixture) => [fixture.addressText, fixture.groupName, fixture.fixtureModel]
-            .some((value) => String(value || '').toLocaleLowerCase().includes(filter))
-            || findModelAliasMatches(fixture.fixtureModel, filter).length > 0),
-        })).filter((group) => group.fixtures.length)
-        : groups
       const withPlacementState = (fixture) => {
         const placedOnSelectedRod = Boolean(this._activeRodId && fixture.placed
           && !fixture.groundPlaced && String(fixture.rodId) === String(this._activeRodId))
@@ -1120,40 +1151,32 @@ function createDmxLayoutPage(options = {}) {
           accessibleLabel: fixture.addressText + '，' + placementLabel + '，地址' + (fixture.checked ? '已设' : '未设'),
         }
       }
-      const visibleGroups = filteredGroups.map((group) => ({
-        ...group,
-        fixtures: group.fixtures.map(withPlacementState),
-      }))
-      const visibleFixturesById = new Map(visibleGroups.flatMap((group) => group.fixtures)
-        .map((fixture) => [String(fixture.id), fixture]))
-      const makePriorityGroups = (ids) => {
-        const visibleIds = new Set(ids.map(String))
-        return visibleGroups.map((group) => ({
+      const priorityGroups = []
+      const remainingGroups = []
+      groups.forEach((group) => {
+        const priorityFixtures = []
+        const remainingFixtures = []
+        group.fixtures.forEach((fixture) => {
+          const row = withPlacementState(fixture)
+          ;(row.priorityOnOpen ? priorityFixtures : remainingFixtures).push(row)
+        })
+        if (priorityFixtures.length) priorityGroups.push({
           ...group,
-          fixtures: group.fixtures.filter((fixture) => visibleIds.has(String(fixture.id))),
-        })).filter((group) => group.fixtures.length)
-      }
-      const orderedPriorityIds = placementOrder && placementOrder.targetId === targetId ? placementOrder.priorityIds : []
-      const orderedRemainingIds = placementOrder && placementOrder.targetId === targetId ? placementOrder.remainingIds : []
-      const visiblePriorityIds = orderedPriorityIds.filter((id) => visibleFixturesById.has(String(id)))
-      const classifiedIds = new Set([...orderedPriorityIds, ...orderedRemainingIds].map(String))
-      const newlyVisibleIds = [...visibleFixturesById.keys()].filter((id) => !classifiedIds.has(String(id)))
-      const visibleRemainingIds = orderedRemainingIds.filter((id) => visibleFixturesById.has(String(id)))
-        .concat(newlyVisibleIds)
-      const priorityGroups = makePriorityGroups(visiblePriorityIds)
-      const remainingGroups = makePriorityGroups(visibleRemainingIds)
-      const placementGroups = [
-        ...priorityGroups.map((group) => ({
-          ...group,
+          fixtures: priorityFixtures,
           renderId: 'priority:' + String(group.id),
           showPriorityDivider: false,
-        })),
-        ...remainingGroups.map((group, index) => ({
+        })
+        if (remainingFixtures.length) remainingGroups.push({
           ...group,
+          fixtures: remainingFixtures,
           renderId: 'remaining:' + String(group.id),
-          showPriorityDivider: index === 0 && priorityGroups.length > 0,
-        })),
-      ]
+          showPriorityDivider: false,
+        })
+      })
+      if (priorityGroups.length && remainingGroups.length) remainingGroups[0].showPriorityDivider = true
+      const placementGroups = priorityGroups.concat(remainingGroups)
+      this._unfilteredPlacementGroups = this.data.placementVisible ? placementGroups : null
+      const filteredPlacementGroups = filterPlacementGroups(placementGroups, this.data.placementFilterText)
       const previewStep = Math.max(1, Number(this._previewColumnStep) || 56)
       const previewTrackWidth = Math.max(1, previewItems.length * previewStep + (Number(this._previewTrackPadding) || 28))
       const selectedRodId = String(this._activeRodId || '')
@@ -1176,16 +1199,17 @@ function createDmxLayoutPage(options = {}) {
         : ''
       this.setData({
         ...extra,
-        layout: clone(layout),
+        layout: clone(committedLayout),
         placedFixtureCount: placed,
         unplacedFixtureCount: Math.max(0, this._fixtures.length - placed),
-        placementGroups,
+        placementGroups: filteredPlacementGroups,
         ...legend,
         selectedRodId: this._activeRodId,
         selectedRodName: activeRod ? rodName(layout, activeRod.id) : '舞台地面',
         selectedRodCount: previewItems.length,
         selectedRodOverview: previewItems,
         previewItems,
+        currentRodSelectedAddress,
         placementTargets: [
           { id: 'ground', name: '舞台地面', selected: !activeRod },
           ...rods.map((rod) => ({ id: String(rod.id), name: rodName(layout, rod.id), selected: String(rod.id) === String(this._activeRodId) })),
@@ -1204,6 +1228,14 @@ function createDmxLayoutPage(options = {}) {
         selectedFixtureChecked,
         selectedFixtureInfoText,
         geometryDirectionText: layout.apronDirection || 'bottom',
+      })
+    },
+
+    applyPlacementFilter(placementFilterText) {
+      const unfilteredGroups = this._unfilteredPlacementGroups || this.data.placementGroups || []
+      this.setData({
+        placementFilterText: placementFilterText || '',
+        placementGroups: filterPlacementGroups(unfilteredGroups, placementFilterText),
       })
     },
 
@@ -1445,6 +1477,7 @@ function createDmxLayoutPage(options = {}) {
       }
       if (String(switched.contextId || nextId) !== String(current.contextId)) {
         this._placementOrderSnapshot = null
+        this._unfilteredPlacementGroups = null
         this.cancelPlacementTransfer()
         this._placementTapCancelled = false
         this._placementTargetNeedsReselect = false

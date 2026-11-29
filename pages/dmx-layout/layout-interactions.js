@@ -90,7 +90,7 @@ function nextGroundPosition(layout, stage, exceptId = '') {
 }
 
 function createLayoutPlacementMethods(dependencies = {}) {
-  const { LOCATE_RESULT_ROW_HEIGHT, calculateScheme, classifyFixtureVisualType, clone, fixtureFingerprint, fixtureSort,
+  const { calculateScheme, clone, fixtureFingerprint, fixtureSort,
     layoutFingerprint, layoutFixturePoint, pointFromTouch, pointOnRod, projectPointToRod, readLightingWorkspace,
     rodName, rodRows, saveLightingScheme, schemeFingerprint, touchDistance, transformViewPointInverse,
     vibrate, zoomViewAt, wx, Date, setTimeout, clearTimeout } = dependencies
@@ -104,6 +104,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
       else if (targetRodId && rods.some((rod) => String(rod.id) === String(targetRodId))) this._activeRodId = String(targetRodId)
       else if (!rods.some((rod) => String(rod.id) === String(this._activeRodId))) this._activeRodId = rods[0] ? rods[0].id : ''
       this._placementOrderSnapshot = null
+      this._unfilteredPlacementGroups = null
       this.suspendStageCanvas()
       this._placementTargetNeedsReselect = false
       this.consumePlacementCancelledNotice()
@@ -119,6 +120,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
       this._previewMeasureToken += 1
       this.beginSheetClose('placement', 'placementClosing', () => {
         this._placementOrderSnapshot = null
+        this._unfilteredPlacementGroups = null
         this.setData({ placementVisible: false, placementClosing: false, selectedFixtureId: '', placementPreviewFocus: false, placementScrollIntoView: '' }, () => this.restoreStageCanvas())
       })
     },
@@ -352,13 +354,16 @@ function createLayoutPlacementMethods(dependencies = {}) {
       this.setData({ selectedFixtureId: fixtureId })
       this.updateLayoutData()
     },
-    cancelPendingFixtureTap() {
+    cancelPendingFixtureTap(restorePreview = true) {
+      const tap = this._pendingFixtureTap
       if (this._fixtureTapTimer) clearTimeout(this._fixtureTapTimer)
       if (this._placementScrollTimer) clearTimeout(this._placementScrollTimer)
       this._fixtureTapTimer = null
       this._placementScrollTimer = null
       this._pendingFixtureTap = null
       this._queuedPanelFixtureTaps = []
+      if (restorePreview && tap && tap.previewLayout && this._alive && this._visible
+        && this.data.placementVisible && this._layout) this.updateLayoutData()
     },
     cancelPlacementTransfer() {
       this._placementTransferToken = (this._placementTransferToken || 0) + 1
@@ -371,7 +376,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
     settlePendingFixtureTap() {
       const tap = this._pendingFixtureTap
       if (!tap) return
-      this.cancelPendingFixtureTap()
+      this.cancelPendingFixtureTap(false)
       this.commitPlacementTap(tap)
     },
     onPlacementListScroll() {
@@ -425,6 +430,31 @@ function createLayoutPlacementMethods(dependencies = {}) {
       return Boolean(fresh && local && fixtureFingerprint(fresh) === tap.fixtureFingerprint
         && fixtureFingerprint(local) === tap.fixtureFingerprint)
     },
+    createPlacementPreviewLayout(tap) {
+      const layout = this._layout
+      if (!tap || !layout) return null
+      const id = String(tap.fixtureId || '')
+      const existing = layout.positionsById && layout.positionsById[id]
+      const isCurrentTarget = tap.targetId === 'ground' ? isGroundPosition(existing)
+        : Boolean(existing && !isGroundPosition(existing) && String(existing.rodId) === tap.targetId)
+      if (existing && !isCurrentTarget) return null
+      const next = { ...layout, positionsById: { ...(layout.positionsById || {}) } }
+      if (isCurrentTarget) {
+        delete next.positionsById[id]
+        return next
+      }
+      const geometry = this.getGeometry()
+      if (!geometry) return null
+      if (tap.targetId === 'ground') {
+        if (!geometry.stage) return null
+        next.positionsById[id] = nextGroundPosition(next, geometry.stage, id)
+      } else {
+        const rod = geometry.rods.find((item) => String(item.id) === tap.targetId)
+        if (!rod) return null
+        next.positionsById[id] = { rodId: tap.targetId, t: this.nextRodPosition(next, rod, id) }
+      }
+      return next
+    },
     onPanelFixtureTap(event) {
       if (!this._alive || !this._visible || !this.data.placementVisible || this.data.placementClosing) return
       if (this._placementTargetNeedsReselect) {
@@ -442,15 +472,14 @@ function createLayoutPlacementMethods(dependencies = {}) {
       const previous = this._pendingFixtureTap
       if (previous && previous.fixtureId === fixtureId && previous.targetId === targetId
         && Date.now() - previous.startedAt <= PLACEMENT_TAP_DELAY) {
-        this.cancelPendingFixtureTap()
+        this.cancelPendingFixtureTap(false)
         this.setData({ selectedFixtureId: fixtureId })
         this.updateLayoutData()
-        const tap = this.createPlacementTapSnapshot(fixtureId, targetId)
-        this.toggleSelectedFixtureMark(fixtureId, tap)
+        this.toggleSelectedFixtureMark(fixtureId, previous)
         return
       }
       if (previous) {
-        this.cancelPendingFixtureTap()
+        this.cancelPendingFixtureTap(false)
         this.commitPlacementTap(previous)
       }
       if (this._placementTransferPending) {
@@ -460,17 +489,21 @@ function createLayoutPlacementMethods(dependencies = {}) {
       const tap = this.createPlacementTapSnapshot(fixtureId, targetId)
       if (!tap) return
       tap.startedAt = Date.now()
+      tap.previewLayout = this.createPlacementPreviewLayout(tap)
       this._pendingFixtureTap = tap
+      if (tap.previewLayout) vibrate('light')
       this.setData({ selectedFixtureId: fixtureId })
       this.updateLayoutData()
       this._fixtureTapTimer = setTimeout(() => {
         if (this._pendingFixtureTap !== tap) return
-        this.cancelPendingFixtureTap()
+        this.cancelPendingFixtureTap(false)
         this.commitPlacementTap(tap)
       }, PLACEMENT_TAP_DELAY)
     },
     commitPlacementTap(tap) {
       if (!this.isPlacementTapCurrent(tap)) {
+        if (tap && tap.previewLayout && this._layoutDirty && this._alive && this._visible
+          && this.data.placementVisible && this._layout) this.updateLayoutData()
         this.refreshAfterPlacementConflict('灯具或灯位已更新，未执行放置；请检查未保存编辑')
         return
       }
@@ -478,41 +511,20 @@ function createLayoutPlacementMethods(dependencies = {}) {
       const existing = this._layout.positionsById[tap.fixtureId]
       const isCurrentTarget = tap.targetId === 'ground' ? isGroundPosition(existing)
         : Boolean(existing && !isGroundPosition(existing) && String(existing.rodId) === tap.targetId)
-      if (isCurrentTarget) {
-        const next = clone(this._layout)
-        delete next.positionsById[tap.fixtureId]
-        this._layout = next
-        const saved = this.saveLayoutOnly(next)
-        if (!saved) wx.showToast({ title: '撤出未保存', icon: 'none' })
-        if (saved) vibrate('light')
-        return
-      }
-      if (existing) {
+      if (existing && !isCurrentTarget) {
         const from = isGroundPosition(existing) ? '舞台地面' : rodName(this._layout, existing.rodId)
         showCrossTargetFeedback(wx, fixture, from)
         return
       }
-      const place = () => {
-        if (!this.isPlacementTapCurrent(tap)) {
-          this.refreshAfterPlacementConflict('灯具或灯位已更新，未执行放置；请检查未保存编辑')
-          return
-        }
-        const geometry = this.getGeometry()
-        const next = clone(this._layout)
-        if (tap.targetId === 'ground') {
-          if (!geometry || !geometry.stage) return
-          next.positionsById[tap.fixtureId] = nextGroundPosition(next, geometry.stage, tap.fixtureId)
-        } else {
-          const rod = geometry && geometry.rods.find((item) => String(item.id) === tap.targetId)
-          if (!rod) return
-          next.positionsById[tap.fixtureId] = { rodId: tap.targetId, t: this.nextRodPosition(next, rod, tap.fixtureId) }
-        }
-        this._layout = next
-        const saved = this.saveLayoutOnly(next)
-        if (!saved) wx.showToast({ title: '位置未保存', icon: 'none' })
-        if (saved) vibrate('light')
+      const next = tap.previewLayout || this.createPlacementPreviewLayout(tap)
+      if (!next) return
+      this._layout = next
+      const saved = this.saveLayoutOnly(next)
+      if (!saved) {
+        if (layoutFingerprint(this.data.layout) !== layoutFingerprint(next)) this.updateLayoutData()
+        wx.showToast({ title: isCurrentTarget ? '撤出未保存' : '位置未保存', icon: 'none' })
       }
-      place()
+      if (saved && !tap.previewLayout) vibrate('light')
     },
     toggleSelectedFixtureMark(fixtureId, tap) {
       if (!tap && this._pendingFixtureTap) this.cancelPendingFixtureTap()
@@ -562,7 +574,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
       this.setLayoutDirty(false)
       this.updateLayoutData()
       this.drawLayout()
-      vibrate('light')
+      if (!tap || !tap.previewLayout) vibrate('light')
     },
     moveSelectedFixtureToGround() {
       this.cancelPendingFixtureTap()
@@ -1077,7 +1089,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
 'use strict'
 
 function createLayoutLocateMethods(dependencies = {}) {
-  const { LOCATE_RESULT_ROW_HEIGHT, classifyFixtureVisualType, clone, fixtureSort, layoutFingerprint, layoutFixturePoint, pointFromTouch, pointOnRod, projectPointToRod, rodName, rodRows, touchDistance, transformViewPointInverse, vibrate, zoomViewAt, wx, Date, setTimeout, clearTimeout } = dependencies
+  const { LOCATE_RESULT_ROW_HEIGHT, classifyFixtureVisualType, fixtureSort, layoutFixturePoint, rodName, vibrate, wx, Date, setTimeout, clearTimeout } = dependencies
   return {
     openLocatePanel() {
       this.suspendStageCanvas()
@@ -1103,8 +1115,9 @@ function createLayoutLocateMethods(dependencies = {}) {
       if (!this._alive || !this._visible || !this.data.placementVisible || this.data.placementClosing) return
       this.settlePendingFixtureTap()
       if (this._placementTransferPending) return
-      this.setData({ placementFilterText: event.detail.value || '' })
-      this.updateLayoutData()
+      const placementFilterText = event.detail.value || ''
+      if (placementFilterText === this.data.placementFilterText) return
+      this.applyPlacementFilter(placementFilterText)
     },
     onSearchInput(event) {
       this.setData({ searchText: event.detail.value || '', searchErrorText: '', searchResults: [], locateResultsHeight: 0 })
