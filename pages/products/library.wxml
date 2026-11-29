@@ -116,19 +116,25 @@
         data-model="{{item.model}}"
         bindtap="openProduct"
       >
-        <view class="product-mark">{{types[typeIndex].key == 'amplifier' ? 'AMP' : types[typeIndex].key == 'speaker' ? 'SPK' : types[typeIndex].key == 'camera' ? 'CAM' : 'LGT'}}</view>
-        <view class="product-copy">
-          <view class="product-model">{{item.model}}</view>
-          <view class="product-meta">{{item.meta}} · {{item.category}}</view>
-          <view wx:if="{{item.verifiedType}}" class="product-verified-type">{{item.verifiedType}}</view>
-          <view wx:if="{{item.crossReferenceMatched}}" class="product-reference-match">对照型号：{{item.crossReferenceHint}}</view>
-          <view wx:if="{{item.abilityLabels.length}}" class="product-abilities">
+        <view class="product-main">
+          <view class="product-mark">{{types[typeIndex].key == 'amplifier' ? 'AMP' : types[typeIndex].key == 'speaker' ? 'SPK' : types[typeIndex].key == 'camera' ? 'CAM' : 'LGT'}}</view>
+          <view class="product-copy">
+            <view class="product-model">{{item.model}}</view>
+            <view class="product-meta">{{item.meta}} · {{item.category}}</view>
+            <view wx:if="{{item.verifiedType}}" class="product-verified-type">{{item.verifiedType}}</view>
+            <view wx:if="{{item.crossReferenceMatched}}" class="product-reference-match">对照型号：{{item.crossReferenceHint}}</view>
+          </view>
+          <view class="product-arrow">›</view>
+        </view>
+        <view class="product-footer">
+          <view class="product-tags">
+            <view class="product-status product-status-{{item.statusKey}}">{{item.statusLabel}}</view>
             <text wx:for="{{item.abilityLabels}}" wx:key="*this" class="product-ability">{{item}}</text>
           </view>
-          <view class="product-status product-status-{{item.statusKey}}">{{item.statusLabel}}</view>
+          <button size="mini" class="product-compare-button {{item.compareSelected ? 'product-compare-button-active' : ''}}" data-model="{{item.model}}" catchtap="toggleProductCompare">
+            <text class="product-compare-label">{{item.compareSelected ? '已选' : '对比'}}</text>
+          </button>
         </view>
-        <button class="product-compare-button {{item.compareSelected ? 'product-compare-button-active' : ''}}" data-model="{{item.model}}" catchtap="toggleProductCompare">{{item.compareSelected ? '已选' : '对比'}}</button>
-        <view class="product-arrow">›</view>
       </view>
     </view>
 
