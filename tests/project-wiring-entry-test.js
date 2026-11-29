@@ -71,21 +71,38 @@ const projectWiringImagePath = path.join(root, 'assets', 'home', 'module-project
 assert(fs.existsSync(projectWiringImagePath), '通道与线缆入口专属图片文件缺失')
 
 const toolsWxml = fs.readFileSync(path.join(root, 'pages/tools/tools.wxml'), 'utf8')
-assert(toolsWxml.includes('<navigator wx:for="{{tools}}"') && toolsWxml.includes('url="{{item.path}}"'),
-  '整个工具目录卡片通过 registry 路由打开')
+assert(toolsWxml.includes('<button wx:for="{{tools}}"')
+  && toolsWxml.includes('data-load-route="{{item.path}}"')
+  && toolsWxml.includes('bindtap="onToolNavigationTap"'),
+  '整个工具目录卡片由唯一按钮触发 registry 路由导航')
 assert(toolsWxml.includes('wx:for="{{categories}}"') && toolsWxml.includes('data-category="{{item}}"'),
   '工具分类筛选使用 registry 提供的分类')
 assert(toolsWxml.includes('aria-label="打开{{item.title}}，{{item.subtitle}}"'),
   '工具卡路由保留标题和用途的辅助信息')
 const toolsPageInstance = instantiate(toolsDefinition)
+const toolsSetDataPatches = []
+toolsPageInstance.setData = function setToolData(patch, callback) {
+  toolsSetDataPatches.push(JSON.parse(JSON.stringify(patch)))
+  Object.assign(this.data, patch)
+  if (callback) callback()
+}
 try {
   toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 1, '返回工具首页应通过一次 setData 刷新列表')
   assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), getTools('全部').map(({ id }) => id),
     '首页工具目录通过真实可见性接口展示 registry 的完整结果')
+  const cardFields = ['icon', 'id', 'path', 'subtitle', 'title']
+  toolsPageInstance.data.tools.forEach((tool) => {
+    assert.deepStrictEqual(Object.keys(tool).sort(), cardFields, '工具卡只投影首页 WXML 使用的字段')
+  })
+  assert(Buffer.byteLength(JSON.stringify(toolsSetDataPatches[0].tools))
+    < Buffer.byteLength(JSON.stringify(getTools('全部'))), '工具卡投影应减少 setData 的目录字节')
   assert.strictEqual(toolsPageInstance.data.tools.find(({ id }) => id === 'projectWiring').icon,
     '/assets/home/module-project-wiring-catalog.png')
   toolStorage.set(TOOL_VISIBILITY_KEY, { version: 1, hiddenToolIds: ['limiter'] })
+  toolsSetDataPatches.length = 0
   toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 1, '设置页更新后返回应重新读取可见工具')
   assert(!toolsPageInstance.data.tools.some(({ id }) => id === 'limiter'),
     '关闭的工具通过真实存储设置从工具目录筛除')
   assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id),
@@ -93,12 +110,21 @@ try {
     '可见性筛选保留其余工具和 registry 顺序')
   toolStorage.delete(TOOL_VISIBILITY_KEY)
   toolsPageInstance.onShow()
+  toolsSetDataPatches.length = 0
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '布线' } } })
+  assert.strictEqual(toolsSetDataPatches.length, 1, '切换分类应在一个 setData 中更新分类和工具卡')
+  assert.deepStrictEqual(Object.keys(toolsSetDataPatches[0]).sort(), ['activeCategory', 'tools', 'visibilityError'])
   assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), ['audioWiring', 'projectWiring', 'cable'],
     '布线筛选仍展示接线助手、通道与线缆、线材选型')
+  toolsSetDataPatches.length = 0
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '未知分类' } } })
+  assert.strictEqual(toolsSetDataPatches.length, 0, '未知分类不能触发 setData')
   assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), ['audioWiring', 'projectWiring', 'cable'],
     '未知分类不会清空上次有效的工具列表')
+  toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '布线' } } })
+  assert.strictEqual(toolsSetDataPatches.length, 0, '重复选择当前分类不能触发无效 setData')
+  toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '全部' } } })
+  assert.strictEqual(toolsSetDataPatches.length, 1, '有效分类切换应触发一次 setData')
 } finally {
   if (priorToolWx === undefined) delete global.wx
   else global.wx = priorToolWx

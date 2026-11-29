@@ -109,7 +109,7 @@ assert.match(registry.getBasisTool('cable').basis.method, /S ≥ P × L × 5/)
 assert.match(registry.getBasisTool('cable').basis.method, /单程距离/)
 
 const toolWxml = fs.readFileSync(path.join(root, 'pages/tools/tools.wxml'), 'utf8')
-assert.match(toolWxml, /navigator wx:for="\{\{tools\}\}"/)
+assert.match(toolWxml, /button wx:for="\{\{tools\}\}"/)
 assert.match(toolWxml, /aria-label="打开\{\{item.title\}\}，\{\{item.subtitle\}\}"/)
 assert.doesNotMatch(toolWxml, /home-tool-subtitle/)
 const basisWxml = fs.readFileSync(path.join(root, 'pages/basis/detail.wxml'), 'utf8')

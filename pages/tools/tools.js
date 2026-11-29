@@ -4,27 +4,16 @@ const { CATEGORY_FILTERS } = require('../../utils/tool-registry')
 const { vibrate } = require('../../utils/haptics')
 const { activatePrimaryTab } = require('../../utils/primary-navigation')
 const { readToolVisibility, getVisibleTools } = require('../../utils/tool-visibility')
-let beginToolLoadProbe = () => false
-let markToolLoadHomeHidden = () => false
-let markToolLoadHomeShown = () => false
-try {
-  const performanceProbe = require('../../utils/performance')
-  if (typeof performanceProbe.beginToolLoadProbe === 'function') {
-    beginToolLoadProbe = (route) => {
-      try { return performanceProbe.beginToolLoadProbe(route) } catch (error) { return false }
-    }
-  }
-  if (typeof performanceProbe.markToolLoadHomeHidden === 'function') {
-    markToolLoadHomeHidden = () => {
-      try { return performanceProbe.markToolLoadHomeHidden() } catch (error) { return false }
-    }
-  }
-  if (typeof performanceProbe.markToolLoadHomeShown === 'function') {
-    markToolLoadHomeShown = () => {
-      try { return performanceProbe.markToolLoadHomeShown() } catch (error) { return false }
-    }
-  }
-} catch (error) {}
+let performanceProbe = {}
+try { performanceProbe = require('../../utils/performance') } catch (error) {}
+
+function probe(method, route) {
+  try { performanceProbe[method](route) } catch (error) {}
+}
+
+function projectToolCards(tools) {
+  return tools.map(({ id, title, subtitle, icon, path }) => ({ id, title, subtitle, icon, path }))
+}
 
 Page({
   data: {
@@ -35,19 +24,21 @@ Page({
   },
 
   onShow() {
-    try { markToolLoadHomeShown() } catch (error) {}
+    this._toolNavigationPending = null
+    probe('markToolLoadHomeShown')
     if (!activatePrimaryTab('tools')) return
     this.refreshTools()
   },
 
   onHide() {
-    try { markToolLoadHomeHidden() } catch (error) {}
+    probe('markToolLoadHomeHidden')
   },
 
-  refreshTools() {
+  refreshTools(activeCategory = this.data.activeCategory) {
     const visibility = readToolVisibility()
     this.setData({
-      tools: getVisibleTools(this.data.activeCategory, visibility),
+      activeCategory,
+      tools: projectToolCards(getVisibleTools(activeCategory, visibility)),
       visibilityError: visibility.ok ? '' : visibility.error,
     })
   },
@@ -55,19 +46,26 @@ Page({
   onCategoryTap(event) {
     const category = event.currentTarget.dataset.category
     if (!CATEGORY_FILTERS.includes(category)) return
-    const changed = category !== this.data.activeCategory
-    this.setData({ activeCategory: category })
-    this.refreshTools()
-    if (changed) vibrate('light')
+    if (category === this.data.activeCategory) return
+    this.refreshTools(category)
+    vibrate('light')
   },
 
-  onToolNavigationTap(event = {}) {
-    try {
-      const route = event.currentTarget && event.currentTarget.dataset
-        ? event.currentTarget.dataset.loadRoute
-        : ''
-      beginToolLoadProbe(route)
-    } catch (error) {}
+  onToolNavigationTap(event) {
+    if (this._toolNavigationPending) return
+    const route = event && event.currentTarget && event.currentTarget.dataset
+      ? event.currentTarget.dataset.loadRoute
+      : ''
+    if (!route) return
+    const attempt = {}
+    this._toolNavigationPending = attempt
+    probe('beginToolLoadProbe', route)
+    const fail = () => {
+      if (this._toolNavigationPending !== attempt) return
+      this._toolNavigationPending = null
+      probe('beginToolLoadProbe', '')
+    }
+    try { wx.navigateTo({ url: route, fail }) } catch (error) { fail() }
   },
 
   openSettings() {

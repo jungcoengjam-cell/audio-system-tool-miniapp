@@ -278,33 +278,97 @@ function testClockFailuresAndEnvironmentGating() {
 }
 
 function testToolsTapBinding() {
-  const harness = makeHarness()
-  let page
   const toolsSource = fs.readFileSync(path.join(root, 'pages/tools/tools.js'), 'utf8')
-  const dependencies = {
-    '../../utils/tool-registry': { CATEGORY_FILTERS: ['全部'] },
-    '../../utils/haptics': { vibrate() {} },
-    '../../utils/primary-navigation': { activatePrimaryTab: () => true },
-    '../../utils/tool-visibility': { readToolVisibility: () => ({ ok: true }), getVisibleTools: () => [] },
-    '../../utils/performance': harness.probe,
+  function loadToolsPage(performanceModule, navigateTo) {
+    let page
+    const dependencies = {
+      '../../utils/tool-registry': { CATEGORY_FILTERS: ['全部'] },
+      '../../utils/haptics': { vibrate() {} },
+      '../../utils/primary-navigation': { activatePrimaryTab: () => false },
+      '../../utils/tool-visibility': { readToolVisibility: () => ({ ok: true }), getVisibleTools: () => [] },
+    }
+    if (performanceModule) dependencies['../../utils/performance'] = performanceModule
+    vm.runInNewContext(toolsSource, {
+      Page(definition) { page = definition },
+      require(request) {
+        if (!(request in dependencies)) throw new Error('optional module unavailable')
+        return dependencies[request]
+      },
+      wx: { navigateTo },
+    }, { filename: 'pages/tools/tools.js' })
+    return Object.create(page)
   }
-  vm.runInNewContext(toolsSource, {
-    Page(definition) { page = definition },
-    require(request) { return dependencies[request] },
-  }, { filename: 'pages/tools/tools.js' })
-  page.onToolNavigationTap({ currentTarget: { dataset: { loadRoute: '/pages/dmx-address/dmx-address' } } })
+
+  const harness = makeHarness()
+  const calls = []
+  const page = loadToolsPage(harness.probe, (options) => calls.push(options))
+  const route = '/pages/dmx-address/dmx-address'
+  const tap = (loadRoute) => page.onToolNavigationTap({ currentTarget: { dataset: { loadRoute } } })
+  assert.doesNotThrow(() => page.onToolNavigationTap())
+  assert.strictEqual(calls.length, 0, 'an absent event or route is ignored')
+  tap(route)
+  tap(route)
+  tap('/pages/camera/camera')
+  assert.strictEqual(calls.length, 1, 'same-card and cross-card rapid taps accept only the first navigation')
+  assert.strictEqual(calls[0].url, route, 'the native button handler navigates with the selected registry route')
   page.onHide()
-  const { probe } = harness
-  probe.markToolLoadStage('/pages/dmx-address/dmx-address', 'module')
+  harness.probe.markToolLoadStage(route, 'module')
   harness.advance(25)
-  probe.markToolLoadStage('/pages/dmx-address/dmx-address', 'onLoad')
+  harness.probe.markToolLoadStage(route, 'onLoad')
   harness.advance(75)
-  probe.markToolLoadStage('/pages/dmx-address/dmx-address', 'onReady')
-  assert(latestSample(harness), 'the home navigator handler must start the measured interaction')
+  harness.probe.markToolLoadStage(route, 'onReady')
+  assert(latestSample(harness), 'the accepted navigation starts the measured interaction')
+  page.onShow()
+  tap('/pages/camera/camera')
+  assert.strictEqual(calls.length, 2, 'returning through onShow allows a later tool to open')
+
+  const failedHarness = makeHarness()
+  const failedCalls = []
+  const failedPage = loadToolsPage(failedHarness.probe, (options) => failedCalls.push(options))
+  const failedTap = (loadRoute) => failedPage.onToolNavigationTap({ currentTarget: { dataset: { loadRoute } } })
+  failedTap(route)
+  const oldFailure = failedCalls[0].fail
+  oldFailure()
+  failedTap(route)
+  assert.strictEqual(failedCalls.length, 2, 'a failed navigateTo callback releases the page for immediate retry')
+  oldFailure()
+  failedTap('/pages/camera/camera')
+  assert.strictEqual(failedCalls.length, 2, 'a late callback from an older attempt cannot unlock a newer navigation')
+  failedPage.onHide()
+  failedHarness.probe.markToolLoadStage(route, 'module')
+  failedHarness.advance(20)
+  failedHarness.probe.markToolLoadStage(route, 'onLoad')
+  failedHarness.advance(30)
+  failedHarness.probe.markToolLoadStage(route, 'onReady')
+  assert(latestSample(failedHarness), 'a failed attempt is cancelled so its retry receives an uncontaminated probe')
+
+  let navigationAttempts = 0
+  const syncCalls = []
+  const syncPage = loadToolsPage(harness.probe, (options) => {
+    navigationAttempts += 1
+    if (navigationAttempts === 1) throw new Error('synchronous navigation failure')
+    syncCalls.push(options)
+  })
+  syncPage.onToolNavigationTap({ currentTarget: { dataset: { loadRoute: route } } })
+  syncPage.onToolNavigationTap({ currentTarget: { dataset: { loadRoute: route } } })
+  assert.strictEqual(syncCalls.length, 1, 'a synchronous navigateTo throw releases the page for immediate retry')
+
+  for (const performanceModule of [undefined, {
+    beginToolLoadProbe() { throw new Error('probe failure') },
+    markToolLoadHomeHidden() { throw new Error('probe failure') },
+    markToolLoadHomeShown() { throw new Error('probe failure') },
+  }]) {
+    let navigated = 0
+    const safePage = loadToolsPage(performanceModule, () => { navigated += 1 })
+    assert.doesNotThrow(() => safePage.onToolNavigationTap({ currentTarget: { dataset: { loadRoute: route } } }))
+    assert.strictEqual(navigated, 1, 'a missing or throwing performance probe cannot prevent navigation')
+  }
 
   const wxml = fs.readFileSync(path.join(root, 'pages/tools/tools.wxml'), 'utf8')
-  assert.match(wxml, /<navigator[^>]*url="\{\{item\.path\}\}"[^>]*data-load-route="\{\{item\.path\}\}"[^>]*bindtap="onToolNavigationTap"/)
-  assert.doesNotMatch(wxml, /catchtap="onToolNavigationTap"/)
+  assert.match(wxml, /<button[^>]*wx:for="\{\{tools\}\}"[^>]*data-load-route="\{\{item\.path\}\}"[^>]*bindtap="onToolNavigationTap"/)
+  assert.doesNotMatch(wxml, /<navigator[^>]*class="home-tool-card"/)
+  assert.match(wxml, /aria-label="打开\{\{item\.title\}\}，\{\{item\.subtitle\}\}"/)
+  assert.match(fs.readFileSync(path.join(root, 'pages/tools/tools.wxss'), 'utf8'), /\.home-tool-grid \.home-tool-card\{width:100%;max-width:100%\}/)
 }
 
 function testSourceMarkers() {
@@ -421,7 +485,7 @@ function testControlProtocolEntryCompatibilityAndReturn() {
   assert(appConfig.subPackages.some((pack) => pack.root === 'pages/control-protocol' && pack.pages.includes('detail')),
     'the direct destination must remain registered in the control-protocol subpackage')
   const toolsWxml = fs.readFileSync(path.join(root, 'pages/tools/tools.wxml'), 'utf8')
-  assert.match(toolsWxml, /<navigator[^>]*url="\{\{item\.path\}\}"/)
+  assert.match(toolsWxml, /<button[^>]*data-load-route="\{\{item\.path\}\}"/)
 
   const indexSource = fs.readFileSync(path.join(root, 'pages/control-protocol/index.js'), 'utf8')
   function captureIndexPage(onRedirect) {

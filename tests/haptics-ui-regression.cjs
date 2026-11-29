@@ -86,7 +86,6 @@ function event(dataset = {}, detail = {}) {
 function testChangedChoicesAndSettingsPersistence() {
   resetRuntime()
   const tools = loadPage('pages/tools/tools.js')
-  tools.refreshTools = () => {}
   tools.data.activeCategory = '全部'
   tools.onCategoryTap(event({ category: '视频' }))
   tools.onCategoryTap(event({ category: '视频' }))
