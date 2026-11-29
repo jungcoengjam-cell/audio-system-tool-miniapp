@@ -53,6 +53,41 @@ function setText(context, size, color = DEFAULT_TEXT_COLOR, weight = 400, align 
   context.setTextAlign(align)
 }
 
+function fontString(size, weight = 400) {
+  return `${weight} ${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
+}
+
+function wrapMeasuredText(context, value, maxWidth, size, weight = 400) {
+  context.font = fontString(size, weight)
+  const paragraphs = String(value === undefined || value === null ? '' : value).split(/\r?\n/)
+  const lines = []
+  paragraphs.forEach((paragraph) => {
+    let line = ''
+    for (const character of [...paragraph]) {
+      const candidate = line + character
+      if (line && context.measureText(candidate).width > maxWidth) {
+        lines.push(line)
+        line = character
+      } else {
+        line = candidate
+      }
+    }
+    lines.push(line)
+  })
+  return lines.length ? lines : ['']
+}
+
+function setTextStyle(context, size, color, weight = 400, align = 'left') {
+  context.font = fontString(size, weight)
+  context.setFillStyle(color)
+  context.setTextAlign(align)
+}
+
+function drawLines(context, lines, x, y, lineHeight, size, color, weight = 400, align = 'left') {
+  setTextStyle(context, size, color, weight, align)
+  lines.forEach((line, index) => context.fillText(line, x, y + (index * lineHeight)))
+}
+
 function drawText(context, text, x, y, size, color, weight, align) {
   setText(context, size, color, weight, align)
   context.fillText(String(text), x, y)
@@ -113,6 +148,9 @@ module.exports = {
   REPORT_COLORS,
   roundedRect,
   strokeRoundedRect,
+  fontString,
+  wrapMeasuredText,
+  drawLines,
   setText,
   drawText,
   splitText,

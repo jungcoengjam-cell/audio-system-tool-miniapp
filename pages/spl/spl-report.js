@@ -1,4 +1,11 @@
-const { getExportDimensions, roundedRect, strokeRoundedRect } = require('../../utils/report-drawing')
+const {
+  getExportDimensions,
+  roundedRect,
+  strokeRoundedRect,
+  fontString,
+  wrapMeasuredText,
+  drawLines,
+} = require('../../utils/report-drawing')
 
 const SPL_REPORT_DESIGN_VERSION = 'spl-report-v3'
 const REPORT_CANVAS_ID = 'resultReportCanvas'
@@ -24,30 +31,6 @@ const DARK_COLORS = {
   blue: '#1b2d3e', blueLine: '#38536d', white: '#1c1d20',
   text: '#f2f3f5', accent: '#5bd0b9', secondary: '#c4c7cc',
   line: '#3b3e42', rowLine: '#3b3e42',
-}
-
-function fontString(size, weight = 400) {
-  return `${weight} ${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
-}
-
-function wrapMeasuredText(context, value, maxWidth, size, weight = 400) {
-  context.font = fontString(size, weight)
-  const paragraphs = String(value === undefined || value === null ? '' : value).split(/\r?\n/)
-  const lines = []
-  paragraphs.forEach((paragraph) => {
-    let line = ''
-    for (const character of [...paragraph]) {
-      const candidate = line + character
-      if (line && context.measureText(candidate).width > maxWidth) {
-        lines.push(line)
-        line = character
-      } else {
-        line = candidate
-      }
-    }
-    lines.push(line)
-  })
-  return lines.length ? lines : ['']
 }
 
 function buildSplReportPayload(state = {}) {
@@ -203,17 +186,6 @@ function buildSplReportLayout(context, payload) {
 
 function calculateSplReportHeight(payload, context) {
   return buildSplReportLayout(context, payload).height
-}
-
-function setTextStyle(context, size, color, weight = 400, align = 'left') {
-  context.font = fontString(size, weight)
-  context.setFillStyle(color)
-  context.setTextAlign(align)
-}
-
-function drawLines(context, lines, x, y, lineHeight, size, color, weight = 400, align = 'left') {
-  setTextStyle(context, size, color, weight, align)
-  lines.forEach((line, index) => context.fillText(line, x, y + (index * lineHeight)))
 }
 
 function drawSplReport(context, payload, height, theme = 'light') {

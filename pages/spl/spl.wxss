@@ -46,8 +46,8 @@
 .settings-card .parameter-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 .field-label{display:block;margin:0 0 5px;color:var(--theme-text-secondary);font-size:13px;line-height:1.3}
 .settings-card .compact-grid .field-label.field-label{overflow:hidden;margin-bottom:5px;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
-.settings-card .compact-grid .picker-value,.settings-card .compact-grid .distance-input-wrap{height:var(--tool-control-height);min-height:var(--tool-control-height)}
-.settings-card .compact-grid .picker-value{padding:0 7px;font-size:16px}.settings-card .parameter-grid .picker-value{font-size:16px}
+
+.settings-card .compact-grid .picker-value{padding:0 7px;font-size:16px}
 .distance-input-wrap{display:flex;align-items:center;padding-left:9px}
 .distance-input{box-sizing:border-box;min-width:0;height:var(--tool-control-height);flex:1;font-size:16px;color:var(--theme-text)}
 .distance-unit{padding:0 10px 0 5px;color:var(--theme-text-secondary);font-size:14px}
@@ -90,7 +90,7 @@
 .share-action.share-action,.share-retry.share-retry{box-sizing:border-box;display:flex;width:auto;min-width:0;max-width:none;height:auto;min-height:44px;flex:1 1 0;margin:0;padding:7px 9px;align-items:center;justify-content:center;border:0;border-radius:14px;background:var(--theme-control);color:var(--theme-accent-text);font-size:13px;font-weight:650;line-height:1.35;text-align:center;white-space:normal}
 .share-action.share-action::after,.share-retry.share-retry::after{border:0}.share-action-primary.share-action-primary{background:var(--theme-primary-fill);color:#fff}
 .share-action[disabled],.share-retry[disabled]{opacity:.42}.share-retry.share-retry{max-width:170px;flex:none;margin-top:8px}
-.project-overlay{z-index:110}.project-overlay.project-keyboard-open{padding-bottom:10px}.project-panel{max-height:90vh}
+.project-overlay{z-index:110}.project-overlay.project-keyboard-open{padding-bottom:10px}
 .project-panel .project-sheet-body{box-sizing:border-box;display:block;width:100%;height:auto;max-height:55vh;min-height:0;flex:0 1 auto;overflow:hidden;-webkit-overflow-scrolling:touch}
 .project-panel.project-keyboard-open{min-height:0;padding-bottom:12px}.project-panel.project-keyboard-open .project-sheet-body{height:0;min-height:0;max-height:none;flex:1 1 0;overflow-y:auto}
 .project-create-body,.project-details-body{padding-top:2px;padding-bottom:5px}.project-name-input,.project-config-name{margin-top:4px}.project-note-label{margin-top:13px}
@@ -160,11 +160,11 @@
 
 @media(max-width:360px){
   .result-grid{margin-top:68px}
-  .distance-list .distance-row{padding-right:5px;padding-left:5px;gap:3px}
+
   .distance-list .distance-value{min-width:0;font-size:11px}
   .distance-list .distance-spl{font-size:12px}
-  .distance-list .distance-spl text{font-size:8px}
-  .distance-list .distance-current{padding:3px 4px;font-size:8px}
+
+
 }
 
 /* SPL 首页在一屏内呈现结果和估算条件，补充信息由三个结果页签承载。 */
@@ -199,17 +199,17 @@
 @media(max-width:360px){
   .page-content{padding-right:var(--tool-gutter);padding-left:var(--tool-gutter)}
   .result-card{padding-right:10px;padding-left:10px}
-  .result-grid-home .metric{padding-right:2px;padding-left:2px}
+
 }
 @media(max-height:560px){
   .page-content{padding-top:4px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
-  .result-pane{margin-bottom:var(--tool-gap)}
+
   .result-card{padding:5px 10px}
   .result-primary.result-primary{min-height:191px}
   .result-primary-empty.result-primary-empty{min-height:191px}
   .result-grid-home{margin-top:6px}
-  .result-grid-home .metric{min-height:47px;padding:6px 2px}
-  .settings-card{padding:8px 16px}
+
+
   .settings-card .compact-grid{padding-top:6px}
 }
 @media (prefers-color-scheme:dark){

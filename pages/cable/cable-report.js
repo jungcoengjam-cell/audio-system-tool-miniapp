@@ -1,7 +1,13 @@
 const { vibrate } = require('../../utils/haptics')
 const { startMeasurement } = require('../../utils/performance')
 const { drawAndExportReport } = require('../../utils/report-canvas')
-const { getExportDimensions, roundedRect, strokeRoundedRect } = require('../../utils/report-drawing')
+const {
+  getExportDimensions,
+  roundedRect,
+  strokeRoundedRect,
+  wrapMeasuredText,
+  drawLines,
+} = require('../../utils/report-drawing')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 const {
@@ -50,30 +56,6 @@ const DARK_COLORS = {
   card: '#1c1c1e',
   parameterLine: '#38383a',
   warningBorder: '#684c24',
-}
-
-function fontString(size, weight = 400) {
-  return `${weight} ${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
-}
-
-function wrapMeasuredText(context, value, maxWidth, size, weight = 400) {
-  context.font = fontString(size, weight)
-  const paragraphs = String(value === undefined || value === null ? '' : value).split(/\r?\n/)
-  const lines = []
-  paragraphs.forEach((paragraph) => {
-    let line = ''
-    for (const character of [...paragraph]) {
-      const candidate = line + character
-      if (line && context.measureText(candidate).width > maxWidth) {
-        lines.push(line)
-        line = character
-      } else {
-        line = candidate
-      }
-    }
-    lines.push(line)
-  })
-  return lines.length ? lines : ['']
 }
 
 function getAreaText(result) {
@@ -198,17 +180,6 @@ function buildCableReportLayout(context, payload) {
 
   layout.height = Math.ceil(y + 28)
   return layout
-}
-
-function setTextStyle(context, size, color, weight = 400, align = 'left') {
-  context.font = fontString(size, weight)
-  context.setFillStyle(color)
-  context.setTextAlign(align)
-}
-
-function drawLines(context, lines, x, y, lineHeight, size, color, weight = 400, align = 'left') {
-  setTextStyle(context, size, color, weight, align)
-  lines.forEach((line, index) => context.fillText(line, x, y + (index * lineHeight)))
 }
 
 function drawCableReport(context, payload, layout, theme = 'light') {

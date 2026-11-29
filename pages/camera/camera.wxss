@@ -159,7 +159,7 @@ button.camera-action-button:focus-visible{outline:2px solid #60a5fa;outline-offs
 .camera-input-panel .installation-control-grid{grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
 .camera-input-panel .margin-field{margin-bottom:0}
 .camera-input-panel .margin-field .picker-value{padding:0 12px}
-.camera-input-panel .fixed-height-field{margin-top:12px}
+
 .camera-optics-source{margin:6px 0;color:var(--theme-text-secondary);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 @media(max-width:350px){.camera-input-panel{padding-right:12px;padding-left:12px}.camera-input-panel .field-grid-three{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}.camera-input-panel .field-grid-three .field-third:last-child{grid-column:1 / -1}}
 
