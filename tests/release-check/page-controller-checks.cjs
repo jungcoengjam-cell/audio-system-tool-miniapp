@@ -3296,12 +3296,10 @@ function createPageControllerChecks(context) {
     assertProjectedDetail(profiledDetailPage, 'speaker', 'KF-D10F')
     assert.strictEqual(profiledDetailPage.data.product.source, 'itc产品说明书 KF-D10F中文说明书-V0.2.pdf')
     assert.strictEqual(profiledDetailPage.data.product.sourcePageText, '规格页码：第 2 页')
-    assert(detailProductFields.includes('source') && detailProductFields.includes('sourcePageText'),
-      'KF-D10F 说明书来源与规格页未进入详情投影')
-    const kfD10fDetailWxml = fs.readFileSync(path.join(root, 'pages/products/detail.wxml'), 'utf8')
-    assert(kfD10fDetailWxml.includes('<view class="source-text">{{product.source}}</view>')
-      && kfD10fDetailWxml.includes('<view wx:if="{{product.sourcePageText}}" class="source-extra">{{product.sourcePageText}}</view>'),
-      'KF-D10F 当前详情页未显示公开来源与页码字段')
+    assert(!detailProductFields.includes('source') && !detailProductFields.includes('sourcePageText'),
+      '产品详情模板不应绑定说明书来源与规格页字段')
+    assert(detailWxml.includes('数据复核日期：{{product.reviewDate}}'),
+      '产品详情免责声明应保留数据复核日期')
     assert.strictEqual(profiledDetailPage.data.product.ratedPower, 350)
     assert.strictEqual(profiledDetailPage.data.product.impedance, 8)
     assert.strictEqual(profiledDetailPage.data.product.maximumSplText, '129 dB SPL')

@@ -366,10 +366,11 @@ check('dmx-current-search-and-guide-bindings', () => {
     && dmxWxml.includes('item.summary')
     && dmxWxml.includes('fixtureChannelGuideDetail.ranges'),
   'channel guide retains actual address, function, summary and range details')
-  expect(dmxWxml.includes('fixtureChannelGuide.source')
-    && dmxWxml.includes('fixtureChannelGuide.sourcePageText')
-    && dmxWxml.includes('fixtureChannelGuide.verificationStatus'),
-  'channel guide keeps source, source page and verification state separate')
+  expect(!dmxWxml.includes('{{fixtureChannelGuide.source}}')
+    && !dmxWxml.includes('{{fixtureChannelGuide.sourcePageText}}')
+    && dmxWxml.includes('wx:if="{{fixtureChannelGuide.verificationStatus}}"')
+    && dmxWxml.includes('{{fixtureChannelGuide.verificationStatus}}'),
+  'channel guide hides source and page references and renders non-empty verification state')
   expect(/fixture-channel-guide-detail-close[^>]*bindtap="closeFixtureChannelGuideDetail"/.test(dmxWxml),
     'channel detail must retain its own close action')
 })
@@ -546,9 +547,10 @@ check('dmx-current-selection-and-theme-state-semantics', () => {
     && /\.fixture-result-model\{[^}]*color:var\(--muted\)/.test(dmxWxss)
     && /\.fixture-name\{[^}]*color:var\(--text\)/.test(dmxWxss),
   'current search labels and batch markers must keep primary identity and metadata roles')
-  expect(dmxWxml.includes('fixtureChannelGuide.source') && dmxWxml.includes('fixtureChannelGuide.sourcePageText')
+  expect(!dmxWxml.includes('{{fixtureChannelGuide.source}}') && !dmxWxml.includes('{{fixtureChannelGuide.sourcePageText}}')
+    && dmxWxml.includes('class="fixture-channel-guide-source"')
     && /\.fixture-channel-guide-source\{[^}]*color:var\(--muted\)/.test(dmxWxss),
-  'channel guide source and page reference must remain present with the current local text token')
+  'channel guide verification status must retain its current local text token without rendering source references')
 })
 
 check('project-comparison-retirement-library-comparison-retained', () => {
@@ -563,9 +565,9 @@ check('project-comparison-retirement-library-comparison-retained', () => {
 check('speaker-detail-spec-source-after-profile-removal', () => {
   expect(productDetailWxml.includes('product.maximumSplText')
     && productDetailWxml.includes('product.coverageText')
-    && productDetailWxml.includes('product.source')
-    && productDetailWxml.includes('product.sourcePageText'),
-  'speaker detail must keep reliable specification and source fields')
+    && !productDetailWxml.includes('{{product.source}}')
+    && !productDetailWxml.includes('{{product.sourcePageText}}'),
+  'speaker detail must keep reliable specification fields without rendering source or page references')
   expect(!productDetailWxml.includes('product.profile.roleText') && !productDetailWxml.includes('coverage-role'),
     'removed meeting-room recommendation profiles must not reappear as product detail roles')
 })

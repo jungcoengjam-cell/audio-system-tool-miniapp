@@ -101,7 +101,7 @@
     <view wx:if="{{product.type == 'lighting' && product.dmxChannelGuide}}" class="card dmx-channel-guide-card">
       <view class="card-title">灯具通道速查</view>
       <view class="dmx-guide-mode-summary"><text>通道模式</text><text wx:for="{{product.dmxChannelGuide.modes}}" wx:key="channelCount">{{item.label}}</text></view>
-      <view class="dmx-guide-source">来源：{{product.dmxChannelGuide.source}} · {{product.dmxChannelGuide.sourcePageText}} · {{product.dmxChannelGuide.verificationStatus}}</view>
+      <view wx:if="{{product.dmxChannelGuide.verificationStatus}}" class="dmx-guide-source">{{product.dmxChannelGuide.verificationStatus}}</view>
       <button class="module-action" bindtap="openDmxChannelGuide">查看完整通道表</button>
     </view>
 
@@ -163,20 +163,17 @@
 
     <view wx:if="{{product.modelCrossReferences.length}}" class="card cross-reference-card">
       <view class="card-title">型号对照</view>
-      <view class="cross-reference-note">只记录原表中的型号关系，不代表参数相同或当前可供货。</view>
-      <view class="cross-reference-source-version">来源：{{product.modelCrossReferenceSourceText}}</view>
+      <view class="cross-reference-note">只记录型号关系，不代表参数相同或当前可供货。</view>
       <view wx:for="{{product.modelCrossReferences}}" wx:for-item="reference" wx:key="key" class="cross-reference-row">
-        <view class="cross-reference-heading">
-          <text>{{reference.sourceLabel}}</text>
-          <text wx:if="{{reference.row}}">第 {{reference.row}} 行</text>
-          <text wx:if="{{reference.statusLabel}}" class="cross-reference-status">{{reference.statusLabel}}</text>
+        <view wx:if="{{reference.statusLabel}}" class="cross-reference-heading">
+          <text class="cross-reference-status">{{reference.statusLabel}}</text>
         </view>
         <view wx:if="{{reference.kind == 'history'}}" class="cross-reference-history">
           <text class="cross-reference-history-label">{{reference.kindLabel}}</text>
           <text wx:if="{{reference.kindLabel == '旧型号'}}">{{reference.targetModel}}</text>
           <text wx:else>{{product.model}} → {{reference.targetModel}}</text>
         </view>
-        <view wx:if="{{reference.noteSummary}}" class="cross-reference-history-note">{{reference.noteSummary}}</view>
+        <view wx:if="{{reference.noteSummary && reference.noteSummary != '舞台灯光规格表旧型号列'}}" class="cross-reference-history-note">{{reference.noteSummary}}</view>
         <view wx:for="{{reference.groups}}" wx:for-item="group" wx:key="brand" class="cross-reference-group">
           <view class="cross-reference-brand">{{group.brand}}</view>
           <view wx:for="{{group.fields}}" wx:for-item="field" wx:key="label" class="cross-reference-field">
@@ -209,14 +206,7 @@
       </view>
     </view>
 
-    <view class="source-card">
-      <view class="source-label">产品资料来源</view>
-      <view class="source-text">{{product.source}}</view>
-      <view wx:if="{{product.sourcePageText}}" class="source-extra">{{product.sourcePageText}}</view>
-      <view class="source-review">数据复核日期：{{product.reviewDate}}</view>
-    </view>
-
-    <view class="disclaimer">本页用于说明当前小程序实际录入的数据，不替代最新产品说明书。产品规格调整时，应以公司发布的最新资料为准。</view>
+    <view class="disclaimer">数据复核日期：{{product.reviewDate}}<view>本页用于说明当前小程序实际录入的数据，不替代最新产品说明书。产品规格调整时，应以公司发布的最新资料为准。</view></view>
   </view>
 
   <view wx:else class="not-found">

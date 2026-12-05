@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 
 const catalogTypes = ['amplifier', 'speaker', 'camera', 'lighting']
 const crossReference = require('../pages/products/data/model-cross-reference')
@@ -177,8 +179,13 @@ assert(
 )
 
 const sourceText = getProductModelCrossReferenceSourceText()
-assert(sourceText.includes(crossReference.source.fileName), '详情应显示来源文件')
-assert(sourceText.includes(crossReference.source.version), '详情应显示来源版本')
+assert(sourceText.includes(crossReference.source.fileName), '原始来源文件元数据仍可查询')
+assert(sourceText.includes(crossReference.source.version), '原始来源版本元数据仍可查询')
+const detailTemplate = fs.readFileSync(path.join(__dirname, '../pages/products/detail.wxml'), 'utf8')
+assert(!detailTemplate.includes('product.modelCrossReferenceSourceText')
+  && !detailTemplate.includes('reference.sourceLabel')
+  && !detailTemplate.includes('reference.row'),
+'型号对照模板不得展示来源文件、表格位置或行号')
 
 const historyExpectations = {
   'KT-B10A': 'KT-B10',

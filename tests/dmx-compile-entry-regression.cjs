@@ -63,7 +63,10 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // 2026-11-21 approved sticky 灯位图 footer: normalize only its exact WXML relocation and footer spacing styles.
 // 2026-11-28 approved selected-address rod overview: update only the digest for the reviewed DMX WXML/WXSS inputs.
 // Previous frozen digest before this overview update: ea91545935b473ad504ac1d39a9f6824d218f79f2edd2d2b757ee061c8c95267
-const FROZEN_TRACE_SHA256 = 'eff4b244c3ef86c90b44d39406c00f31585c1e10b3e4d7358bb5d1882149fab1'
+// 2026-12-02 approved removal of lighting-manual filenames and PDF page references from both DMX guide WXML entries.
+// Only those two input hashes changed; restoring their HEAD hashes reproduces the prior frozen digest exactly.
+// Previous frozen digest before this source-display update: eff4b244c3ef86c90b44d39406c00f31585c1e10b3e4d7358bb5d1882149fab1
+const FROZEN_TRACE_SHA256 = '449d73685db8375eb3c4ba67d328f1723d78e3ab1c02f7968895c95f069c9622'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'

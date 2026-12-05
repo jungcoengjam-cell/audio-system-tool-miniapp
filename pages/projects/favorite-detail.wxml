@@ -38,7 +38,7 @@
 
       <view class="home-panel favorite-data-panel">
         <view class="favorite-section-title">保存时的计算结果</view>
-        <view class="favorite-raw-value">{{favorite.resultText}}</view>
+        <view class="favorite-raw-value">{{favorite.module === 'camera' ? favorite.resultDisplayText : favorite.resultText}}</view>
       </view>
 
       <view class="favorite-detail-actions">

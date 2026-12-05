@@ -60,5 +60,4 @@
 .cross-reference-field-value{flex:1;min-width:0;color:var(--tx);font-size:13px;text-align:right;word-break:break-all}
 .cross-reference-history{display:flex;flex-wrap:wrap;gap:8rpx 12rpx;margin-top:11rpx;padding:12rpx 14rpx;border-radius:14rpx;background:var(--tc);font-size:13px;line-height:1.45;word-break:break-all}
 .cross-reference-history-label{color:var(--ta);font-size:12px;font-weight:650}
-.cross-reference-source-version{margin-top:9rpx;color:var(--ts);font-size:10px;line-height:1.45;word-break:break-all}
 .cross-reference-history-note{margin-top:9rpx;color:var(--ts);font-size:11px;line-height:1.5;word-break:break-all}

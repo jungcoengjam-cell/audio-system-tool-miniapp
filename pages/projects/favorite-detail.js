@@ -20,6 +20,14 @@ function formatTime(value) {
   return new Date(value).toLocaleString('zh-CN')
 }
 
+function getCameraFavoriteResultDisplayText(favorite) {
+  const text = String(favorite.resultText || '')
+  const lineEnding = text.match(/\r\n|\n|\r/)?.[0] || '\n'
+  return text.split(/\r\n|\n|\r/)
+    .filter((line) => !/^[\t ]*资料来源：/.test(line))
+    .join(lineEnding)
+}
+
 Page({
   data: {
     favorite: null,
@@ -67,6 +75,9 @@ Page({
     )).filter(Boolean)
     const parameterRows = formatPreferenceRows(favorite.preferences, favorite.module)
     const parametersText = pretty(favorite.preferences)
+    const resultDisplay = favorite.module === 'camera'
+      ? { resultDisplayText: getCameraFavoriteResultDisplayText(favorite) }
+      : {}
     this.setData({
       favorite: {
         ...favorite,
@@ -74,7 +85,7 @@ Page({
         trustLabel: metadata?.trustLabel || '历史计算结果',
         parameterRows,
         parametersText,
-        resultText: favorite.resultText,
+        ...resultDisplay,
         createdText: formatTime(favorite.createdAt),
         updatedText: formatTime(favorite.updatedAt),
         canLoad: loadCheck.canLoad,

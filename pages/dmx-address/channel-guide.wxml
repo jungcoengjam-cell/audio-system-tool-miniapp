@@ -3,7 +3,7 @@
     <view wx:if="{{guide}}" class="hero">
       <view class="title">{{model}}</view>
       <view wx:if="{{productName}}" class="product-name">{{productName}}</view>
-      <view class="meta">{{guide.source}} · {{guide.sourcePageText}} · {{guide.verificationStatus}}</view>
+      <view wx:if="{{guide.verificationStatus}}" class="meta">{{guide.verificationStatus}}</view>
     </view>
 
     <view wx:if="{{operationSnapshot}}" class="card">

@@ -395,5 +395,34 @@ run('favorite load preflight blocks unsupported models without changing preferen
   )
 }, results)
 
+run('favorite detail hides camera source rows in display while retaining saved results', () => {
+  const history = { ...favorite, id: 'camera-history', module: 'camera', createdAt: 100, updatedAt: 200,
+    preferences: { sourceMode: 'library', cameraModel: '旧型号' },
+    resultText: '历史说明\r\n\r\n资料来源：历史资料\r\n\r\n计算过程：旧数据' }
+  const current = { ...history, id: 'camera-current', resultText: '新说明\n计算过程：新数据\n资料来源：当前资料' }
+  const other = { ...favorite, id: 'other-module', resultText: '非相机说明\r\n资料来源：保留\r\n计算过程：原样' }
+  const fixture = setup({ favorites: [history, current, other] })
+  let detail
+  const previousPage = global.Page
+  const detailPath = require.resolve('../../pages/projects/favorite-detail')
+  global.Page = (definition) => { detail = definition }
+  delete require.cache[detailPath]
+  require(detailPath)
+  if (previousPage === undefined) delete global.Page
+  else global.Page = previousPage
+  const page = { ...detail, data: { ...detail.data }, setData(changes) { Object.assign(this.data, changes) } }
+  for (const [saved, display] of [[history, '历史说明\r\n\r\n\r\n计算过程：旧数据'], [current, '新说明\n计算过程：新数据']]) {
+    page.favoriteId = saved.id
+    assert.equal(page.refresh({ forceRefresh: true }), true)
+    assert.equal(page.data.favorite.resultDisplayText, display)
+    assert.equal(page.data.favorite.resultText, saved.resultText, '展示过滤不得改写已保存的结果')
+  }
+  page.favoriteId = other.id
+  assert.equal(page.refresh({ forceRefresh: true }), true)
+  assert.equal(page.data.favorite.resultText, other.resultText)
+  assert.equal(Object.hasOwn(page.data.favorite, 'resultDisplayText'), false)
+  assert.deepEqual(fixture.storage.get(favoriteKey), [history, current, other])
+}, results)
+
 console.log(JSON.stringify({ runAt: new Date().toISOString(), results }, null, 2))
 if (results.some((result) => result.status !== 'PASS')) process.exitCode = 1
