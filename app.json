@@ -6,7 +6,6 @@
     "pages/settings/settings",
     "pages/projects/favorite-detail",
     "pages/projects/recovery",
-    "pages/records/report",
     "pages/limiter/limiter",
     "pages/spl/spl",
     "pages/cable/cable",
@@ -14,7 +13,6 @@
     "pages/led-screen/led-screen",
     "pages/gain-structure/gain-structure",
     "pages/dmx-layout/dmx-layout",
-    "pages/records/project",
     "pages/knowledge/detail",
     "pages/troubleshoot/index"
   ],
@@ -59,6 +57,13 @@
       "pages": [
         "detail"
       ]
+    },
+    {
+      "root": "pages/records",
+      "pages": [
+        "project",
+        "report"
+      ]
     }
   ],
   "preloadRule": {
@@ -68,6 +73,12 @@
         "pages/audio-wiring",
         "pages/project-wiring",
         "pages/dmx-address"
+      ]
+    },
+    "pages/projects/projects": {
+      "network": "wifi",
+      "packages": [
+        "pages/records"
       ]
     }
   },

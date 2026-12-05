@@ -1,7 +1,8 @@
 const assert = require('assert')
 const { calculateDmxAddressPlan } = require('../utils/dmx-address')
-const model = require('../pages/dmx-layout/layout-model')
-const renderer = require('../pages/dmx-layout/layout-renderer')
+// These assertions preserve behavior of the retired renderer using the archived implementation.
+const model = require('./homepage-refactor-2026-10-18/native-after/pages/dmx-layout/layout-model')
+const renderer = require('./homepage-refactor-2026-10-18/native-after/pages/dmx-layout/layout-renderer')
 
 function freeze(value) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value

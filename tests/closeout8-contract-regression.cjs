@@ -294,6 +294,7 @@ const layoutWxss = read('pages/dmx-layout/dmx-layout.wxss')
 const layoutFactory = read('pages/dmx-layout/page-factory.js')
 const layoutInteractions = read('pages/dmx-layout/layout-interactions.js')
 const layoutRenderer = read('pages/dmx-layout/layout-renderer.js')
+const archivedLayoutRenderer = read('tests/homepage-refactor-2026-10-18/native-after/pages/dmx-layout/layout-renderer.js')
 
 function devicePickerSelectedCategoryRole(theme) {
   const selector = '.device-picker-scope.device-picker-scope .device-picker-category.device-picker-category-active'
@@ -621,8 +622,11 @@ check('layout-direct-drag-copy-and-six-state-canvas-contract', () => {
     && layoutFactory.includes('...layoutPlacementMethods')
     && layoutInteractions.includes('拖动到目标灯杆，松手吸附')
     && !layoutWxml.includes(sideNote)
-    && layoutRenderer.includes(sideNote),
-  'current direct-drag cue and renderer-only side-light height clarification must remain available')
+    && archivedLayoutRenderer.includes(sideNote)
+    && layoutRenderer.includes('buildLightingReportPages')
+    && layoutRenderer.includes('layoutFixturePoint')
+    && layoutRenderer.includes('rod.label'),
+  'current direct-drag cue and live stage geometry must stay covered while the retired side-light clarification remains in the v1 reference')
   const canvasTags = Array.from(layoutWxml.matchAll(/<canvas\b[^>]*>/g), match => match[0])
   const mainCanvases = canvasTags.filter(tag => /\bid="dmxLayoutCanvas"/.test(tag))
   const exportCanvases = canvasTags.filter(tag => /\bid="dmxLayoutExportCanvas"/.test(tag))

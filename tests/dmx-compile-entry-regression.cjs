@@ -66,7 +66,10 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // 2026-12-02 approved removal of lighting-manual filenames and PDF page references from both DMX guide WXML entries.
 // Only those two input hashes changed; restoring their HEAD hashes reproduces the prior frozen digest exactly.
 // Previous frozen digest before this source-display update: eff4b244c3ef86c90b44d39406c00f31585c1e10b3e4d7358bb5d1882149fab1
-const FROZEN_TRACE_SHA256 = '449d73685db8375eb3c4ba67d328f1723d78e3ab1c02f7968895c95f069c9622'
+// 2026-12-03 approved moving project/report records into pages/records with project-page Wi-Fi preload.
+// The registered DMX page list and compiler inputs are unchanged; the frozen trace includes app.json's source hash.
+// Previous frozen digest before the records subpackage update: 449d73685db8375eb3c4ba67d328f1723d78e3ab1c02f7968895c95f069c9622
+const FROZEN_TRACE_SHA256 = 'eafee3dfca0ee2d5824e4a7341fe9b432eb52593e6ab9521283cb1ef0ffd6337'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'

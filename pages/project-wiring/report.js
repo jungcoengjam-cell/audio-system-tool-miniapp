@@ -1,11 +1,10 @@
 const {
-  buildMaterialSummary,
-  buildScheduleText,
   normalizeSchedule,
   CABLE_OPTIONS,
   CONNECTOR_OPTIONS,
   STATUS_OPTIONS,
 } = require('../../utils/project-wiring')
+const { buildMaterialSummary, buildScheduleText } = require('./schedule-summary')
 const { buildWorkspace } = require('./workspace-model')
 
 const REPORT_WIDTH = 720

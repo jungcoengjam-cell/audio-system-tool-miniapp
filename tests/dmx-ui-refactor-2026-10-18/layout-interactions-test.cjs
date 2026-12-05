@@ -286,11 +286,19 @@ test('address and layout marks sync both ways; ground export is classified and d
 
   const renderer = require('../../pages/dmx-layout/layout-renderer')
   const snapshot = page.buildExportSnapshot()
-  const exportPages = renderer.buildLightingExportPages(snapshot)
-  const groundSection = exportPages.flatMap(item => item.addressLayout.sections).find(section => section.label === '舞台地面灯')
-  assert(groundSection && groundSection.addresses.includes(fixture.addressText), 'ground lamps appear in a classified address-list section')
+  const exportPages = renderer.buildLightingExportPages(snapshot, { includeFixtureLegend: true })
+  assert.equal(exportPages.length, 1)
+  assert.equal('addressLayout' in exportPages[0], false, 'independent lighting export omits the report-only address appendix')
+  assert(exportPages[0].fixtureLegend.some((group) => group.fixtures.some((item) => item.stableId === fixture.stableId)),
+    'ground lamps remain represented in the independent fixture legend')
   page.generateLayoutImage()
   runtime.drain(runtime.frames)
+  const exportTexts = runtime.stats.drawCalls
+    .filter((call) => call.canvas === 'export' && call.method === 'fillText')
+    .map((call) => String(call.args[0]))
+  assert(exportTexts.some((text) => text.includes(fixture.addressText)),
+    'independent lighting export keeps the ground fixture address on its diagram')
+  assert(!exportTexts.some((text) => /完整地址清单|未上杆/.test(text)), 'independent lighting export does not duplicate the address ledger')
   assert.equal(runtime.stats.drawCalls.filter(call => call.canvas === 'export' && call.method === 'fillText' && call.args[0] === '✓').length, 0,
     'exported diagram omits setup check markers')
 

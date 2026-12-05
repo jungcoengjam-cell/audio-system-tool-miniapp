@@ -12,7 +12,7 @@ function collect(relative,set,expression) {
 }
 const config=JSON.parse(fs.readFileSync(path.join(root,'app.json'),'utf8'))
 const entries=reportOnly?['pages/records/report']:config.pages.filter(x=>/pages\/(tools|projects|index|records|settings|basis)\//.test(x))
-for(const pack of config.subPackages||[])for(const page of pack.pages||[]){const entry=pack.root+'/'+page;if(entry.endsWith('/report-bridge'))entries.push(entry)}
+for(const pack of config.subPackages||[])for(const page of pack.pages||[]){const entry=pack.root+'/'+page;if(entry.endsWith('/report-bridge')||entry.startsWith('pages/records/'))entries.push(entry)}
 if(!reportOnly)for(const entry of ['pages/limiter/limiter','pages/gain-structure/gain-structure','pages/spl/spl','pages/camera/camera','pages/cable/cable','pages/led-screen/led-screen','pages/audio-wiring/index'])entries.push(entry)
 for(const entry of entries){
  collect(entry+'.wxml',xml,/<(?:include|import)\s+src=["']([^"']+)["']/g)

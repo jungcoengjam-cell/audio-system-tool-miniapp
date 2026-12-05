@@ -6,6 +6,7 @@ const {
   readLightingProjectContext,
 } = require('../pages/records/report-model')
 const { buildLightingTask } = require('../pages/records/report-snapshot-adapter')
+const { drawReportPage } = require('../pages/records/report-renderer')
 const { calculateScheme, WORKSPACE_KEY } = require('../pages/dmx-layout/lighting-workspace')
 
 const projectId = 'report-empty-lighting-a'
@@ -47,7 +48,14 @@ function makeFixtureEntry(project, fixtureId) {
       groupIds: [groupId],
       fixtureIdsByGroup: { [groupId]: [fixtureId] },
       checksById: {},
-      layout: { positionsById: {} },
+      layout: {
+        stageWidthText: '12',
+        stageDepthText: '8',
+        apronDirection: 'bottom',
+        internalRods: [{ id: 'report-internal-1', distance: 4 }],
+        frontRods: [],
+        positionsById: {},
+      },
     },
   }
 }
@@ -72,14 +80,57 @@ function reportSections(lighting) {
   })
 }
 
-function lightingReportPayload(lighting, id = projectId) {
-  return buildReportPayload({
+function makeLightingReport(lighting, id = projectId) {
+  const source = {
     ok: true,
     project: { id, name: '测试项目' },
     records: [],
     schedule: { devices: [], lines: [] },
     lighting,
-  }, [`lighting:${id}`])
+  }
+  const selectedIds = [`lighting:${id}`]
+  const draft = buildReportPayload(source, selectedIds)
+  const lightingItem = getProjectReportSections(source).flatMap((section) => section.items)
+    .find((item) => item.id === selectedIds[0])
+  const plan = lightingItem ? buildLightingTask(lightingItem) : { ok: true, tasks: [] }
+  const payload = plan.ok
+    ? buildReportPayload(source, selectedIds, plan.tasks, {
+      includeDmxDetails: true,
+      lightingOverviewSnapshotsById: lightingItem ? { [lightingItem.id]: plan.overviewSnapshot } : {},
+    })
+    : draft
+  return { source, plan, payload }
+}
+
+function legendCells(payload) {
+  const detailPages = (payload.attachments || []).find((attachment) => attachment.id === 'dmx-details')?.pages || []
+  return detailPages.flatMap((page) => page.lines)
+    .filter((line) => line.style === 'fixture-legend')
+    .flatMap((line) => line.cells || [])
+}
+
+function legendCell(payload, label) {
+  return legendCells(payload).find((cell) => cell.label === label)
+}
+
+function renderReportText(payload, includeAttachments = false) {
+  const calls = []
+  const context = new Proxy({
+    font: '16px sans-serif',
+    measureText(value) { return { width: [...String(value)].length * 9 } },
+  }, {
+    get(target, key) {
+      if (key in target) return target[key]
+      if (typeof key === 'symbol') return target[key]
+      return (...args) => calls.push({ method: String(key), args })
+    },
+    set(target, key, value) { target[key] = value; return true },
+  })
+  const pages = includeAttachments
+    ? [...payload.pages, ...(payload.attachments || []).flatMap((attachment) => attachment.pages || [])]
+    : payload.pages
+  pages.forEach((page) => drawReportPage(context, page, payload.project))
+  return calls.filter((call) => call.method === 'fillText').map((call) => String(call.args[0]))
 }
 
 function makePositionedFixtureEntry(project, fixtureIds, positionsById) {
@@ -139,7 +190,36 @@ assert.equal(unplaced.ok, true, unplaced.error)
 assert.equal(unplaced.lighting.fixtures.length, 1, 'a real fixture remains reportable before placement')
 assert.equal(unplaced.lighting.fixtures[0].stableId, 'fixture-unplaced')
 assert.equal(unplaced.lighting.fixtures[0].position, null, 'unplaced fixtures keep their empty position')
+assert.equal(Object.hasOwn(unplaced.lighting.scheme.layout.positionsById, 'fixture-unplaced'), false,
+  'a truly absent saved position is retained as unplaced')
 assert.equal(reportSections(unplaced.lighting).find((section) => section.key === 'lighting').items.length, 1)
+const unplacedReport = makeLightingReport(unplaced.lighting)
+const unplacedPayload = unplacedReport.payload
+const unplacedDiagram = unplacedReport.plan
+assert.equal(unplacedDiagram.ok, true, unplacedDiagram.error)
+assert.deepEqual(unplacedDiagram.tasks, [], 'a valid plan with no placed fixtures keeps its ledger without a blank stage image')
+assert.deepEqual(unplacedDiagram.unplacedFixtureIds, ['fixture-unplaced'])
+assert.equal(legendCell(unplacedPayload, '#1')?.status, '未布置', 'a missing position key is a genuine unplaced fixture')
+assert.equal(unplacedPayload.pages.flatMap((page) => page.lines).filter((line) => line.style === 'diagram').length, 0)
+assert.equal(renderReportText(unplacedPayload).filter((text) => text === '未布置').length, 1,
+  'the body summarizes the unplaced group once without a repeated address list')
+
+const allUnplacedEntry = makeFixtureEntry(projectId, 'fixture-unplaced-a')
+const allUnplacedGroupId = allUnplacedEntry.scheme.groupIds[0]
+allUnplacedEntry.scheme.fixtureIdsByGroup[allUnplacedGroupId].push('fixture-unplaced-b')
+allUnplacedEntry.scheme.preferences.groups[0].fixtureCount = 2
+allUnplacedEntry.scheme.groupSummary = '临时灯具 × 2'
+const allUnplaced = read(projectId, { [projectId]: allUnplacedEntry })
+assert.equal(allUnplaced.ok, true, allUnplaced.error)
+const allUnplacedReport = makeLightingReport(allUnplaced.lighting)
+assert.equal(allUnplacedReport.plan.ok, true, allUnplacedReport.plan.error)
+assert.deepEqual(allUnplacedReport.plan.tasks, [], 'a fully unplaced group has no blank diagram page')
+assert.deepEqual(allUnplacedReport.plan.unplacedFixtureIds, ['fixture-unplaced-a', 'fixture-unplaced-b'])
+assert.deepEqual(legendCells(allUnplacedReport.payload).map((cell) => cell.status), ['未布置', '未布置'])
+assert.equal(renderReportText(allUnplacedReport.payload).filter((text) => text === '未布置').length, 1,
+  'the default body summarizes a fully unplaced group once')
+assert.equal(renderReportText(allUnplacedReport.payload, true).filter((text) => text === '未布置').length, 3,
+  'the optional appendix adds one detail status for each unplaced fixture')
 
 const positionFixtureIds = [
   'fixture-internal', 'fixture-front', 'fixture-left', 'fixture-right',
@@ -160,51 +240,86 @@ const positionedEntry = makePositionedFixtureEntry(projectId, positionFixtureIds
 const positionedStorageBefore = JSON.stringify(positionedEntry)
 const positioned = read(projectId, { [projectId]: positionedEntry })
 assert.equal(positioned.ok, true, positioned.error)
-const positionedPayload = lightingReportPayload(positioned.lighting)
+const positionedReport = makeLightingReport(positioned.lighting)
+const positionedPayload = positionedReport.payload
 assert.ok(positionedPayload, 'positioned lighting remains reportable')
-const positionedReportLines = positionedPayload.pages.flatMap((page) => page.lines.map((line) => line.text))
-const positionedReportText = positionedReportLines.join('\n')
-const positionedReportFlatText = positionedReportLines.join('')
-for (const label of ['灯杆1', '面光杆1', '左侧光1', '右侧光2', '舞台地面', '未布置']) {
-  assert.ok(positionedReportText.includes(`布置位置：${label}`), `report should label placement as ${label}`)
-}
-assert.ok(positionedReportText.includes('布置位置：未布置（未进入灯位图）'),
-  'the report marks an unplaced fixture as omitted from the lighting diagram')
+assert.equal(positionedReport.plan.ok, true, positionedReport.plan.error)
+assert.ok(positionedReport.plan.tasks.length > 0, 'placed rod and ground fixtures must produce an embedded diagram')
+const positionedRenderText = renderReportText(positionedPayload)
+const positionedReportText = positionedRenderText.join('\n')
+const positionedLines = positionedPayload.pages.flatMap((page) => page.lines)
+const positionedDiagramIndex = positionedLines.findIndex((line) => line.style === 'diagram')
+const positionedIndexHeader = positionedLines.findIndex((line) => line.style === 'lighting-address-table-head')
+assert.ok(positionedDiagramIndex >= 0 && positionedIndexHeader > positionedDiagramIndex,
+  'the native overview diagram is ordered before the grouped address index')
+assert.ok(positionedRenderText.indexOf('灯位总图') < positionedRenderText.indexOf('连续地址范围'),
+  'actual report drawing renders the overview before the grouped address index')
+assert.deepEqual(positionedPayload.attachments.map((attachment) => attachment.id), ['dmx-details'],
+  'per-fixture status rows remain in the opted-in appendix')
 assert.doesNotMatch(positionedReportText, /"rodId"|"kind":"ground"|"ground":true/,
-  'report text must not expose raw position JSON')
+  'report output must not expose raw position JSON')
 assert.doesNotMatch(positionedReportText, /fixture-(?:internal|front|left|right|ground|unplaced-report)/,
-  'report text must not expose internal fixture identity keys')
-assert.ok(positionedReportText.includes('灯具 1'), 'the readable fixture ordinal remains available for site checks')
-assert.ok(positionedReportText.includes('通道模式：6 CH/台'), 'the per-fixture channel mode remains available once at group level')
+  'report output must not expose internal fixture identity keys')
+const globalFixtureIds = positioned.lighting.scheme.groupIds
+  .flatMap((groupId) => positioned.lighting.scheme.fixtureIdsByGroup[groupId])
+const reportNumberById = new Map(globalFixtureIds.map((id, index) => [id, `#${index + 1}`]))
+assert.ok(positionedReportText.includes('#1'), 'the readable global fixture number remains available for site checks')
+const channelSummaryCount = (positionedReportText.match(/6 CH\/台/g) || []).length
+assert.ok(channelSummaryCount > 0 && channelSummaryCount < positioned.lighting.fixtures.length,
+  'the grouped address index retains channel mode without repeating it per fixture')
 for (const fixture of positioned.lighting.fixtures) {
-  assert.ok(positionedReportText.includes(`完整地址：${fixture.addressText} · 占用范围：${fixture.rangeText}`),
-    `report must retain the full address and channel range for fixture ${fixture.fixtureIndex}`)
+  const cell = legendCell(positionedPayload, reportNumberById.get(fixture.stableId))
+  assert.ok(cell, `the compact legend must contain ${reportNumberById.get(fixture.stableId)}`)
+  assert.ok(cell.range.includes(fixture.addressText) && cell.range.includes(fixture.rangeText),
+    `the legend keeps the complete address and DMX range for fixture ${fixture.fixtureIndex}`)
+  assert.ok(!/灯杆|面光杆|左侧光|右侧光|约\d+%|[XY]约/.test(`${cell.range} ${cell.status}`),
+    'the legend does not repeat rod names, rod percentages, or ground coordinates for placed fixtures')
 }
-function placementLineForFixture(fixtureIndex) {
-  const start = positionedReportFlatText.indexOf(`灯具 ${fixtureIndex}`)
-  assert.notEqual(start, -1, `report should retain fixture ordinal ${fixtureIndex}`)
-  const placementStart = positionedReportFlatText.indexOf('布置位置：', start)
-  const nextFixture = positionedReportFlatText.indexOf('灯具 ', start + 1)
-  if (placementStart !== -1 && (nextFixture === -1 || placementStart < nextFixture)) {
-    const labels = ['灯杆1', '面光杆1', '左侧光1', '右侧光2', '舞台地面', '未布置', '无法识别']
-    const label = labels.find((value) => positionedReportFlatText.startsWith(`布置位置：${value}`, placementStart))
-    return label ? `布置位置：${label}` : ''
-  }
-  return ''
-}
-assert.equal(placementLineForFixture(positioned.lighting.fixtures.find((fixture) => fixture.stableId === 'fixture-internal-kind-marker').fixtureIndex), '布置位置：灯杆1',
-  'a rod position with the existing kind marker must retain its rod label')
-assert.equal(placementLineForFixture(positioned.lighting.fixtures.find((fixture) => fixture.stableId === 'fixture-front-legacy-marker').fixtureIndex), '布置位置：面光杆1',
-  'a rod position with the legacy false ground marker must retain its front rod label')
+assert.deepEqual({ status: legendCell(positionedPayload, '#7')?.status,
+  positionMark: legendCell(positionedPayload, '#7')?.positionMark },
+{ status: '地面', positionMark: '' }, 'a valid ground position is marked as ground without coordinate text')
+assert.deepEqual({ status: legendCell(positionedPayload, '#8')?.status,
+  positionMark: legendCell(positionedPayload, '#8')?.positionMark },
+{ status: '地面', positionMark: '' }, 'the legacy ground flag is marked as ground without coordinate text')
+assert.equal(legendCell(positionedPayload, '#9')?.status, '未布置', 'only a missing position is reported as unplaced')
 assert.deepEqual(positionedPayload.selectedItems[0].lighting, positioned.lighting,
   'report text formatting must preserve the full lighting snapshot used by the position diagram')
 assert.equal(positionedPayload.project.id, projectId, 'project identity remains in the report source snapshot')
-const lightingDiagram = buildLightingTask(positionedPayload.selectedItems[0], '测试项目')
+const lightingDiagram = positionedReport.plan
 assert.equal(lightingDiagram.ok, true, lightingDiagram.error)
+const positionMarks = Object.assign({}, ...lightingDiagram.tasks.map((task) => task.positionMarkByFixtureId || {}))
 assert.deepEqual(lightingDiagram.coveredFixtureIds, positionFixtureIds.filter((id) => id !== 'fixture-unplaced-report'),
   'position diagram continues to include every placed fixture')
 assert.deepEqual(lightingDiagram.unplacedFixtureIds, ['fixture-unplaced-report'],
   'position diagram retains the unplaced fixture list')
+const diagramText = []
+const diagramCalls = []
+lightingDiagram.tasks.forEach((task) => {
+  const calls = []
+  const canvas = new Proxy({}, {
+    get(_target, property) {
+      if (property === 'calls') return calls
+      if (property === 'measureText') return (value) => ({ width: Array.from(String(value)).length * 8 })
+      return (...args) => calls.push({ method: String(property), args })
+    },
+  })
+  task.drawSegment(canvas, 0, task.height)
+  diagramCalls.push(...calls)
+  calls.filter((call) => call.method === 'fillText').forEach((call) => diagramText.push(String(call.args[0])))
+  assert.ok(task.height <= 700 && task.width === 654, 'lighting diagrams must be compact native report blocks')
+})
+positionFixtureIds.filter((id) => id !== 'fixture-unplaced-report').forEach((id) => {
+  const label = reportNumberById.get(id)
+  assert.ok(diagramText.includes(label) || positionMarks[id],
+    `position diagram and the ledger must keep the same global marker for ${id}; labels=${diagramText.join('|')}; methods=${[...new Set(diagramCalls.map((call) => call.method))].join(',')}`)
+})
+const overviewRangeCount = positioned.lighting.fixtures
+  .filter((fixture) => diagramText.some((text) => text.includes(fixture.rangeText))).length
+assert.ok(overviewRangeCount < positioned.lighting.fixtures.length,
+  'the overview sidebar stays compact while the DMX appendix carries all individual ranges')
+assert.equal(reportNumberById.get('fixture-unplaced-report'), '#9', 'unplaced lamps still occupy their global ledger number')
+assert.equal(positionedRenderText.filter((text) => text === '未布置').length, 1,
+  'the actual report body summarizes the unplaced status once')
 assert.equal(JSON.stringify(positionedEntry), positionedStorageBefore, 'report generation must not mutate saved position data')
 
 const unknownPositionEntry = makePositionedFixtureEntry(projectId, ['fixture-unknown-position'], {
@@ -212,9 +327,14 @@ const unknownPositionEntry = makePositionedFixtureEntry(projectId, ['fixture-unk
 })
 const unknownPosition = read(projectId, { [projectId]: unknownPositionEntry })
 assert.equal(unknownPosition.ok, true, unknownPosition.error)
-const unknownPositionText = lightingReportPayload(unknownPosition.lighting).pages
-  .flatMap((page) => page.lines.map((line) => line.text)).join('\n')
-assert.ok(unknownPositionText.includes('布置位置：无法识别'), 'an unknown rod reference must not be guessed')
+const unknownReport = makeLightingReport(unknownPosition.lighting)
+assert.equal(unknownReport.plan.ok, false, 'an unknown historical rod must block image generation')
+assert.match(unknownReport.plan.error, /历史位置无法还原/)
+assert.equal(unknownReport.plan.unplacedFixtureIds, undefined,
+  'an unknown historical rod must not enter the genuine unplaced list')
+assert.match(unknownReport.payload.error, /历史位置无法还原/)
+assert.deepEqual(unknownReport.payload.pages, [], 'a damaged saved position blocks report generation without partial pages')
+assert.deepEqual(unknownReport.payload.attachments, [], 'a damaged saved position cannot leave partial detail appendices')
 
 for (const invalidField of ['side', 'positionIndex']) {
   const invalidLegacyRodEntry = makePositionedFixtureEntry(projectId, ['fixture-invalid-legacy-position'], {
@@ -223,11 +343,42 @@ for (const invalidField of ['side', 'positionIndex']) {
   delete invalidLegacyRodEntry.scheme.layout.legacySideRods[0][invalidField]
   const invalidLegacyRod = read(projectId, { [projectId]: invalidLegacyRodEntry })
   assert.equal(invalidLegacyRod.ok, true, invalidLegacyRod.error)
-  const invalidLegacyRodText = lightingReportPayload(invalidLegacyRod.lighting).pages
-    .flatMap((page) => page.lines.map((line) => line.text)).join('\n')
-  assert.ok(invalidLegacyRodText.includes('布置位置：无法识别'),
-    `a legacy side rod without a valid ${invalidField} must be unrecognized`)
+  const invalidLegacyReport = makeLightingReport(invalidLegacyRod.lighting)
+  if (invalidLegacyReport.plan.ok) {
+    assert.ok(!invalidLegacyReport.plan.unplacedFixtureIds?.includes('fixture-invalid-legacy-position'),
+      'an invalid legacy side rod is never reclassified as unplaced')
+    assert.equal(legendCell(invalidLegacyReport.payload, '#1')?.status, '位置待核对',
+      `a legacy side rod without valid ${invalidField} metadata keeps its explicit status`)
+  } else {
+    assert.match(invalidLegacyReport.payload.error, /历史位置无法还原/,
+      `an unrenderable legacy side rod without ${invalidField} metadata blocks the report`)
+    assert.deepEqual(invalidLegacyReport.payload.pages, [])
+    assert.deepEqual(invalidLegacyReport.payload.attachments, [])
+  }
 }
+
+const unplacedWithBrokenLayout = structuredClone(unplaced.lighting)
+delete unplacedWithBrokenLayout.scheme.layout.stageWidthText
+const brokenUnplacedReport = makeLightingReport(unplacedWithBrokenLayout)
+assert.equal(brokenUnplacedReport.plan.ok, false, 'an incomplete layout blocks even a genuinely empty position snapshot')
+assert.match(brokenUnplacedReport.payload.error, /灯位历史位置无法还原|舞台尺寸|位置快照/,
+  'a missing layout field is reported as an error instead of proving the fixture is unplaced')
+assert.deepEqual(brokenUnplacedReport.payload.pages, [], 'an incomplete layout blocks partial report output')
+
+const allPlacedIds = positionFixtureIds.slice(0, -1)
+const allPlacedPositions = Object.fromEntries(allPlacedIds.map((id) => [id, positionsById[id]]))
+const allPlacedContext = read(projectId, {
+  [projectId]: makePositionedFixtureEntry(projectId, allPlacedIds, allPlacedPositions),
+})
+assert.equal(allPlacedContext.ok, true, allPlacedContext.error)
+const fullyPlacedReport = makeLightingReport(allPlacedContext.lighting)
+assert.equal(fullyPlacedReport.plan.ok, true, fullyPlacedReport.plan.error)
+assert.deepEqual(fullyPlacedReport.plan.unplacedFixtureIds, [], 'all placed fixtures remain image-covered')
+assert.deepEqual(fullyPlacedReport.plan.coveredFixtureIds, allPlacedIds)
+assert.ok(legendCells(fullyPlacedReport.payload).every((cell) => cell.status !== '未布置'),
+  'a fully placed report has no unplaced legend markers')
+assert.ok(!renderReportText(fullyPlacedReport.payload).includes('未布置'),
+  'the fully placed PDF output has no unplaced status')
 
 const isolated = read(projectId, {
   [otherProjectId]: makeFixtureEntry(otherProjectId, 'fixture-other-project'),

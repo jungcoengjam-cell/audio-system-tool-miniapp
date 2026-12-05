@@ -388,15 +388,20 @@ assert.equal(wiringItems.find((item) => item.line.id === 'line-8').title, 'A008 
 assert.equal(wiringItems.find((item) => item.line.id === 'line-10').title, 'A010',
   'record report titles omit both empty endpoints')
 const emptyEndpointPayload = buildReportPayload(recordReportSource,
-  [wiringItems.find((item) => item.line.id === 'line-10').id])
-const emptyEndpointReportText = emptyEndpointPayload.pages.flatMap((page) => page.lines.map((line) => line.text)).join('\n')
-assert.ok(emptyEndpointReportText.includes('来源端口：OUT 10'))
-assert.ok(emptyEndpointReportText.includes('去向端口：IN 10'))
-assert.ok(!/来源设备：\s*·|去向设备：\s*·|来源位置：\s*·|去向位置：\s*·/.test(emptyEndpointReportText))
-const locationEndpointPayload = buildReportPayload(recordReportSource, [wiringItems[0].id])
-const locationEndpointText = locationEndpointPayload.pages.flatMap((page) => page.lines.map((line) => line.text)).join('\n')
-assert.ok(locationEndpointText.includes('来源设备：\u63a7\u5236\u5ba4 / \u8c03\u97f3\u53f0 · 端口：OUT 6'))
-assert.ok(locationEndpointText.includes('去向设备：\u673a\u67dc\u95f4 / DSP · 端口：IN 6'))
+  [wiringItems.find((item) => item.line.id === 'line-10').id], [], { includeWiringDetails: true })
+const emptyEndpointRoute = emptyEndpointPayload.attachments.flatMap((attachment) => attachment.pages)
+  .flatMap((page) => page.lines).find((line) => line.style === 'wiring-table-row')?.columns.route
+assert.equal(emptyEndpointRoute, 'OUT 10 → IN 10',
+  'a route with empty device endpoints retains both saved ports without blank placeholders')
+const locationEndpointPayload = buildReportPayload(recordReportSource, [wiringItems[0].id], [], {
+  includeWiringDetails: true,
+})
+const locationEndpointRoute = locationEndpointPayload.attachments.flatMap((attachment) => attachment.pages)
+  .flatMap((page) => page.lines).find((line) => line.style === 'wiring-table-row')?.columns.route
+assert.ok(locationEndpointRoute.includes('\u63a7\u5236\u5ba4 / \u8c03\u97f3\u53f0')
+  && locationEndpointRoute.includes('OUT 6'))
+assert.ok(locationEndpointRoute.includes('\u673a\u67dc\u95f4 / DSP')
+  && locationEndpointRoute.includes('IN 6'))
 
 const emptyLong = buildProjectWiringLongReport('Empty', makeSchedule([]))
 assert.equal(emptyLong.lineCount, 0)

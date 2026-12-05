@@ -2,7 +2,10 @@ const assert = require('assert/strict')
 const fs = require('fs')
 const Module = require('module')
 const path = require('path')
-const projectWiring = require('../utils/project-wiring')
+const projectWiring = {
+  ...require('../utils/project-wiring'),
+  ...require('../pages/project-wiring/schedule-summary'),
+}
 const reportBuilder = require('../pages/project-wiring/report')
 
 const pageModulePath = require.resolve('../pages/project-wiring/index')

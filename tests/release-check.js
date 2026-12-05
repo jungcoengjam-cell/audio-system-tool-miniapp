@@ -426,6 +426,7 @@ const auditRegressionScripts = [
   'audit-led-regression.js',
   'report-render-regression.cjs',
   'report-snapshot-adapter-load-regression.cjs',
+  'report-inline-controller-regression.cjs',
   'homepage-refactor-2026-10-18/revision-2/report-snapshot-adapter.test.cjs',
   'report-bridge-lifecycle-regression.cjs',
   'homepage-refactor-2026-10-18/revision-2/report-bridge.test.cjs',

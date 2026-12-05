@@ -15,10 +15,10 @@ const {
   CONNECTOR_OPTIONS,
   STATUS_OPTIONS,
   applyScheduleChange,
-  buildScheduleText,
   emptySchedule,
   normalizeSchedule,
 } = require('../../utils/project-wiring')
+const { buildScheduleText } = require('./schedule-summary')
 const {
   createProject,
   getProjectWiring,

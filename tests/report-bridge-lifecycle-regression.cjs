@@ -368,8 +368,8 @@ assert.equal(recordCurrent.calls, 2,
 assert.deepEqual(recordCurrent.selectionSections, [
   {
     key: 'calculation', title: '计算记录', items: [
-      { id: 'calc-1', type: 'calculation', title: '计算一', subtitle: '音频', checked: true, imageError: '' },
-      { id: 'calc-2', type: 'calculation', title: '计算二', subtitle: '舞台', checked: true, imageError: '' },
+      { id: 'calc-1', type: 'calculation', title: '计算一', subtitle: '音频', checked: false, imageError: '' },
+      { id: 'calc-2', type: 'calculation', title: '计算二', subtitle: '舞台', checked: false, imageError: '' },
     ],
   },
   {
@@ -378,8 +378,8 @@ assert.deepEqual(recordCurrent.selectionSections, [
     ],
   },
 ], 'selection sections must retain the rendered output')
-assert.deepEqual(recordCurrent.selectedItemIds, ['calc-1', 'calc-2', 'wire-1'])
-assert.deepEqual(recordCurrent.counts, { selectedCount: 3, totalCount: 3, allSelected: true, hasSelection: true })
+assert.deepEqual(recordCurrent.selectedItemIds, ['wire-1'])
+assert.deepEqual(recordCurrent.counts, { selectedCount: 1, totalCount: 3, allSelected: false, hasSelection: true })
 
 for (const kind of Object.keys(bridgeFiles)) {
   const scenarios = current.bridges[kind]

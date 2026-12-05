@@ -8,7 +8,7 @@ const {
 } = require('../../utils/records')
 const { openRecordEditor } = require('../../utils/result-record-context')
 const { vibrate } = require('../../utils/haptics')
-const { formatPreferenceRows } = require('../records/report-model')
+const { formatPreferenceRows } = require('../../utils/report-preferences')
 const { checkFavoriteLoad } = require('./favorite-load-check')
 
 function pretty(value) {

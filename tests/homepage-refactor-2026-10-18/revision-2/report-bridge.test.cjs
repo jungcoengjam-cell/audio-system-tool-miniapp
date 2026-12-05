@@ -298,20 +298,20 @@ const projectPayload = {
   assert.equal(parent.data.isGenerating, false)
   reportPageDefinition.handleReportBridgeResult.call(parent, {
     ok: true, bridge: active.bridge, ticket: active.ticket, fingerprint, revision: active.revision,
-    items: [{ id: '__projectWiring__', pages: [{ path: 'temp://late.png', width: 720, height: 300 }] }],
+    items: [{ id: audioItem.id, pages: [{ path: 'temp://late.png', width: 720, height: 300 }] }],
   }, active)
   assert.equal(parent.data.reportPages.length, 0, 'late bridge output must not enter a canceled report')
 }
 
-// A parent that has canceled or advanced its ticket ignores every late/stale bridge result.
+// A parent that has canceled or advanced its ticket ignores every late/stale audio bridge result.
 {
-  const active = { ticket: '22:projectWiring:active', bridge: 'projectWiring', revision: 22 }
+  const active = { ticket: '22:audioWiring:active', bridge: 'audioWiring', revision: 22 }
   const parent = {
     _unloaded: false,
     _reportRevision: 22,
     _sourceFingerprint: fingerprint,
     _activeReportBridge: active,
-    _buildingImagePlan: { bridges: { projectWiring: wiringItems } },
+    _buildingImagePlan: { bridges: { audioWiring: [audioItem] } },
     _buildingPages: [],
     setData() { throw new Error('stale bridge result must not mutate the parent report') },
   }
@@ -326,7 +326,7 @@ const projectPayload = {
   assert.equal(parent._activeReportBridge, null)
 }
 
-// A failed route launch returns to selection without retaining transient diagnostics.
+// A failed audio bridge launch returns to selection without retaining transient diagnostics.
 {
   const nativeError = { errMsg: 'navigateTo:fail native route transition busy' }
   const parent = {
@@ -335,13 +335,11 @@ const projectPayload = {
     _unloaded: false,
     _reportRevision: 25,
     _sourceFingerprint: fingerprint,
-    _bridgeSequence: ['projectWiring'],
-    _bridgeIndex: 0,
     _bridgeResults: {},
     _pendingBridgeResult: null,
     _buildingPages: [],
-    _buildingPayload: { project: source.project, selectedSchedule },
-    _buildingImagePlan: { bridges: { projectWiring: wiringItems } },
+    _buildingPayload: { project: source.project },
+    _buildingImagePlan: { bridges: { audioWiring: [audioItem] } },
     setData(changes, callback) {
       this.data = { ...this.data, ...changes }
       callback?.()
@@ -351,11 +349,11 @@ const projectPayload = {
     navigateTo(options) { options.fail(nativeError) },
     showToast() {},
   }
-  parent.renderNextReportBridge(25)
+  parent.renderAudioWiringBridge(25)
   assert.equal(parent.data.mode, 'select')
 }
 
-// Cover a native back gesture after child ready but before navigateTo.success. The child
+// Cover a native back gesture after audio child ready but before navigateTo.success. The child
 // returns its ticketed cancellation, the parent clears generation on onShow, and a late
 // success callback cannot send a task to the unloaded child.
 {
@@ -368,13 +366,11 @@ const projectPayload = {
     _unloaded: false,
     _reportRevision: activeRevision,
     _sourceFingerprint: fingerprint,
-    _bridgeSequence: ['projectWiring'],
-    _bridgeIndex: 0,
     _bridgeResults: {},
     _pendingBridgeResult: null,
     _buildingPages: [],
-    _buildingPayload: { project: source.project, selectedSchedule },
-    _buildingImagePlan: { bridges: { projectWiring: wiringItems } },
+    _buildingPayload: { project: source.project },
+    _buildingImagePlan: { bridges: { audioWiring: [audioItem] } },
     setData(changes, callback) {
       this.data = { ...this.data, ...changes }
       callback?.()
@@ -385,10 +381,10 @@ const projectPayload = {
     navigateTo(options) { navigateOptions = options },
     showToast() {},
   }
-  parent.renderNextReportBridge(activeRevision)
+  parent.renderAudioWiringBridge(activeRevision)
   Object.entries(navigateOptions.events).forEach(([name, listener]) => channel.on(name, listener))
   const route = new URL(`https://test.local${navigateOptions.url}`)
-  const child = createPage(projectBridgeDefinition, channel)
+  const child = createPage(audioBridgeDefinition, channel)
   child.onLoad({ ticket: route.searchParams.get('ticket'), revision: route.searchParams.get('revision') })
   assert.ok(!events.includes('generate-report'), 'child ready alone must not send a task before success')
   child.onUnload()
@@ -401,34 +397,31 @@ const projectPayload = {
   assert.ok(events.includes('cancel-report'), 'late success should close the stale child channel')
 }
 
-// The parent waits for both navigateBack.complete and its onShow before opening a second
-// bridge. Exercise both callback orders through the actual parent/child channel listeners.
+// The parent waits for both navigateBack.complete and its onShow before preparing
+// report images. Exercise both callback orders through the actual audio bridge listeners.
 {
   withFakeTimers(({ advance }) => {
   const events = []
   const routes = []
   let navigationBusy = false
-  let priorBridgeBacks = 0
   const parent = {
     ...reportPageDefinition,
     data: { ...structuredClone(reportPageDefinition.data), isGenerating: true, mode: 'rendering' },
     _unloaded: false,
     _reportRevision: 24,
     _sourceFingerprint: fingerprint,
-    _bridgeSequence: ['audioWiring', 'projectWiring'],
-    _bridgeIndex: 0,
     _bridgeResults: {},
     _pendingBridgeResult: null,
     _buildingPages: [],
-    _buildingPayload: { project: source.project, selectedSchedule },
-    _buildingImagePlan: { bridges: { audioWiring: [audioItem], projectWiring: wiringItems } },
+    _buildingPayload: { project: source.project },
+    _buildingImagePlan: { bridges: { audioWiring: [audioItem] } },
     setData(changes, callback) {
       this.data = { ...this.data, ...changes }
       callback?.()
     },
     prepareReportImageQueue(revision) {
       assert.equal(revision, 24)
-      assert.deepEqual(Object.keys(this._bridgeResults).sort(), ['audioWiring', 'projectWiring'])
+      assert.deepEqual(Object.keys(this._bridgeResults).sort(), ['audioWiring'])
       this.prepareCount = (this.prepareCount || 0) + 1
       events.push('prepare-image-queue')
     },
@@ -449,8 +442,9 @@ const projectPayload = {
       assert.equal(typeof options.events?.['report-bridge-result'], 'function',
         'the parent must register the result event before opening the child route')
       const route = options.url
-      const bridge = route.includes('audio-wiring') ? 'audioWiring' : 'projectWiring'
-      if (bridge === 'projectWiring') assert.ok(priorBridgeBacks > 0, 'project bridge must follow audio bridge return')
+      assert.ok(route.startsWith('/pages/audio-wiring/report-bridge?'),
+        'selected project wiring must not open the project-wiring image bridge')
+      const bridge = 'audioWiring'
       events.push(`navigateTo:${bridge}`)
       navigationBusy = true
       const channel = createChannel((name) => {
@@ -464,74 +458,57 @@ const projectPayload = {
       routes.push({ bridge, page })
       const params = new URL(`https://test.local${options.url}`).searchParams
       const childOptions = { ticket: params.get('ticket'), revision: params.get('revision') }
-      if (bridge === 'audioWiring') {
-        // Some native hosts finish the child onLoad (and its ready event) before
-        // the caller's navigateTo success callback supplies the channel.
-        page.onLoad(childOptions)
-        assert.ok(!events.includes(`generate-event:${bridge}`), 'ready alone must not start work before success provides the channel')
-        options.success({ eventChannel: channel })
-        navigationBusy = false
-      } else {
-        // Other hosts deliver success first, while the child is still registering
-        // its listeners. The pre-registered ready event closes this race.
-        options.success({ eventChannel: channel })
-        assert.ok(!events.includes(`generate-event:${bridge}`), 'channel alone must not start work before the child is ready')
-        page.onLoad(childOptions)
-        navigationBusy = false
-      }
+      // Some native hosts finish the child onLoad (and its ready event) before
+      // the caller's navigateTo success callback supplies the channel.
+      page.onLoad(childOptions)
+      assert.ok(!events.includes(`generate-event:${bridge}`), 'ready alone must not start work before success provides the channel')
+      options.success({ eventChannel: channel })
+      navigationBusy = false
     },
     navigateBack(options) {
       assert.equal(routes.length, 1)
       const current = routes[routes.length - 1]
       assert.ok(parent._pendingBridgeResult, 'result should be cached before the bridge leaves the stack')
-      assert.equal(parent._bridgeIndex, current.bridge === 'audioWiring' ? 0 : 1,
+      assert.equal(parent.prepareCount || 0, 0,
         'the parent must not advance while the bridge is still on top')
       events.push(`navigateBack:${current.bridge}`)
-      priorBridgeBacks += 1
       routes.pop()
       current.page.onUnload()
       events.push(`parent-onShow:${current.bridge}`)
       parent.onShow()
-      assert.equal(parent._bridgeIndex, current.bridge === 'audioWiring' ? 0 : 1,
+      assert.equal(parent.prepareCount || 0, 0,
         'onShow alone must not advance while navigateBack.complete is pending')
       navigationBusy = true
       navigationBusy = false
       events.push(`navigateBack-complete:${current.bridge}`)
       options.complete()
-      assert.equal(parent._bridgeIndex, current.bridge === 'audioWiring' ? 0 : 1,
+      assert.equal(parent.prepareCount || 0, 0,
         'the stability window must begin after complete before advancing')
     },
   }
   global.wx = harnessWx
-  parent.renderNextReportBridge(24)
+  parent.renderAudioWiringBridge(24)
   assert.equal(routes.length, 0, 'audio bridge should return before its stability window')
-  assert.equal(parent._bridgeIndex, 0)
+  assert.equal(parent.prepareCount || 0, 0)
   advance(499)
-  assert.equal(parent._bridgeIndex, 0, 'no next route may open before 500 ms')
+  assert.equal(parent.prepareCount || 0, 0, 'the image queue must wait until 500 ms')
   advance(1)
-  assert.equal(parent._bridgeIndex, 1, 'the next bridge should dispatch once the 500 ms window ends')
-  advance(499)
-  assert.equal(parent._bridgeIndex, 1, 'the image queue must also wait for its own return stability window')
-  advance(1)
-  assert.equal(routes.length, 0, 'both batch bridges should have returned')
-  assert.equal(parent._bridgeIndex, 2)
-  advance(1000)
-  assert.equal(parent.prepareCount, 1, 'each completed bridge sequence must dispatch the image queue once')
+  assert.equal(parent.prepareCount, 1, 'the image queue should dispatch after the route-stability window')
+  assert.equal(routes.length, 0, 'the audio bridge should return before image processing resumes')
+  assert.equal(parent.prepareCount, 1, 'the completed audio bridge should dispatch the image queue once')
   assert.deepEqual(events, [
     'navigateTo:audioWiring', 'child-ready:audioWiring', 'generate-event:audioWiring', 'result-event:audioWiring',
     'navigateBack:audioWiring', 'parent-onShow:audioWiring', 'navigateBack-complete:audioWiring',
-    'navigateTo:projectWiring', 'child-ready:projectWiring', 'generate-event:projectWiring', 'result-event:projectWiring',
-    'navigateBack:projectWiring', 'parent-onShow:projectWiring', 'navigateBack-complete:projectWiring',
     'prepare-image-queue',
   ])
   })
 }
 
-// The reverse native callback order is also safe: navigateBack.complete can arrive
-// before parent onShow, but neither signal alone advances the bridge sequence.
+// The reverse native callback order is also safe for audio: navigateBack.complete can
+// arrive before parent onShow, but neither signal alone advances report generation.
 {
   withFakeTimers(({ advance }) => {
-  const active = { ticket: '24:projectWiring:complete-first', bridge: 'projectWiring', revision: 24,
+  const active = { ticket: '24:audioWiring:complete-first', bridge: 'audioWiring', revision: 24,
     routeOpened: true, childReady: true, parentReturned: false, backComplete: false }
   const parent = {
     ...reportPageDefinition,
@@ -541,30 +518,28 @@ const projectPayload = {
     _sourceFingerprint: fingerprint,
     _activeReportBridge: active,
     _pendingBridgeResult: null,
-    _bridgeIndex: 0,
-    _bridgeSequence: ['projectWiring'],
     _bridgeResults: {},
-    _buildingImagePlan: { bridges: { projectWiring: wiringItems } },
+    _buildingImagePlan: { bridges: { audioWiring: [audioItem] } },
     _buildingPages: [],
     setData(changes) { this.data = { ...this.data, ...changes } },
     prepareReportImageQueue() { this.prepared = true },
   }
   const result = {
     ok: true, bridge: active.bridge, ticket: active.ticket, fingerprint, revision: active.revision,
-    items: [{ id: '__projectWiring__', lineIds: wiringItems.map((item) => item.line.id),
+    items: [{ id: audioItem.id,
       pages: [{ path: 'temp://project-line.png', width: 720, height: 360 }] }],
   }
   reportPageDefinition.handleReportBridgeResult.call(parent, result, active)
   reportPageDefinition.handleReportBridgeBackComplete.call(parent, {
     bridge: active.bridge, ticket: active.ticket, fingerprint, revision: active.revision,
   }, active)
-  assert.equal(parent._bridgeIndex, 0)
+  assert.equal(parent.prepared, undefined)
   assert.equal(parent.prepared, undefined)
   parent.onShow()
-  assert.equal(parent._bridgeIndex, 0)
+  assert.equal(parent.prepared, undefined)
   assert.equal(parent.prepared, undefined, 'both signals still require the route-stability window')
   advance(500)
-  assert.equal(parent._bridgeIndex, 1)
+  assert.equal(parent.prepared, true)
   assert.equal(parent.prepared, true)
   })
 }
@@ -572,7 +547,7 @@ const projectPayload = {
 // The 500 ms route buffer is canceled with its ticket on parent cancel or unload.
 for (const terminalAction of ['cancel', 'unload']) {
   withFakeTimers(({ advance, pending }) => {
-    const active = { ticket: `27:projectWiring:${terminalAction}`, bridge: 'projectWiring', revision: 27,
+    const active = { ticket: `27:audioWiring:${terminalAction}`, bridge: 'audioWiring', revision: 27,
       routeOpened: true, childReady: true, parentReturned: false, backComplete: false }
     const parent = {
       ...reportPageDefinition,
@@ -582,14 +557,14 @@ for (const terminalAction of ['cancel', 'unload']) {
       _sourceFingerprint: fingerprint,
       _activeReportBridge: active,
       _pendingBridgeResult: null,
-      _buildingImagePlan: { bridges: { projectWiring: wiringItems } },
+      _buildingImagePlan: { bridges: { audioWiring: [audioItem] } },
       _buildingPages: [],
       setData(changes) { this.data = { ...this.data, ...changes } },
       prepareReportImageQueue() { this.dispatched = true },
     }
     const result = {
       ok: true, bridge: active.bridge, ticket: active.ticket, fingerprint, revision: active.revision,
-      items: [{ id: '__projectWiring__', lineIds: wiringItems.map((item) => item.line.id),
+      items: [{ id: audioItem.id,
         pages: [{ path: 'temp://project-line.png', width: 720, height: 360 }] }],
     }
     reportPageDefinition.handleReportBridgeResult.call(parent, result, active)

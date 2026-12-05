@@ -21,6 +21,33 @@
         <view class="report-project-name">{{project.name}}</view>
       </view>
 
+      <view wx:if="{{hasWiringContent || hasLightingContent}}" class="report-attachments">
+        <view class="report-attachments-heading">
+          <view class="report-section-title">附表</view>
+          <view class="report-section-count">默认不添加，可按需选择</view>
+        </view>
+        <view wx:if="{{hasWiringContent}}" class="report-attachment {{canIncludeWiringDetails ? '' : 'report-attachment-disabled'}}"
+          aria-role="checkbox" aria-label="逐线明细" aria-checked="{{includeWiringDetails}}"
+          aria-disabled="{{!canIncludeWiringDetails}}" data-attachment="wiring"
+          bindtap="toggleWiringDetails" hover-class="report-pressed">
+          <view class="report-check {{includeWiringDetails ? 'report-check-active' : ''}}">{{includeWiringDetails ? '✓' : ''}}</view>
+          <view class="report-attachment-copy">
+            <view class="report-item-title">逐线明细</view>
+            <view class="report-item-subtitle">按线路逐条列出接线与备注{{canIncludeWiringDetails ? '' : ' · 选择线路后可用'}}</view>
+          </view>
+        </view>
+        <view wx:if="{{hasLightingContent}}" class="report-attachment {{canIncludeDmxDetails ? '' : 'report-attachment-disabled'}}"
+          aria-role="checkbox" aria-label="逐灯 DMX 地址表" aria-checked="{{includeDmxDetails}}"
+          aria-disabled="{{!canIncludeDmxDetails}}" data-attachment="dmx"
+          bindtap="toggleDmxDetails" hover-class="report-pressed">
+          <view class="report-check {{includeDmxDetails ? 'report-check-active' : ''}}">{{includeDmxDetails ? '✓' : ''}}</view>
+          <view class="report-attachment-copy">
+            <view class="report-item-title">逐灯 DMX 地址表</view>
+            <view class="report-item-subtitle">按灯具逐台列出编址与地址范围{{canIncludeDmxDetails ? '' : ' · 选择灯位后可用'}}</view>
+          </view>
+        </view>
+      </view>
+
       <view wx:if="{{!totalCount}}" class="report-state-card report-empty-card">
         <view class="report-state-title">暂无可选报告内容</view>
         <view class="report-state-copy">此项目当前没有可加入报告的计算记录、线路或灯位方案。</view>

@@ -22,6 +22,49 @@ const longTitle = `长方案名称-${'完整名称'.repeat(40)}`
 const longNote = `现场备注保留全文。${'逐页检查地址、设备端口与施工说明；'.repeat(310)}`
 const longResult = `完整计算结果：${'实际参数、公式代入和结果说明均须保留。\n'.repeat(185)}`
 
+function renderedLineEntries(line) {
+  const entries = (texts, size) => texts.filter(Boolean).map((text) => ({ text, size }))
+  if (line.style === 'wiring-title') return entries([line.text, line.statusLabel], 20)
+  if (line.style === 'wiring-route') return entries(line.wrappedLines || [], 18)
+  if (line.style === 'wiring-facts') {
+    return [...entries([line.leftLabel, line.rightLabel], 14), ...entries(line.leftLines || [], 17), ...entries(line.rightLines || [], 17)]
+  }
+  if (line.style === 'wiring-note') return entries(line.wrappedLines || [], 16)
+  if (line.style === 'wiring-group') return entries([line.groupTitle || '共用施工信息', ...(line.wrappedLines || [])], 15)
+  if (line.style === 'wiring-summary') return entries(line.wrappedLines || [], 16)
+  if (line.style === 'wiring-table-head') return entries(['线号范围 / 条数', '源端 → 目的端'], 14)
+  if (line.style === 'wiring-table-row') {
+    return entries([...(line.titleLines || []), ...(line.countLines || []), ...(line.routeLines || [])], 15)
+  }
+  if (line.style === 'wiring-table-note') return entries(line.wrappedLines || [], 15)
+  if (line.style === 'fixture-legend') {
+    return entries((line.cells || []).flatMap((cell) => [cell.label, cell.range, cell.positionMark, cell.status]), 15)
+  }
+  if (line.style === 'lighting-address-table-head') {
+    return entries(['灯具编号', '灯具组 / 型号', 'DMX 域', '地址范围'], 14)
+  }
+  if (line.style === 'lighting-address-group') {
+    return entries([line.status, line.fixtureRange, line.fixtureSummary, line.domain, line.addressRange], 15)
+  }
+  if (line.style === 'diagram' || line.style === 'lighting-overview-diagram') return []
+  return entries([line.text], line.size || 18)
+}
+
+function renderedLineTexts(line) {
+  return renderedLineEntries(line).map((entry) => entry.text)
+}
+
+function allReportPages(report) {
+  return [
+    ...(report.pages || []),
+    ...(report.attachments || []).flatMap((attachment) => attachment.pages || []),
+  ]
+}
+
+function renderedReportText(report) {
+  return allReportPages(report).flatMap((page) => page.lines.flatMap(renderedLineTexts)).join('')
+}
+
 function fixturePreferences(groupName, fixtureCount) {
   return {
     startAddressText: '1',
@@ -45,7 +88,15 @@ function makeLightingEntry(projectIdValue, revision, groupId, fixtureId, groupNa
     groupIds: [groupId],
     fixtureIdsByGroup: { [groupId]: [fixtureId] },
     checksById: {},
-    layout: { positionsById: { [fixtureId]: { x: 0.375, y: 0.62, zone: 'front', row: 2, column: 4 } } },
+    layout: {
+      stageWidthText: '12',
+      stageDepthText: '8',
+      apronDirection: 'bottom',
+      internalRods: [{ id: `rod-${groupId}`, distance: 4 }],
+      frontRods: [],
+      legacySideRods: [],
+      positionsById: { [fixtureId]: { x: 0.375, y: 0.62, zone: 'front', row: 2, column: 4 } },
+    },
   }
   return { revision, scheme, projectId: projectIdValue }
 }
@@ -157,13 +208,198 @@ assert.equal(sections.find((section) => section.key === 'calculation').items.len
 assert.equal(sections.find((section) => section.key === 'wiring').items.length, 2)
 assert.equal(sections.find((section) => section.key === 'lighting').items.length, 1)
 const selectedIds = sections.flatMap((section) => section.items.map((item) => item.id))
-const payload = buildReportPayload(sourceWithLedScreenRecord, selectedIds)
+const lightingSelectionId = selectedIds.find((id) => id.startsWith('lighting:'))
+const legacyOverviewSnapshot = {
+  layout: loaded.lighting.scheme.layout,
+  fixtures: loaded.lighting.fixtures,
+  placedCount: 1,
+  unplacedCount: 0,
+  totalCount: loaded.lighting.fixtures.length,
+  positionMarkByFixtureId: {},
+}
+const optionsWithLegacyOverview = (includeWiringDetails, includeDmxDetails) => ({
+  includeWiringDetails,
+  includeDmxDetails,
+  lightingOverviewSnapshotsById: { [lightingSelectionId]: legacyOverviewSnapshot },
+})
+const payload = buildReportPayload(sourceWithLedScreenRecord, selectedIds, [], optionsWithLegacyOverview(false, false))
+assert.equal(payload.error, undefined, payload.error)
 assert.equal(payload.itemCount, 18, 'record, line, and lighting counts must all be included')
 assert.equal(payload.selectedIds.length, 18)
+assert.deepEqual(payload.attachments, [], 'default report payloads omit optional detail attachments')
 assert(payload.pages.length > 1, 'long text and more than 12 records should paginate')
 assert(payload.pages.every((page) => page.height <= REPORT_MAX_PAGE_HEIGHT), 'page height must stay within the renderer cap')
+const defaultBodyLines = payload.pages.flatMap((page) => page.lines)
+const printedSectionTitles = payload.pages.flatMap((page) => page.header.sectionTitleLines || [])
+assert(printedSectionTitles.includes('线缆施工清单'), 'the printed page header titles the wiring schedule')
+assert(printedSectionTitles.includes('灯位总图与地址索引'), 'the printed page header titles the lighting overview')
+assert(defaultBodyLines.some((line) => line.style === 'wiring-group'), 'the default wiring section keeps grouped construction facts')
+assert(defaultBodyLines.some((line) => line.style === 'lighting-address-group'), 'the default lighting section keeps grouped address ranges')
+assert(!defaultBodyLines.some((line) => line.style === 'wiring-title'), 'per-line cards are absent from the default body')
+assert(!defaultBodyLines.some((line) => line.style === 'fixture-legend'), 'per-fixture rows are absent from the default body')
+const wiringOnlyPayload = buildReportPayload(sourceWithLedScreenRecord, selectedIds, [], optionsWithLegacyOverview(true, false))
+const dmxOnlyPayload = buildReportPayload(sourceWithLedScreenRecord, selectedIds, [], optionsWithLegacyOverview(false, true))
+const completePayload = buildReportPayload(sourceWithLedScreenRecord, selectedIds, [], optionsWithLegacyOverview(true, true))
+assert.deepEqual(wiringOnlyPayload.attachments.map((attachment) => attachment.id), ['wiring-details'])
+assert.deepEqual(dmxOnlyPayload.attachments.map((attachment) => attachment.id), ['dmx-details'])
+assert.deepEqual(completePayload.attachments.map((attachment) => attachment.id), ['wiring-details', 'dmx-details'])
+assert.equal(buildReportPayload(sourceWithLedScreenRecord, [selectedIds.find((id) => id.startsWith('line:'))], [], {
+  includeWiringDetails: false, includeDmxDetails: true,
+}).attachments.length, 0, 'an attachment is omitted when its matching content is not selected')
+const malformedOverviewPayload = buildReportPayload(sourceWithLedScreenRecord, selectedIds)
+assert.match(malformedOverviewPayload.error, /灯位历史位置无法还原/)
+assert.deepEqual(malformedOverviewPayload.pages, [], 'an invalid legacy layout cannot leave partial body pages')
+assert.deepEqual(malformedOverviewPayload.attachments, [], 'an invalid legacy layout cannot leave partial detail appendices')
 
-const reportText = payload.pages.flatMap((page) => page.lines).map((line) => line.text).join('')
+const wiringItem = sections.find((section) => section.key === 'wiring').items.find((item) => item.line.code === 'A001')
+const lightingItem = sections.find((section) => section.key === 'lighting').items[0]
+let diagramDrawCount = 0
+const diagramTask = {
+  width: 654,
+  height: 120,
+  title: '灯位图',
+  reportRole: 'overview',
+  positionMarkByFixtureId: { 'fixture-stable-a': 'P1' },
+  drawSegment(context, top, height) {
+    diagramDrawCount += 1
+    assert.equal(top, 0)
+    assert.equal(height, 120)
+    context.fillText('嵌入灯位图内容')
+    context.fillText('P1')
+    context.fillRect(0, 0, 654, height)
+  },
+}
+const detailDiagramTask = {
+  ...diagramTask,
+  title: '局部细节回归图',
+  reportRole: 'detail',
+  drawSegment(context, top, height) {
+    diagramDrawCount += 1
+    assert.equal(top, 0)
+    assert.equal(height, 120)
+    context.fillText('局部细节图内容')
+    context.fillRect(0, 0, 654, height)
+  },
+}
+const compactLighting = structuredClone(loaded.lighting)
+const compactFixture = compactLighting.fixtures[0]
+const compactPosition = { rodId: 'report-completeness-rod', t: 0.5 }
+compactFixture.position = compactPosition
+compactLighting.scheme.layout = {
+  stageWidthText: '12',
+  stageDepthText: '8',
+  apronDirection: 'bottom',
+  internalRods: [{ id: 'report-completeness-rod', distance: 4 }],
+  frontRods: [],
+  legacySideRods: [],
+  positionsById: { [compactFixture.stableId]: compactPosition },
+}
+const compactSource = { ...sourceWithLedScreenRecord, lighting: compactLighting }
+const compactBodyOnlyPayload = buildReportPayload(compactSource,
+  [wiringItem.id, lightingItem.id], [diagramTask, detailDiagramTask])
+assert.deepEqual(compactBodyOnlyPayload.pages.flatMap((page) => page.lines)
+  .filter((line) => line.style === 'diagram').map((line) => line.task.reportRole), ['overview'])
+assert.deepEqual(compactBodyOnlyPayload.attachments, [],
+  'detail diagrams remain absent from the default body and attachments')
+const compactPayload = buildReportPayload(compactSource,
+  [wiringItem.id, lightingItem.id], [diagramTask, detailDiagramTask], {
+    includeWiringDetails: true, includeDmxDetails: true,
+  })
+const diagramLine = compactPayload.pages.flatMap((page) => page.lines).find((line) => line.style === 'diagram')
+assert.strictEqual(diagramLine?.task, diagramTask,
+  'function-bearing lighting tasks pass through the report model without JSON cloning')
+assert.equal(diagramLine.scale, 1, 'the native diagram keeps its full-width source scale at report width')
+const diagramPage = compactPayload.pages.find((page) => page.lines.includes(diagramLine))
+assert(diagramPage, 'the embedded lighting diagram is assigned to a report page')
+const compactLines = compactPayload.pages.flatMap((page) => page.lines)
+const diagramIndex = compactLines.indexOf(diagramLine)
+const addressGroupIndex = compactLines.findIndex((line) => line.style === 'lighting-address-group')
+assert.ok(diagramIndex >= 0 && addressGroupIndex > diagramIndex,
+  'native lighting diagrams must precede the grouped address index in report content order')
+const compactDmxAttachment = compactPayload.attachments.find((attachment) => attachment.id === 'dmx-details')
+assert(compactDmxAttachment, 'the opted-in DMX appendix is generated independently of the body index')
+assert.deepEqual(compactDmxAttachment.pages.flatMap((page) => page.lines)
+  .filter((line) => line.style === 'diagram').map((line) => line.task.reportRole), ['detail'],
+  'local detail diagrams are routed into the opted-in DMX appendix')
+const renderedCalls = []
+const context = new Proxy({
+  fillText(text, x, y) { renderedCalls.push({ text: String(text), x, y }) },
+  fillRect() {},
+  setFillStyle() {},
+  setStrokeStyle() {},
+  setLineWidth() {},
+  setTextAlign() {},
+  beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, closePath() {},
+  fill() {}, stroke() {}, save() {}, restore() {}, translate() {}, scale() {},
+}, {
+  get(target, key) {
+    if (key in target) return target[key]
+    return () => {}
+  },
+  set(target, key, value) { target[key] = value; return true },
+})
+compactPayload.pages.forEach((page) => require('../../pages/records/report-renderer')
+  .drawReportPage(context, page, compactPayload.project))
+const renderedBodyCalls = [...renderedCalls]
+assert.equal(diagramDrawCount, 1, 'the report renderer draws each embedded native diagram exactly once')
+assert(renderedBodyCalls.some((call) => call.text.includes('A001')),
+  'the report renderer draws the wiring content on the same page as the native diagram')
+const compactAddressRange = addressGroupIndex >= 0 ? compactLines[addressGroupIndex].addressRange : ''
+assert.ok(renderedBodyCalls.findIndex((call) => call.text === '嵌入灯位图内容')
+  < renderedBodyCalls.findIndex((call) => call.text === compactAddressRange),
+  'the rendered report draws the native lighting block before the grouped address rows')
+const dmxCallStart = renderedCalls.length
+compactDmxAttachment.pages.forEach((page) => require('../../pages/records/report-renderer')
+  .drawReportPage(context, page, compactPayload.project))
+const renderedDmxCalls = renderedCalls.slice(dmxCallStart)
+assert.equal(diagramDrawCount, 2, 'the enabled appendix draws its local detail diagram once')
+const compactLegendLine = compactDmxAttachment.pages.flatMap((page) => page.lines)
+  .find((line) => line.style === 'fixture-legend')
+assert.ok(compactLegendLine?.wrappedCells[0].singleLine, 'an ordinary address legend entry fits on one line')
+assert.equal(compactLegendLine.lineHeight, 38, 'a one-line address entry uses the compact 38 px row')
+const compactCell = compactLegendLine.wrappedCells[0]
+const compactLabelCall = renderedDmxCalls.find((call) => call.text === compactCell.labelText)
+const compactRangeCall = renderedDmxCalls.find((call) => call.text === compactCell.rangeLines[0])
+assert.ok(compactLabelCall && compactRangeCall, 'the report renderer outputs the fixture number and complete range')
+assert.equal(compactLabelCall.y, compactRangeCall.y,
+  'a single-line number and address range are aligned on the same baseline')
+
+const longCompactLighting = structuredClone(compactLighting)
+const longCompactFixture = longCompactLighting.fixtures[0]
+longCompactFixture.addressText = 'A12345678901234567890'
+longCompactFixture.rangeText = 'A12345678901234567890-A12345678901234567895'
+longCompactFixture.position = { kind: 'ground', x: 0.5, y: 0.5 }
+longCompactLighting.scheme.layout.positionsById[longCompactFixture.stableId] = longCompactFixture.position
+const longDiagramTask = {
+  ...diagramTask,
+  positionMarkByFixtureId: { [longCompactFixture.stableId]: 'P12345678901234567890' },
+}
+const longCompactPayload = buildReportPayload({ ...compactSource, lighting: longCompactLighting },
+  [wiringItem.id, lightingItem.id], [longDiagramTask], {
+    includeWiringDetails: false, includeDmxDetails: true,
+  })
+const longDmxAttachment = longCompactPayload.attachments.find((attachment) => attachment.id === 'dmx-details')
+const longLegendLine = longDmxAttachment.pages.flatMap((page) => page.lines)
+  .find((line) => line.style === 'fixture-legend')
+const longCell = longLegendLine.wrappedCells[0]
+assert.equal(longCell.status, '地面')
+assert.equal(longCell.singleLine, false, 'long position keys, addresses, and status may wrap instead of being clipped')
+assert.ok(longLegendLine.lineHeight > 38)
+const longRenderedText = []
+const longContext = new Proxy({
+  fillText(text) { longRenderedText.push(String(text)) },
+  measureText(value) { return { width: [...String(value)].length * 9 } },
+}, {
+  get(target, key) { return key in target ? target[key] : () => {} },
+  set(target, key, value) { target[key] = value; return true },
+})
+allReportPages(longCompactPayload).forEach((page) => require('../../pages/records/report-renderer')
+  .drawReportPage(longContext, page, longCompactPayload.project))
+assert.ok(longRenderedText.includes(longCell.labelText))
+assert.ok(longCell.rangeLines.every((text) => longRenderedText.includes(text)))
+assert.ok(longRenderedText.includes('地面'), 'the wrapped long ground cell retains its status')
+
+const reportText = renderedReportText(completePayload)
 assert(reportText.includes(longTitle), 'long project configuration names must be kept')
 assert(reportText.includes(longNote), 'long notes must be kept in full')
 assert(!reportText.includes(projectId), 'the project storage ID must not be shown in report text')
@@ -183,18 +419,20 @@ assert.deepEqual(formatPreferenceRows({ frameWidthText: '5', unitKey: 'module' }
   { label: '四周包边（cm/每边）', value: '5' },
   { label: '拼装单元', value: 'module' },
 ])
-assert(reportText.includes('来源设备：调音台 A · 端口：OUT 1'))
-assert(reportText.includes('去向设备：处理器 A · 端口：IN L'))
+assert(reportText.includes('调音台 A · OUT 1 → 处理器 A · IN L'),
+  'the wiring appendix retains exact endpoint ports in the compact route rows')
 assert(reportText.includes('A001 · 主扩左声道'), 'the现场线路 code remains visible')
 assert(reportText.includes('施工状态：已核对'))
 assert(!reportText.includes('line-stable-01') && !reportText.includes('device-mixer-a')
   && !reportText.includes('device-processor-a'), 'internal line and device IDs must not be shown')
-assert(reportText.includes('来源端接头：XLR 公头'))
+assert(reportText.includes('XLR 公头 → XLR 母头'))
 assert(!reportText.includes('xlrMale'), 'a known connector enum is not repeated after its Chinese label')
 assert(!reportText.includes('fixture-stable-a') && !reportText.includes('group-stable-a'),
   'internal lighting group and fixture IDs must not be shown')
+assert(!reportText.includes('杆位') && !reportText.includes('完整地址：'),
+  'the lighting legend omits the old rod-position column and per-fixture address prose')
 assert(reportText.includes('A001'))
-assert(reportText.includes('布置位置：无法识别'))
+assert(reportText.includes('位置待核对'), 'an unrenderable historical position is not mislabeled as unplaced')
 assert(!reportText.includes('"x":0.375'), 'raw layout coordinates are not user-facing placement labels')
 assert(!reportText.includes('fixture-stable-b'), 'lighting from another project must not appear')
 assert(!reportText.includes('record-other-project'), 'another project record must not appear')
@@ -219,9 +457,10 @@ const familyEmoji = '👨‍👩‍👧‍👦'
 const emojiLines = wrapText(`A${familyEmoji}B`, 18, 40)
 assert(emojiLines.includes(familyEmoji), 'emoji joiner sequences must stay together when wrapping')
 assert(emojiLines.every((line) => graphemeClusters(line).reduce((width, character) => width + safeCharacterWidth(character, 18), 0) <= 40), 'emoji wrapping must respect conservative line width')
-assert(payload.pages.flatMap((page) => page.lines).every((line) => (
-  graphemeClusters(line.text).reduce((width, character) => width + safeCharacterWidth(character, line.size), 0) <= 654
-)), 'every report text line must fit inside the printable width')
+const visiblyDrawnLines = allReportPages(completePayload).flatMap((page) => page.lines.flatMap(renderedLineEntries))
+assert(visiblyDrawnLines.every(({ text, size }) => (
+  graphemeClusters(text).reduce((width, character) => width + safeCharacterWidth(character, size), 0) <= 654
+)), 'every visible report text line must fit inside the printable width')
 
 assert.equal(reportPageConfig.navigationBarTitleText, '项目报告', 'report title should use the native navigation bar')
 const reportWxml = fs.readFileSync(path.join(__dirname, '../../pages/records/report.wxml'), 'utf8')
@@ -370,9 +609,14 @@ const unknownConnectorSource = {
 }
 const unknownConnectorItem = getProjectReportSections(unknownConnectorSource)
   .find((section) => section.key === 'wiring').items.find((item) => item.line.code === 'A001')
-const unknownConnectorReport = buildReportPayload(unknownConnectorSource, [unknownConnectorItem.id])
-const unknownConnectorText = unknownConnectorReport.pages.flatMap((page) => page.lines).map((line) => line.text).join('\n')
-assert(unknownConnectorText.includes('来源端接头：custom-field-terminal'), 'unknown connector values remain visible verbatim')
+const unknownConnectorReport = buildReportPayload(unknownConnectorSource, [unknownConnectorItem.id], [], {
+  includeWiringDetails: true, includeDmxDetails: false,
+})
+const unknownConnectorDetailLines = unknownConnectorReport.attachments.find((attachment) => attachment.id === 'wiring-details')
+  .pages.flatMap((page) => page.lines)
+const unknownConnectorGroups = unknownConnectorDetailLines.filter((line) => line.style === 'wiring-group')
+assert(unknownConnectorGroups.some((line) => line.groupTitle.includes('custom-field-terminal')),
+  'unknown connector values remain visible verbatim in the detailed construction group title')
 
 const missingStableIdentity = makeLightingEntry(projectId, 2, 'group-stable-c', '', '缺 ID 组')
 let calculateCalled = false

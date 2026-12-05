@@ -89,8 +89,12 @@ try {
 assert.equal(interceptedLoads, 1, 'the limiter renderer loads only when its branch is planned')
 assert.equal(failedPlan.errors[limiterItem.id], 'fixture: limiter renderer failed to load',
   'the existing report page boundary reports only the item whose renderer failed')
-assert.equal(failedPlan.bridges.projectWiring.length, 1,
-  'a failed renderer does not prevent a separate project-wiring bridge from being planned')
+assert.equal(failedPlan.errors[wiringItem.id], undefined,
+  'valid project wiring is accepted as inline report content alongside an unrelated renderer failure')
+assert.equal(failedPlan.tasksById[wiringItem.id], undefined,
+  'inline project wiring does not create a duplicate appendix image task')
+assert.equal(failedPlan.bridges.audioWiring.length, 0,
+  'inline project wiring does not enqueue a bridge route')
 assert.equal(Object.keys(failedPlan.tasksById).length, 0)
 
 const firstPlan = adapter.buildReportImageTasks(limiterItem, '隔离检查', measureContext)

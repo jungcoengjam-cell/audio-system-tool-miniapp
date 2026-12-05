@@ -75,7 +75,7 @@ function createLayoutExportMethods(dependencies = {}) {
         return false
       }
       this._exportSnapshot = snapshot
-      this._exportPages = buildLightingExportPages(this._exportSnapshot, { width: EXPORT_WIDTH, height: EXPORT_HEIGHT, includeAddressList: false, includeFixtureLegend: true })
+      this._exportPages = buildLightingExportPages(this._exportSnapshot, { width: EXPORT_WIDTH, height: EXPORT_HEIGHT, includeFixtureLegend: true })
       this._exportPaths = []
       this._exportCanvasNode = null
       this._exportCanvasContext = null

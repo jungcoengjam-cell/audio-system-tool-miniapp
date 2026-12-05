@@ -247,9 +247,8 @@ function findButtonHandler(wxml, className) {
 }
 
 function assertBaseDiagramFloor(page, label) {
-  const addressReserve = page.addressLayout.height ? page.addressLayout.height + 16 : 0
-  const baseDerivedHeight = Math.max(100, 1160 - page.diagramTop - addressReserve - 48)
-  const maxAvailableHeight = Math.max(100, 4096 - page.diagramTop - addressReserve - 48)
+  const baseDerivedHeight = Math.max(100, 1160 - page.diagramTop - 48)
+  const maxAvailableHeight = Math.max(100, 4096 - page.diagramTop - 48)
   const expectedMinimum = Math.min(baseDerivedHeight, maxAvailableHeight)
   assert(page.diagramHeight >= expectedMinimum,
     label + ': export diagram fell below the base-height-derived floor (' + page.diagramHeight + ' < ' + expectedMinimum + ')')
@@ -373,10 +372,10 @@ async function runCase(label, counts, groupNames = []) {
   assert(outputTexts.has('TuneBuddy'), label + ': output omitted the diagram footnote')
   const exportPage = layoutPage._exportPages[0]
   const baseDerivedDiagramMinimum = assertBaseDiagramFloor(exportPage, label)
-  assert.deepStrictEqual(exportPage.addressLayout, { sections: [], columns: 0, height: 0 },
-    label + ': direct image export must not lay out an address appendix')
-  assert.strictEqual(exportPage.addressListTop, exportPage.diagramTop + exportPage.diagramHeight,
-    label + ': omitted address appendix must not leave a gap below the diagram')
+  assert.strictEqual('addressLayout' in exportPage, false,
+    label + ': direct image export must not carry a duplicate address appendix layout')
+  assert.strictEqual(exportPage.fixtureLegendTop, exportPage.diagramTop + exportPage.diagramHeight,
+    label + ': direct tool legend must start immediately after the stage diagram')
   const fixtureLegend = exportPage.fixtureLegend || []
   const rodIds = new Set(['internalRods', 'frontRods', 'legacySideRods'].flatMap((key) => layoutPage._layout[key] || []).map((rod) => String(rod.id)))
   const placedGroupCounts = new Map()
@@ -439,7 +438,7 @@ async function runCase(label, counts, groupNames = []) {
     canvas: { width: exportPage.width, height: exportPage.height },
     diagramHeight: exportPage.diagramHeight,
     baseDerivedDiagramMinimum,
-    addressAppendix: exportPage.addressLayout.sections.length > 0,
+    addressAppendix: false,
     textCalls: textCalls.length,
     actions: { preview: 1, forward: 1, save: 1 },
   }

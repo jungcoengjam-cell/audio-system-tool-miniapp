@@ -348,7 +348,11 @@ function createCalculationChecks(context) {
     const appConfig = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
     const registeredPages = getRegisteredPagePaths(appConfig)
     assert(!appConfig.pages.includes('pages/records/records'))
-    assert(appConfig.pages.includes('pages/records/project'))
+    const registeredRecordPages = (appConfig.subPackages || []).flatMap((subPackage) => (
+      (subPackage.pages || []).map((page) => `${subPackage.root}/${page}`)
+    ))
+    assert(registeredRecordPages.includes('pages/records/project'),
+      'project details remain registered at their original route inside the records subpackage')
     assert(registeredPages.includes('pages/products/library'))
     assert(registeredPages.includes('pages/products/detail'))
     assert(appConfig.pages.includes('pages/camera/camera'))

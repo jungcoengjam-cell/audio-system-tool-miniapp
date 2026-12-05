@@ -5,7 +5,12 @@ const reportModel = require('../../../pages/records/report-model')
 const adapter = require('../../../pages/records/report-snapshot-adapter')
 const { calculateDmxAddressPlan } = require('../../../utils/dmx-address')
 const { createStageGeometry, layoutFixturePoint } = require('../../../pages/dmx-layout/layout-model')
-const { buildLightingExportPages, getCanvasTheme } = require('../../../pages/dmx-layout/layout-renderer')
+const {
+  buildLightingExportPages,
+  getCanvasTheme,
+} = require('../../../pages/dmx-layout/layout-renderer')
+const { getReportLightingOverviewMetrics } = require('../../../pages/records/report-lighting-renderer')
+const { drawReportPage } = require('../../../pages/records/report-renderer')
 
 const NATIVE_MEASURE_FACTOR = 1.22
 
@@ -36,6 +41,43 @@ function createCanvasSpy(widthFactor = NATIVE_MEASURE_FACTOR) {
 
 function callText(canvas) {
   return canvas.calls.filter((call) => call.method === 'fillText').map((call) => String(call.args[0]))
+}
+
+function reportLineContent(line) {
+  const columns = Array.isArray(line.columns) ? line.columns
+    : line.columns && typeof line.columns === 'object' ? Object.values(line.columns) : []
+  const cells = (line.cells || []).flatMap((cell) => [cell.label, cell.range, cell.positionMark, cell.status])
+  return [line.text, ...columns, ...cells].filter(Boolean).map(String)
+}
+
+function legendCells(payload) {
+  const pages = (payload.attachments || []).find((attachment) => attachment.id === 'dmx-details')?.pages || []
+  return pages.flatMap((page) => page.lines)
+    .filter((line) => line.style === 'fixture-legend')
+    .flatMap((line) => line.cells || [])
+}
+
+function legendCell(payload, label) {
+  return legendCells(payload).find((cell) => cell.label === label)
+}
+
+function drawReportText(payload, includeAttachments = false) {
+  const calls = []
+  const pages = includeAttachments
+    ? includeAttachments === 'dmx-details'
+      ? (payload.attachments || []).find((attachment) => attachment.id === 'dmx-details')?.pages || []
+      : [...payload.pages, ...(payload.attachments || []).flatMap((attachment) => attachment.pages || [])]
+    : payload.pages
+  pages.forEach((page) => {
+    const canvas = createCanvasSpy()
+    drawReportPage(canvas, page, payload.project)
+    calls.push(...canvas.calls)
+  })
+  return calls.filter((call) => call.method === 'fillText').map((call) => String(call.args[0]))
+}
+
+function positionMarks(result) {
+  return Object.assign({}, ...(result?.tasks || []).map((task) => task.positionMarkByFixtureId || {}))
 }
 
 function drawEverySegment(task, segmentHeight = adapter.REPORT_SEGMENT_HEIGHT, widthFactor = NATIVE_MEASURE_FACTOR) {
@@ -131,15 +173,27 @@ assert.ok(storageReads.length > 0, 'seed should exercise the saved-record snapsh
 
 const payload = reportModel.buildReportPayload(source, items.map((item) => item.id))
 assert.ok(payload)
-const payloadText = payload.pages.flatMap((page) => page.lines).map((line) => line.text).join('\n')
+const payloadText = payload.pages.flatMap((page) => page.lines.flatMap(reportLineContent)).join('\n')
 assert.ok(payloadText.includes('OUT 1') && payloadText.includes('IN L'))
 assert.ok(payloadText.includes('OUT 2') && payloadText.includes('IN R'))
-assert.ok(payloadText.includes('A001') && payloadText.includes('A007'), 'lighting addresses stay available in report detail')
+assert.equal(payload.attachments.length, 0, 'both optional report appendices are off by default')
+assert.equal(payload.pages.flatMap((page) => page.lines).filter((line) => line.style === 'fixture-legend').length, 0,
+  'the concise body uses grouped lighting rows instead of the former per-fixture legend')
+const payloadWithDetails = reportModel.buildReportPayload(source, items.map((item) => item.id), [], {
+  includeWiringDetails: true, includeDmxDetails: true,
+})
+const payloadDetailText = payloadWithDetails.attachments.flatMap((attachment) => attachment.pages)
+  .flatMap((page) => page.lines.flatMap(reportLineContent)).join('\n')
+assert.ok(payloadDetailText.includes('A001') && payloadDetailText.includes('A007'),
+  'complete individual lighting addresses remain available in the optional DMX appendix')
+const orderedSourceFixtureIds = source.lighting.scheme.groupIds
+  .flatMap((groupId) => source.lighting.scheme.fixtureIdsByGroup[groupId])
 source.lighting.fixtures.forEach((fixture) => {
   assert.ok(!payloadText.includes(fixture.stableId), 'lighting summary must omit internal fixture identifiers')
-  assert.ok(payloadText.includes(`灯具 ${fixture.fixtureIndex}`), 'lighting summary must retain the readable fixture ordinal')
-  assert.ok(payloadText.includes(`完整地址：${fixture.addressText} · 占用范围：${fixture.rangeText}`),
-    'lighting summary must retain each address and occupied range')
+  const globalNumber = orderedSourceFixtureIds.indexOf(fixture.stableId) + 1
+  assert.ok(payloadDetailText.includes(`#${globalNumber}`), 'the DMX appendix retains the readable global fixture number')
+  assert.ok(payloadDetailText.includes(fixture.addressText) && payloadDetailText.includes(fixture.rangeText),
+    'the DMX appendix retains each address and occupied range')
 })
 assert.ok(!payloadText.includes(calculationItems[0].record.resultText), 'main report text remains concise while image tasks carry tool results')
 const gainItem = calculationItems.find((item) => item.record.module === 'gainStructure')
@@ -180,30 +234,73 @@ const lightingResult = adapter.buildReportImageTasks(lightingItem, source.projec
 assert.equal(lightingResult.ok, true, lightingResult.error)
 assert.deepEqual(lightingResult.coveredFixtureIds, source.lighting.fixtures.map((fixture) => fixture.stableId))
 assert.deepEqual(lightingResult.unplacedFixtureIds, [])
-assert.match(lightingResult.tasks[0].title, /已布置 2\/2 台/)
+assert.equal(lightingResult.tasks.length, 1, 'the small lighting plan should fit one report diagram')
+assert.equal(lightingResult.tasks[0].width, 654, 'the report diagram should use the report content width directly')
+assert.ok(lightingResult.tasks[0].height <= 700, 'the compact report diagram should fit on one body page')
 const lightingCanvas = createCanvasSpy()
 const lightingTask = lightingResult.tasks[0]
 lightingTask.drawSegment(lightingCanvas, 0, lightingTask.height)
 const lightingTextCalls = lightingCanvas.calls.filter((call) => call.method === 'fillText')
+assert.equal(lightingTask.title, '灯位总图', 'the body diagram receives the explicit overview title')
+assert.ok(lightingCanvas.calls.some((call) => call.method === 'setFillStyle' && call.args[0] === '#17243b'),
+  'global fixture numbers use high-contrast dark blue-gray text')
+assert.ok(lightingCanvas.calls.some((call) => call.method === 'setFontSize' && call.args[0] === 12),
+  'global fixture numbers use the overview label size that avoids collisions')
+const reportFixtureIds = lightingItem.lighting.scheme.groupIds
+  .flatMap((groupId) => lightingItem.lighting.scheme.fixtureIdsByGroup[groupId])
+const lightingPayload = reportModel.buildReportPayload(source, [lightingItem.id], lightingResult.tasks)
+const lightingBodyLines = lightingPayload.pages.flatMap((page) => page.lines)
+const lightingDiagramIndex = lightingBodyLines.findIndex((line) => line.style === 'diagram')
+const lightingSummaryIndex = lightingBodyLines.findIndex((line) => line.style === 'lighting-address-table-head')
+assert.ok(lightingDiagramIndex >= 0 && lightingSummaryIndex > lightingDiagramIndex,
+  'the report body places the native lighting overview before its grouped address index')
+const lightingBodyText = drawReportText(lightingPayload)
+assert.ok(lightingBodyText.indexOf(lightingTask.title) >= 0
+  && lightingBodyText.indexOf(lightingTask.title) < lightingBodyText.indexOf('连续地址范围'),
+  'the actual report renderer draws the overview diagram before the grouped address index')
+assert.equal(legendCells(lightingPayload).length, 0, 'the default body omits optional individual fixture rows')
+const lightingDetailsPayload = reportModel.buildReportPayload(source, [lightingItem.id], lightingResult.tasks, {
+  includeDmxDetails: true,
+})
+const lightingDetailsPages = lightingDetailsPayload.attachments.find((attachment) => attachment.id === 'dmx-details').pages
+const lightingDetailLines = lightingDetailsPages.flatMap((page) => page.lines)
+const lightingDetailText = drawReportText(lightingDetailsPayload, 'dmx-details')
+assert.equal(legendCells(lightingDetailsPayload).length, source.lighting.fixtures.length,
+  'the optional DMX appendix retains each placed fixture address entry')
+assert.ok(legendCells(lightingDetailsPayload).every((cell) => cell.status === ''),
+  'fully placed rod fixtures do not receive redundant per-fixture position text')
+source.lighting.fixtures.forEach((fixture) => {
+  const index = reportFixtureIds.indexOf(fixture.stableId)
+  const cell = legendCell(lightingDetailsPayload, `#${index + 1}`)
+  assert.ok(cell?.range.includes(fixture.rangeText), 'the compact legend keeps the complete DMX range')
+  assert.ok(cell.range.includes(fixture.addressText), 'the complete fixture address remains visible')
+  const renderedCell = lightingDetailLines.flatMap((line) => line.wrappedCells || [])
+    .find((entry) => entry.label === cell.label)
+  assert.ok(renderedCell && renderedCell.rangeLines.every((text) => lightingDetailText.includes(text)),
+    'the actual DMX appendix renderer draws every wrapped address-range line')
+})
+const reportLabels = new Map(reportFixtureIds.map((fixtureId, index) => [fixtureId, `#${index + 1}`]))
 const lightingLayout = source.lighting.scheme.layout
-const lightingPage = buildLightingExportPages({
-  layout: lightingLayout,
-  fixtures: source.lighting.fixtures.map((fixture) => ({ id: fixture.stableId, stableId: fixture.stableId, addressText: fixture.addressText })),
-  contextLabel: `${source.project.name} · 已布置 2/2 台`,
-}, { width: 1120, height: 1160, maxDimension: 4096 })[0]
-const lightingGeometry = createStageGeometry(lightingLayout, lightingPage.diagramWidth, lightingPage.diagramHeight)
+const overviewMetrics = getReportLightingOverviewMetrics(654, lightingTask.height)
+const lightingGeometry = createStageGeometry(lightingLayout, overviewMetrics.chartWidth, lightingTask.height)
 source.lighting.fixtures.forEach((fixture) => {
   const savedPosition = fixture.position
   const rod = lightingGeometry.rods.find((entry) => String(entry.id) === String(savedPosition.rodId))
   assert.ok(rod, `native renderer must find the saved rod for fixture ${fixture.stableId}`)
   const point = layoutFixturePoint(lightingGeometry, rod, savedPosition)
-  const expectedPoint = { x: point.x + lightingPage.diagramX, y: point.y + lightingPage.diagramTop }
-  const addressCall = lightingTextCalls.find((call) => call.args[0] === fixture.addressText)
-  assert.ok(addressCall, `native renderer must draw address ${fixture.addressText} for fixture ${fixture.stableId}`)
-  assert.ok(Math.hypot(addressCall.args[1] - expectedPoint.x, addressCall.args[2] - expectedPoint.y) < 80,
-    `address ${fixture.addressText} must be drawn at its saved fixture position (${fixture.stableId})`)
+  const expectedPoint = { x: overviewMetrics.chartX + point.x, y: point.y }
+  const displayedLabel = lightingResult.positionMarkByFixtureId[fixture.stableId]
+    || reportLabels.get(fixture.stableId)
+  const labelCall = lightingTextCalls.find((call) => call.args[0] === displayedLabel)
+  assert.ok(labelCall, `native renderer must draw ${displayedLabel} for fixture ${fixture.stableId}`)
+  // drawSegment's spy records coordinates before the chartX canvas translation.
+  const drawnLabelPoint = { x: overviewMetrics.chartX + labelCall.args[1], y: labelCall.args[2] }
+  assert.ok(Math.hypot(drawnLabelPoint.x - expectedPoint.x, drawnLabelPoint.y - expectedPoint.y) < 80,
+    `label ${displayedLabel} must track ${fixture.stableId}: drawn ${drawnLabelPoint.x},${drawnLabelPoint.y} expected ${expectedPoint.x},${expectedPoint.y}`)
+  assert.ok(!lightingTextCalls.some((call) => String(call.args[0]).includes(fixture.rangeText)),
+    'the project diagram leaves complete occupied ranges to the DMX appendix')
   const fixtureMarkerDrawn = lightingCanvas.calls.some((call) => call.method === 'fillRect'
-    && Math.abs((call.args[0] + (call.args[2] / 2)) - expectedPoint.x) < 1
+    && Math.abs((overviewMetrics.chartX + call.args[0] + (call.args[2] / 2)) - expectedPoint.x) < 1
     && call.args[1] >= expectedPoint.y && call.args[1] <= expectedPoint.y + 20)
   assert.ok(fixtureMarkerDrawn, `native renderer must draw the fixture marker at the saved position (${fixture.stableId})`)
 })
@@ -247,10 +344,9 @@ for (const [label, position] of [
   const groundCanvas = createCanvasSpy()
   groundResult.tasks[0].drawSegment(groundCanvas, 0, groundResult.tasks[0].height)
   const groundText = callText(groundCanvas)
-  assert.ok(groundText.includes(`地 · ${groundFixture.addressText}`), `${label} marker must be drawn on the stage`)
-  assert.ok(groundText.some((text) => text.includes('舞台地面灯'))
-    && groundText.some((text) => text.includes(groundFixture.addressText)),
-    `${label} ground fixture must remain in the address list`)
+  const groundMarker = groundResult.positionMarkByFixtureId[groundFixtureId] || reportLabels.get(groundFixtureId)
+  assert.ok(groundText.includes(groundMarker),
+    `${label} marker ${groundMarker} must be drawn on the stage; drawn=${groundText.join('|')}`)
   assert.ok(!groundCanvas.calls.some((call) => call.method === 'setStrokeStyle'
     && call.args[0] === getCanvasTheme('light').success),
   `${label} exported image must not show the checked-address badge`)
@@ -313,19 +409,30 @@ const partialLightingResult = adapter.buildReportImageTasks(partiallyUnplacedIte
 assert.equal(partialLightingResult.ok, true, partialLightingResult.error)
 assert.deepEqual(partialLightingResult.coveredFixtureIds, [source.lighting.fixtures[1].stableId])
 assert.deepEqual(partialLightingResult.unplacedFixtureIds, [firstLightingFixture.stableId])
-assert.match(partialLightingResult.tasks[0].title, /已布置 1\/2 台 · 未布置 1 台/)
+assert.equal(partialLightingResult.tasks.length, 1)
 const partialCanvas = createCanvasSpy()
 partialLightingResult.tasks[0].drawSegment(partialCanvas, 0, partialLightingResult.tasks[0].height)
 const partialImageText = callText(partialCanvas).join('\n')
-assert.ok(partialImageText.includes(source.lighting.fixtures[1].addressText))
-assert.ok(!partialImageText.includes(firstLightingFixture.addressText), 'an unplaced fixture must not be counted or drawn in the layout image')
+assert.ok(partialImageText.includes(reportLabels.get(source.lighting.fixtures[1].stableId)))
+assert.ok(!partialImageText.includes(reportLabels.get(firstLightingFixture.stableId)), 'an unplaced fixture must not be drawn in the layout image')
+assert.ok(source.lighting.fixtures.filter((fixture) => partialImageText.includes(fixture.rangeText)).length
+  < source.lighting.fixtures.length,
+  'the partial diagram keeps its address sidebar compact')
 const unplacedSource = structuredClone(source)
 unplacedSource.lighting.fixtures[0].position = null
 unplacedSource.lighting.scheme.layout.positionsById[firstLightingFixture.stableId] = null
-const unplacedPayload = reportModel.buildReportPayload(unplacedSource, [lightingItem.id])
-const unplacedText = unplacedPayload.pages.flatMap((page) => page.lines).map((line) => line.text).join('')
+const unplacedPayload = reportModel.buildReportPayload(unplacedSource, [lightingItem.id], partialLightingResult.tasks, {
+  includeDmxDetails: true,
+})
+const unplacedRenderLines = drawReportText(unplacedPayload)
+const unplacedText = unplacedRenderLines.join('')
 assert.ok(!unplacedText.includes(firstLightingFixture.stableId), 'the report text must omit internal fixture identity')
-assert.ok(unplacedText.includes('布置位置：未布置（未进入灯位图）'), 'the summary must explicitly distinguish a genuine unplaced fixture')
+assert.equal(legendCell(unplacedPayload, reportLabels.get(firstLightingFixture.stableId))?.status, '未布置',
+  'the compact legend distinguishes a genuine unplaced fixture')
+assert.equal(unplacedRenderLines.filter((text) => text === '未布置').length, 1,
+  'the grouped address index marks the partially unplaced fixture once')
+assert.ok(unplacedPayload.pages.flatMap((page) => page.lines).some((line) => line.style === 'diagram'),
+  'the partially placed report keeps the placed fixtures diagram')
 const noPlacedFixtures = structuredClone(partiallyUnplacedItem)
 noPlacedFixtures.lighting.fixtures[1].position = null
 noPlacedFixtures.lighting.scheme.layout.positionsById[source.lighting.fixtures[1].stableId] = null
@@ -333,11 +440,18 @@ const emptyLightingResult = adapter.buildReportImageTasks(noPlacedFixtures, sour
 assert.equal(emptyLightingResult.ok, true, emptyLightingResult.error)
 assert.deepEqual(emptyLightingResult.coveredFixtureIds, [], 'an empty stage diagram must not count unplaced fixtures as image coverage')
 assert.deepEqual(emptyLightingResult.unplacedFixtureIds, source.lighting.fixtures.map((fixture) => fixture.stableId))
-assert.match(emptyLightingResult.tasks[0].title, /已布置 0\/2 台 · 未布置 2 台/)
-const emptyCanvas = createCanvasSpy()
-emptyLightingResult.tasks[0].drawSegment(emptyCanvas, 0, emptyLightingResult.tasks[0].height)
-assert.ok(!callText(emptyCanvas).some((text) => source.lighting.fixtures.some((fixture) => fixture.addressText === text)))
-assert.ok(emptyCanvas.calls.some((call) => call.method === 'strokeRect'), 'the honest zero-placement image still contains the native stage drawing')
+assert.deepEqual(emptyLightingResult.tasks, [], 'a plan with no placed fixtures should keep its ledger without a blank diagram')
+const emptyLightingSource = structuredClone(source)
+emptyLightingSource.lighting = noPlacedFixtures.lighting
+const emptyLightingPayload = reportModel.buildReportPayload(emptyLightingSource, [lightingItem.id], emptyLightingResult.tasks, {
+  includeDmxDetails: true,
+})
+assert.equal(emptyLightingPayload.pages.flatMap((page) => page.lines).filter((line) => line.style === 'diagram').length, 0)
+assert.ok(legendCells(emptyLightingPayload).every((cell) => cell.status === '未布置'))
+assert.equal(drawReportText(emptyLightingPayload).filter((text) => text === '未布置').length, 1,
+  'the default lighting index summarizes a fully unplaced group once and omits the stage diagram')
+assert.equal(drawReportText(emptyLightingPayload, 'dmx-details').filter((text) => text === '未布置').length, source.lighting.fixtures.length,
+  'the optional DMX appendix marks every unplaced fixture individually')
 const noRodsLayoutItem = structuredClone(noPlacedFixtures)
 noRodsLayoutItem.lighting.scheme.layout.internalRods = []
 noRodsLayoutItem.lighting.scheme.layout.frontRods = []
@@ -361,16 +475,29 @@ assert.deepEqual(groundWithoutRodsResult.coveredFixtureIds, source.lighting.fixt
 assert.deepEqual(groundWithoutRodsResult.unplacedFixtureIds, [])
 const groundWithoutRodsCanvas = createCanvasSpy()
 groundWithoutRodsResult.tasks[0].drawSegment(groundWithoutRodsCanvas, 0, groundWithoutRodsResult.tasks[0].height)
-assert.ok(callText(groundWithoutRodsCanvas).includes(`地 · ${source.lighting.fixtures[0].addressText}`))
+assert.ok(callText(groundWithoutRodsCanvas).includes(reportLabels.get(source.lighting.fixtures[0].stableId)))
+assert.ok(source.lighting.fixtures.filter((fixture) => callText(groundWithoutRodsCanvas).includes(fixture.rangeText)).length
+  < source.lighting.fixtures.length,
+  'the ground diagram remains an overview rather than a repeated per-fixture ledger')
+const groundWithoutRodsSource = structuredClone(source)
+groundWithoutRodsSource.lighting = groundWithoutRods.lighting
+const groundWithoutRodsPayload = reportModel.buildReportPayload(groundWithoutRodsSource,
+  [lightingItem.id], groundWithoutRodsResult.tasks, { includeDmxDetails: true })
+assert.ok(legendCells(groundWithoutRodsPayload).every((cell) => cell.status === '地面'),
+  'valid ground fixtures remain placed on the diagram and use the short ground legend label')
+assert.ok(legendCells(groundWithoutRodsPayload).every((cell) => !/\d+%|[XY]\s*[:：]/.test(`${cell.range} ${cell.status}`)),
+  'the ground legend does not print coordinates or percentages')
 
 const manyGroundFixtures = structuredClone(lightingItem)
 const groupId = manyGroundFixtures.lighting.scheme.groupIds[0]
 const templateFixture = manyGroundFixtures.lighting.fixtures[0]
 const manyIds = Array.from({ length: 41 }, (_, index) => `fixture-page-${index + 1}`)
 manyGroundFixtures.lighting.fixtures = manyIds.map((stableId, index) => {
-  const position = index % 2 === 0
-    ? { kind: 'ground', x: (index % 10) / 9, y: Math.floor(index / 10) / 4 }
-    : { rodId: lightingLayout.internalRods[0].id, t: (index + 1) / 42 }
+  const position = {
+    kind: 'ground',
+    x: 0.04 + ((index % 7) / 6) * 0.92,
+    y: 0.05 + (Math.floor(index / 7) / 5) * 0.9,
+  }
   return {
     ...templateFixture,
     stableId,
@@ -389,16 +516,237 @@ manyGroundFixtures.lighting.scheme.layout.positionsById = Object.fromEntries(
 )
 const pagedLightingResult = adapter.buildReportImageTasks(manyGroundFixtures, source.project.name)
 assert.equal(pagedLightingResult.ok, true, pagedLightingResult.error)
-assert.equal(pagedLightingResult.tasks.length, 2, '41 placed fixtures must produce two complete lighting image pages')
+const sparseOverviewTasks = pagedLightingResult.tasks.filter((task) => task.reportRole !== 'detail')
+const sparseDetailTasks = pagedLightingResult.tasks.filter((task) => task.reportRole === 'detail')
+assert.equal(sparseOverviewTasks.length, 1, '41 sparse fixtures keep one full-stage overview')
+assert.ok(sparseDetailTasks.length < manyIds.length,
+  'local detail diagrams are generated only for label collisions, not one per fixture')
 assert.deepEqual(pagedLightingResult.coveredFixtureIds, manyIds)
 assert.deepEqual(pagedLightingResult.unplacedFixtureIds, [])
-assert.match(pagedLightingResult.tasks[0].title, /1\/2/)
-assert.match(pagedLightingResult.tasks[1].title, /2\/2/)
+const manyGroundCanvas = createCanvasSpy()
+const sparseTaskText = []
 pagedLightingResult.tasks.forEach((task) => {
   const canvas = createCanvasSpy()
   task.drawSegment(canvas, 0, task.height)
-  assert.ok(callText(canvas).some((text) => text.startsWith('地 · A')),
-    `${task.title} must draw ground fixture addresses on its own page`)
+  sparseTaskText.push(...callText(canvas))
+  if (task.reportRole !== 'detail') manyGroundCanvas.calls.push(...canvas.calls)
+})
+manyIds.forEach((id, index) => {
+  const marker = pagedLightingResult.positionMarkByFixtureId?.[id] || `#${index + 1}`
+  assert.ok(sparseTaskText.includes(marker),
+    `fixture ${index + 1} retains its global number or collision point label across overview and local details`)
+})
+assert.ok(manyGroundFixtures.lighting.fixtures.filter((fixture) => callText(manyGroundCanvas).includes(fixture.rangeText)).length
+  < manyGroundFixtures.lighting.fixtures.length,
+  'the full-stage overview keeps its address sidebar compact')
+const sparseSource = { ...source, lighting: manyGroundFixtures.lighting }
+const sparseDefaultPayload = reportModel.buildReportPayload(sparseSource, [lightingItem.id], pagedLightingResult.tasks)
+assert.equal(sparseDefaultPayload.pages.flatMap((page) => page.lines).filter((line) => line.style === 'diagram').length, 1,
+  'default body output keeps only the full-stage lighting overview')
+assert.deepEqual(sparseDefaultPayload.attachments, [], 'local collision details remain optional')
+const sparseDetailPayload = reportModel.buildReportPayload(sparseSource, [lightingItem.id], pagedLightingResult.tasks, {
+  includeDmxDetails: true,
+})
+assert.equal(sparseDetailPayload.attachments.find((attachment) => attachment.id === 'dmx-details').pages
+  .flatMap((page) => page.lines).filter((line) => line.style === 'diagram').length, sparseDetailTasks.length,
+  'the DMX appendix receives all local collision diagrams only when selected')
+
+const denseGroundFixtures = structuredClone(manyGroundFixtures)
+const denseIds = Array.from({ length: 51 }, (_, index) => `fixture-dense-${index + 1}`)
+denseGroundFixtures.lighting.fixtures = denseIds.map((stableId, index) => {
+  const placed = index % 2 === 0
+  const position = placed ? { kind: 'ground', x: 0.5, y: 0.5 } : null
+  return {
+    ...templateFixture,
+    stableId,
+    groupId,
+    fixtureIndex: index + 1,
+    addressText: `A${String(index + 1).padStart(3, '0')}`,
+    rangeText: `A${String(index + 1).padStart(3, '0')}-A${String(index + 6).padStart(3, '0')}`,
+    position,
+  }
+})
+denseGroundFixtures.lighting.scheme.preferences.groups[0].fixtureCount = denseIds.length
+denseGroundFixtures.lighting.scheme.fixtureIdsByGroup[groupId] = denseIds
+denseGroundFixtures.lighting.scheme.layout.positionsById = Object.fromEntries(
+  denseGroundFixtures.lighting.fixtures.map((fixture) => [fixture.stableId, fixture.position]),
+)
+const denseResult = adapter.buildReportImageTasks(denseGroundFixtures, source.project.name)
+assert.equal(denseResult.ok, true, denseResult.error)
+assert.equal(denseResult.tasks.length, 1, 'co-located fixtures should be grouped into one marker, not dozens of image pages')
+assert.deepEqual(denseResult.coveredFixtureIds, denseIds.filter((_, index) => index % 2 === 0))
+assert.deepEqual(denseResult.unplacedFixtureIds, denseIds.filter((_, index) => index % 2 === 1))
+const densePositionMarks = positionMarks(denseResult)
+const denseCanvas = createCanvasSpy()
+denseResult.tasks[0].drawSegment(denseCanvas, 0, denseResult.tasks[0].height)
+assert.ok(callText(denseCanvas).includes('P1'), 'a dense same-position cluster should use a compact point key')
+denseIds.filter((_, index) => index % 2 === 0).forEach((_, index) => {
+  const fixtureId = denseIds[index * 2]
+  assert.equal(densePositionMarks[fixtureId], 'P1',
+    'each co-located fixture ledger row must map to the same visible point key')
+})
+assert.equal(Object.keys(densePositionMarks).length, 26,
+  'a same-point key maps every placed global number, including non-consecutive numbers around unplaced fixtures')
+const denseReportSource = structuredClone(source)
+denseReportSource.lighting = denseGroundFixtures.lighting
+const densePayload = reportModel.buildReportPayload(denseReportSource, [lightingItem.id], denseResult.tasks,
+  { includeDmxDetails: true })
+const denseCells = legendCells(densePayload)
+assert.equal(denseCells.length, denseIds.length, 'the lighting ledger keeps every co-located and unplaced fixture')
+denseCells.filter((_, index) => index % 2 === 0).forEach((cell) => {
+  assert.equal(cell.positionMark, 'P1', 'every co-located ledger cell points to the same P1 marker')
+})
+denseCells.filter((_, index) => index % 2 === 1).forEach((cell) => {
+  assert.equal(cell.status, '未布置', 'unplaced lamps receive one visible unplaced status')
+  assert.equal(cell.positionMark, '', 'unplaced lamps do not receive a point marker')
+})
+const denseReportText = drawReportText(densePayload, 'dmx-details')
+assert.equal(denseReportText.filter((text) => text === '未布置').length, 25,
+  'the rendered dense report marks each truly unplaced fixture once')
+
+const crossGroupItem = structuredClone(lightingItem)
+const crossGroupIds = ['cross-a-1', 'cross-a-2', 'cross-b-1', 'cross-b-2']
+const crossGroupA = 'group-cross-a'
+const crossGroupB = 'group-cross-b'
+const crossGroupPositions = {
+  'cross-a-1': { kind: 'ground', x: 0.5, y: 0.5 },
+  'cross-a-2': { rodId: lightingLayout.internalRods[0].id, t: 0.25 },
+  'cross-b-1': { kind: 'ground', x: 0.5, y: 0.5 },
+  'cross-b-2': { kind: 'ground', x: 0.82, y: 0.77 },
+}
+crossGroupItem.lighting.scheme.groupIds = [crossGroupA, crossGroupB]
+crossGroupItem.lighting.scheme.fixtureIdsByGroup = {
+  [crossGroupA]: ['cross-a-1', 'cross-a-2'],
+  [crossGroupB]: ['cross-b-1', 'cross-b-2'],
+}
+crossGroupItem.lighting.scheme.preferences.allocationMode = 'manual'
+crossGroupItem.lighting.scheme.preferences.groups = [crossGroupA, crossGroupB].map((name, index) => ({
+  name: index === 0 ? 'A 域顶光组' : 'B 域面光组',
+  fixtureSource: 'custom',
+  fixtureModel: '',
+  customName: index === 0 ? 'A 域定制灯' : 'B 域定制灯',
+  fixtureCount: 2,
+  channelCount: 6,
+  targetUniverse: index === 0 ? 'A' : 'B',
+}))
+crossGroupItem.lighting.fixtures = [
+  ['cross-b-1', crossGroupB, 'B003', 'B003-B008', 1],
+  ['cross-a-1', crossGroupA, 'A501', 'A501-A506', 1],
+  ['cross-b-2', crossGroupB, 'B009', 'B009-B014', 2],
+  ['cross-a-2', crossGroupA, 'A507', 'A507-A512', 2],
+].map(([stableId, fixtureGroupId, addressText, rangeText, fixtureIndex]) => ({
+  ...templateFixture,
+  stableId,
+  groupId: fixtureGroupId,
+  fixtureIndex,
+  addressText,
+  rangeText,
+  universeLabel: fixtureGroupId === crossGroupA ? 'A' : 'B',
+  channelCount: 6,
+  position: crossGroupPositions[stableId],
+}))
+crossGroupItem.lighting.scheme.layout.positionsById = crossGroupPositions
+const crossGroupResult = adapter.buildReportImageTasks(crossGroupItem, source.project.name)
+assert.equal(crossGroupResult.ok, true, crossGroupResult.error)
+assert.deepEqual(crossGroupResult.coveredFixtureIds, ['cross-a-1', 'cross-a-2', 'cross-b-1', 'cross-b-2'])
+assert.deepEqual(crossGroupResult.unplacedFixtureIds, [])
+assert.deepEqual(positionMarks(crossGroupResult), { 'cross-a-1': 'P1', 'cross-b-1': 'P1' },
+  'co-located placements in different groups share one point mark while preserving the saved global numbers')
+const crossGroupCanvas = createCanvasSpy()
+crossGroupResult.tasks.forEach((task) => task.drawSegment(crossGroupCanvas, 0, task.height))
+const crossGroupDiagramText = callText(crossGroupCanvas)
+assert.ok(crossGroupDiagramText.includes('P1'))
+assert.ok(crossGroupDiagramText.includes('#2') && crossGroupDiagramText.includes('#4'))
+assert.ok(!crossGroupDiagramText.includes('#1') && !crossGroupDiagramText.includes('#3'),
+  'the shared physical point is labeled once with P1, not two overlapping fixture numbers')
+const crossGroupSource = structuredClone(source)
+crossGroupSource.lighting = crossGroupItem.lighting
+const crossGroupPayload = reportModel.buildReportPayload(crossGroupSource, [lightingItem.id], crossGroupResult.tasks,
+  { includeDmxDetails: true })
+const crossGroupCells = legendCells(crossGroupPayload)
+assert.deepEqual(crossGroupCells.map((cell) => cell.label), ['#1', '#2', '#3', '#4'],
+  'the compact legend assigns global numbers in group order even when fixture snapshots are interleaved')
+assert.deepEqual(crossGroupCells.map((cell) => [cell.range, cell.positionMark, cell.status]), [
+  ['A501-A506', 'P1', '地面'],
+  ['A507-A512', '', ''],
+  ['B003-B008', 'P1', '地面'],
+  ['B009-B014', '', '地面'],
+], 'all groups preserve complete domain-qualified DMX ranges and distinguish shared P1 from ground status')
+const crossGroupOutputText = drawReportText(crossGroupPayload, true)
+assert.ok(crossGroupOutputText.indexOf(crossGroupResult.tasks[0].title) < crossGroupOutputText.indexOf('逐灯 DMX 地址表'))
+assert.ok(crossGroupOutputText.includes('A501-A506') && crossGroupOutputText.includes('B003-B008'),
+  'the actual body renderer draws full DMX ranges from both groups')
+assert.ok(crossGroupOutputText.includes('P1') && crossGroupOutputText.includes('地面'))
+
+const sharedLegacyPoint = structuredClone(lightingItem)
+const sharedLegacyIds = sharedLegacyPoint.lighting.fixtures.map((fixture) => fixture.stableId)
+sharedLegacyIds.forEach((fixtureId, index) => {
+  const position = { rodId: lightingLayout.internalRods[0].id, t: index ? 0.75 : 0.25, legacyPoint: { x: 0.5, y: 0.5 } }
+  const fixture = sharedLegacyPoint.lighting.fixtures.find((entry) => entry.stableId === fixtureId)
+  fixture.position = position
+  sharedLegacyPoint.lighting.scheme.layout.positionsById[fixtureId] = position
+})
+const sharedLegacyResult = adapter.buildReportImageTasks(sharedLegacyPoint, source.project.name)
+assert.equal(sharedLegacyResult.ok, true, sharedLegacyResult.error)
+assert.deepEqual(positionMarks(sharedLegacyResult), Object.fromEntries(sharedLegacyIds.map((id) => [id, 'P1'])),
+  'legacyPoint geometry overrides rod t when assigning a co-located point key')
+const sharedLegacySource = structuredClone(source)
+sharedLegacySource.lighting = sharedLegacyPoint.lighting
+const sharedLegacyPayload = reportModel.buildReportPayload(sharedLegacySource, [lightingItem.id], sharedLegacyResult.tasks,
+  { includeDmxDetails: true })
+const sharedLegacyCells = legendCells(sharedLegacyPayload)
+assert.equal(sharedLegacyCells.length, sharedLegacyIds.length)
+assert.ok(sharedLegacyCells.every((cell) => cell.positionMark === 'P1'),
+  'legacy co-located fixtures keep their point key in the corresponding global-numbered legend cells')
+
+const distinctLegacyPoint = structuredClone(sharedLegacyPoint)
+const distinctLegacyIds = distinctLegacyPoint.lighting.fixtures.map((fixture) => fixture.stableId)
+distinctLegacyIds.forEach((fixtureId, index) => {
+  const position = { rodId: lightingLayout.internalRods[0].id, t: 0.5, legacyPoint: { x: index ? 0.75 : 0.25, y: 0.5 } }
+  const fixture = distinctLegacyPoint.lighting.fixtures.find((entry) => entry.stableId === fixtureId)
+  fixture.position = position
+  distinctLegacyPoint.lighting.scheme.layout.positionsById[fixtureId] = position
+})
+const distinctLegacyResult = adapter.buildReportImageTasks(distinctLegacyPoint, source.project.name)
+assert.equal(distinctLegacyResult.ok, true, distinctLegacyResult.error)
+assert.deepEqual(positionMarks(distinctLegacyResult), {},
+  'the same rod t with distinct legacyPoint coordinates must remain two separate markers')
+
+const nearbyDense = structuredClone(manyGroundFixtures)
+nearbyDense.lighting.fixtures = denseIds.slice(0, 3).map((stableId, index) => ({
+  ...templateFixture,
+  stableId,
+  groupId,
+  fixtureIndex: index + 1,
+  addressText: `A${String(index + 1).padStart(3, '0')}`,
+  rangeText: `A${String(index + 1).padStart(3, '0')}-A${String(index + 6).padStart(3, '0')}`,
+  position: { kind: 'ground', x: 0.5 + index * 0.0001, y: 0.5 },
+}))
+nearbyDense.lighting.scheme.preferences.groups[0].fixtureCount = 3
+nearbyDense.lighting.scheme.fixtureIdsByGroup[groupId] = denseIds.slice(0, 3)
+nearbyDense.lighting.scheme.layout.positionsById = Object.fromEntries(
+  nearbyDense.lighting.fixtures.map((fixture) => [fixture.stableId, fixture.position]),
+)
+const nearbyDenseResult = adapter.buildReportImageTasks(nearbyDense, source.project.name)
+assert.equal(nearbyDenseResult.ok, true, nearbyDenseResult.error)
+const nearbyOverviewTasks = nearbyDenseResult.tasks.filter((task) => task.reportRole !== 'detail')
+const nearbyDetailTasks = nearbyDenseResult.tasks.filter((task) => task.reportRole === 'detail')
+assert.equal(nearbyOverviewTasks.length, 1, 'nearby distinct placements retain one full-stage overview')
+assert.ok(nearbyDetailTasks.length < nearbyDense.lighting.fixtures.length,
+  'local diagrams are reserved for marker collisions instead of one page per fixture')
+const nearbyTextByTask = []
+nearbyDenseResult.tasks.forEach((task) => {
+  const canvas = createCanvasSpy()
+  task.drawSegment(canvas, 0, task.height)
+  const taskText = callText(canvas)
+  nearbyTextByTask.push(...taskText)
+  if (task.reportRole === 'detail') assert.ok(task.title.includes('局部'), 'local collision views have clear titles')
+  else assert.equal(task.title, '灯位总图', 'the full-stage view has its own title')
+})
+const nearbyPositionMarks = positionMarks(nearbyDenseResult)
+nearbyDense.lighting.fixtures.forEach((fixture, index) => {
+  const marker = nearbyPositionMarks[fixture.stableId] || `#${index + 1}`
+  assert.ok(nearbyTextByTask.includes(marker), `the overview or a local view preserves marker ${marker}`)
 })
 
 const audioItem = calculationItems.find((item) => item.record.module === 'audioWiring')
@@ -578,17 +926,50 @@ const flowPage = {
   },
 }
 flowPage.onLoad({ id: seed.projectId })
-const flowLightingItem = reportModel.getProjectReportSections(flowPage.reportSource)
-  .flatMap((section) => section.items).find((item) => item.type === 'lighting')
+const flowReportItems = reportModel.getProjectReportSections(flowPage.reportSource).flatMap((section) => section.items)
+const flowLightingItem = flowReportItems.find((item) => item.type === 'lighting')
+const flowWiringItems = flowReportItems.filter((item) => item.type === 'wiring')
 assert.ok(flowLightingItem, 'the seeded project must produce a lighting report candidate')
-flowPage.updateSelection([flowLightingItem.id])
+flowPage.updateSelection([...flowWiringItems, flowLightingItem].map((item) => item.id))
 flowPage.generateReport()
 assert.equal(flowPage.data.mode, 'preview', flowPage.data.pageStatus)
 assert.equal(flowPage.data.isGenerating, false)
-assert.ok(flowPage.data.pageCount >= 2, 'the normal report flow must export both summary and lighting image pages')
-assert.ok(flowPage.data.reportPages.some((page) => page.title?.includes('灯位原生图')))
-assert.ok(flowCanvases.some((canvas) => callText(canvas).includes(`地 · ${flowPage.reportSource.lighting.fixtures[0].addressText}`)),
-  'the normal report flow must draw the saved ground position before opening preview')
+assert.equal(flowPage.data.pageCount, flowPage._buildingPayload.pages.length,
+  'the normal report flow must keep wiring and lighting diagrams inside the report body pages')
+assert.deepEqual(flowPage._buildingPayload.attachments, [],
+  'the normal report flow leaves both optional appendices off by default')
+assert.ok(flowPage._buildingPayload.pages.flatMap((page) => page.lines).some((line) => line.style === 'diagram'),
+  'the normal report payload must contain the preflighted lighting diagram')
+const flowWiringRows = flowPage._buildingPayload.pages.flatMap((page) => page.lines)
+  .filter((line) => line.style === 'wiring-table-row')
+const flowWiringSummaryText = flowPage._buildingPayload.pages.flatMap((page) => page.lines)
+  .filter((line) => line.style === 'wiring-summary' || line.style === 'wiring-group')
+  .map((line) => line.text || '')
+  .join('\n')
+assert.equal(flowWiringRows.length, flowWiringItems.length, 'the body must include one row per selected project line')
+flowWiringItems.forEach((item) => {
+  const row = flowWiringRows.find((line) => line.columns.title.includes(item.line.code))
+  assert.ok(row && row.columns.title.includes(item.line.code)
+    && row.columns.route.includes(item.line.fromPort) && row.columns.route.includes(item.line.toPort)
+    && flowWiringSummaryText.includes(`${item.line.lengthText} m`),
+  `the body keeps the route row and shows the corresponding length in its summary for ${item.line.code}`)
+})
+const flowLightingFixture = flowPage.reportSource.lighting.fixtures[0]
+const flowGlobalFixtureIds = flowPage.reportSource.lighting.scheme.groupIds
+  .flatMap((groupId) => flowPage.reportSource.lighting.scheme.fixtureIdsByGroup[groupId])
+const flowLightingRows = flowPage._buildingPayload.pages.flatMap((page) => page.lines)
+  .filter((line) => line.style === 'lighting-address-group')
+const flowFixtureNumber = `#${flowGlobalFixtureIds.indexOf(flowLightingFixture.stableId) + 1}`
+assert.ok(flowLightingRows.some((line) => line.fixtureRange.includes(flowFixtureNumber)
+  && line.addressRange.includes(flowLightingFixture.addressText)),
+  'the default body index keeps the fixture number and grouped complete address span')
+assert.ok(!/約\d+%|[XY]\s*[:：]/.test(JSON.stringify(flowLightingRows)),
+  'the grouped body index does not repeat coordinates or percentages')
+assert.ok(flowCanvases.some((canvas) => canvas.calls.some((call) => call.method === 'clip')),
+  'the normal report renderer must draw the embedded diagram inside a body canvas')
+assert.ok(flowPage.data.reportPages.every((page) => !page.itemId), 'wiring and lighting must not be appended as duplicate image pages')
+assert.equal(flowPage._activeReportBridge, undefined, 'a wiring-plus-lighting report must not open any bridge')
+assert.equal(flowPage._imageQueue, null, 'body diagrams must not create a duplicate image queue')
 global.wx = previousWx
 global.Page = previousPage
 

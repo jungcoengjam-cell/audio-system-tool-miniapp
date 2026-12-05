@@ -1,18 +1,4 @@
-const {
-CANVAS_WIDTH,
-CANVAS_HEIGHT,
-defAnchor,
-sideCanvasRange,
-posPoint,
-posKey,
-fixtureSort,
-renderMetrics,
-shorten,
-createStageGeometry,
-  getSceneBounds,
-pointOnRod,
-  layoutFixturePoint,
-} = require('./layout-model')
+const { shorten, createStageGeometry, getSceneBounds, layoutFixturePoint } = require('./layout-model')
 
 const GROUP_COLORS = ['#5856d6', '#007aff', '#00a878', '#d97706', '#c24182', '#4759c9']
 const LAYOUT_GROUP_COLORS = ['#8a2bff', '#007aff', '#00b8ba']
@@ -36,277 +22,6 @@ const luminance = rgb.map((channel) => channel <= .03928 ? channel / 12.92 : ((c
 .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
 return (luminance + .05) / .05 >= 4.5 ? '#000000' : '#ffffff'
 }
-function getFixtureRadius(fixtureCount) {
-return fixtureCount <= 30 ? 30 : fixtureCount <= 60 ? 25 : fixtureCount <= 100 ? 21 : fixtureCount <= 150 ? 18 : fixtureCount <= 300 ? 16 : 14
-}
-function getAddressFontSize(radius) {
-return radius >= 28 ? 16 : radius >= 24 ? 14 : radius >= 20 ? 12 : radius >= 17 ? 10 : 8
-}
-function getRenderRadius(s, v) {
-const count = s.fixtures.length
-if (count > 30) return getFixtureRadius(count) / v
-const points=s.fixtures.map(f=>s.positions[posKey(f)]).filter(Boolean).map(p=>posPoint(p,s.stage,s.frontAtBottom))
-let minimum = Infinity
-for (let i = 0; i < points.length; i += 1) for (let j = i + 1; j < points.length; j += 1) minimum = Math.min(minimum, Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y))
-return Math.min(30, Math.max(10, minimum / 2 - 2)) / v
-}
-function getExportAddressLayout(snapshot) {
-const { data, stage } = snapshot, width = data.canvasWidth || CANVAS_WIDTH, height = data.canvasHeight || CANVAS_HEIGHT
-const r = getRenderRadius(snapshot, 1), limit = 2 * r + 4, map = new Map()
-snapshot.fixtures.forEach((f) => { const p = snapshot.positions[posKey(f)]; if (!p) return; const k = `${p.zone}:${p.positionIndex}`
-const b = map.get(k) || { definition: snapshot.definitions.find((d) => d.zone === p.zone && d.positionIndex === p.positionIndex), entries: [] }
-b.entries.push({ fixture: f, point: posPoint(p, stage, snapshot.frontAtBottom) }); map.set(k, b) })
-const bars = []
-map.forEach((b) => { if (!b.definition) return; const side = b.definition.zone.startsWith('side-'), axis = (e) => side ? e.point.y : e.point.x
-b.entries.sort((a, c) => axis(a) - axis(c) || fixtureSort(a.fixture, c.fixture)); b.gap = Infinity
-for (let i = 1; i < b.entries.length; i += 1) b.gap = Math.min(b.gap, Math.max(0, axis(b.entries[i]) - axis(b.entries[i - 1])))
-if (b.entries.length > 1 && b.gap < limit) bars.push(b) })
-bars.sort((a, b) => a.definition.locationIndex - b.definition.locationIndex)
-if (!bars.length) return { markers: new Map(), bars: [], canvasHeight: height, destWidth: width * 2, destHeight: height * 2 }
-const groups = data.groupLegend || [], metrics = renderMetrics(width, height, stage, groups.length, data.schemeIndex === 2), rows = Math.ceil(Math.min(8, groups.length) / (groups.length > 4 ? 2 : 1))
-const bottom = Math.max(stage.top + stage.height + 130, metrics.legendTop + (rows - 1) * metrics.legendStep + 30, metrics.noteY || 0, metrics.sideNoteY || 0, metrics.overflowY || 0)
-const markers = new Map(), dense = bars.some((b) => b.gap < 1.5), axisStart = 30, axisEnd = width - 30; let y = bottom + (dense ? 64 : 32)
-bars.forEach((b) => {
-const mr = Math.max(.35, Math.min(4.5, (b.gap - 1) / 2)); b.entries.forEach(({ fixture }) => markers.set(posKey(fixture), mr))
-const side = b.definition.zone.startsWith('side-'), range = sideCanvasRange(b.definition, stage, snapshot.frontAtBottom, (data.sidePairIndex || 0) + 1)
-const origin = side ? range.startY : stage.left, span = side ? range.endY - range.startY : stage.width, segments = []
-for (let start = 0; start < b.entries.length; start += 20) {
-const part = b.entries.slice(start, start + 20), headerY = y
-part.forEach((e, i) => { e.actualX = axisStart + Math.max(0, Math.min(1, ((side ? e.point.y : e.point.x) - origin) / (span || 1))) * (axisEnd - axisStart); e.slotX = axisStart + ((i + .5) / part.length) * (axisEnd - axisStart) })
-segments.push({ headerY, entries: part }); y += 70
-}
-y += 4; b.segments = segments
-})
-const canvasHeight = Math.ceil(y + 16), scale = Math.min(2, data.isLandscape ? 2 : 1500 / width, 4096 / canvasHeight)
-return { markers, bars, canvasHeight, destWidth: Math.floor(width * scale), destHeight: Math.floor(canvasHeight * scale) }
-}
-function drawDirectionArrow(ctx, startX, startY, endX, endY) {
-const angle = Math.atan2(endY - startY, endX - startX)
-ctx.beginPath()
-ctx.moveTo(startX, startY)
-ctx.lineTo(endX, endY)
-ctx.lineTo(endX - (10 * Math.cos(angle - Math.PI / 6)), endY - (10 * Math.sin(angle - Math.PI / 6)))
-ctx.moveTo(endX, endY)
-ctx.lineTo(endX - (10 * Math.cos(angle + Math.PI / 6)), endY - (10 * Math.sin(angle + Math.PI / 6)))
-ctx.stroke()
-}
-
-function renderLayout(ctx, snapshot, options = {}) {
-const data = snapshot.data
-const canvasWidth = data.canvasWidth || CANVAS_WIDTH
-const baseCanvasHeight = data.canvasHeight || CANVAS_HEIGHT
-const canvasHeight = options.exportMode ? (data.exportCanvasHeight || baseCanvasHeight) : baseCanvasHeight
-const viewScale = snapshot.viewScale
-const stage = snapshot.stage
-const groups = data.groupLegend || []
-const metrics = renderMetrics(canvasWidth, baseCanvasHeight, stage, groups.length, data.schemeIndex === 2)
-const widthMeters = snapshot.widthMeters
-const depthMeters = snapshot.depthMeters
-const frontAtBottom = snapshot.frontAtBottom
-const theme = snapshot.theme
-const selectedKey = options.exportMode ? '' : snapshot.selectedKey
-const fixtures = snapshot.fixtures
-const fixtureCount = fixtures.length
-const exportLayout = options.exportMode ? getExportAddressLayout(snapshot) : null
-const hasDensityMode = exportLayout?.bars.some((bar) => bar.gap < 1.5)
-const radius = getRenderRadius(snapshot, viewScale)
-ctx.setFillStyle(theme.background)
-ctx.fillRect(0, 0, canvasWidth, canvasHeight)
-if (!data.isLandscape) {
-ctx.setFillStyle(theme.text)
-ctx.setFontSize(34)
-ctx.fillText('灯具位置图', metrics.titleX, metrics.titleY)
-}
-ctx.setFillStyle(theme.secondary)
-ctx.setFontSize(18)
-ctx.fillText(`宽 ${widthMeters} m × 纵深 ${depthMeters} m · ${fixtureCount} 台 · ${data.addressRangeText}`, metrics.titleX, metrics.subtitleY)
-ctx.setFillStyle(theme.stage)
-ctx.setStrokeStyle(theme.border)
-ctx.setLineWidth(2)
-ctx.fillRect(stage.left, stage.top, stage.width, stage.height)
-ctx.strokeRect(stage.left, stage.top, stage.width, stage.height)
-const frontText = '舞台前沿'
-const backText = '后场'
-ctx.setFillStyle(theme.accent)
-ctx.setFontSize(18)
-ctx.fillText(frontAtBottom ? backText : frontText, stage.left + (stage.width / 2) - 18, stage.top - (frontAtBottom ? 14 : 90))
-ctx.fillText(frontAtBottom ? frontText : backText, stage.left + (stage.width / 2) - 30, stage.top + stage.height + (frontAtBottom ? 100 : 30))
-const rows = data.rowIndex + 1
-const pairs = data.sidePairIndex + 1
-ctx.setStrokeStyle(theme.rail)
-ctx.setLineWidth(3)
-ctx.setFillStyle(theme.accent)
-ctx.setFontSize(16)
-snapshot.definitions.forEach((d) => {
-const anchor = defAnchor(d, stage, frontAtBottom, rows, pairs)
-ctx.beginPath()
-if (d.zone === 'top') {
-ctx.moveTo(stage.left, anchor.y)
-ctx.lineTo(stage.left + stage.width, anchor.y)
-ctx.stroke()
-ctx.setTextAlign('left')
-ctx.fillText(`${d.positionIndex + 1}号杆`, stage.width < 200 ? stage.left - 160 : stage.left + 8, anchor.y - 8)
-} else if (d.zone === 'front') {
-ctx.setStrokeStyle(theme.accent)
-ctx.moveTo(stage.left, anchor.y)
-ctx.lineTo(stage.left + stage.width, anchor.y)
-ctx.stroke()
-ctx.setTextAlign('center')
-ctx.setTextAlign('right')
-ctx.fillText('面光位', stage.left - 8, anchor.y + 6)
-drawDirectionArrow(ctx, stage.left + (stage.width / 2), anchor.y, stage.left + (stage.width / 2), frontAtBottom ? stage.top + stage.height - 18 : stage.top + 18)
-} else {
-const inwardX = d.zone === 'side-left' ? stage.left + 10 : stage.left + stage.width - 10
-const sideRail = sideCanvasRange(d, stage, frontAtBottom, pairs)
-ctx.setStrokeStyle(theme.side)
-ctx.beginPath()
-ctx.moveTo(anchor.x, sideRail.startY)
-ctx.lineTo(anchor.x, sideRail.endY)
-ctx.stroke()
-drawDirectionArrow(ctx, anchor.x, anchor.y, inwardX, anchor.y)
-ctx.setTextAlign(d.zone === 'side-left' ? 'right' : 'left')
-ctx.fillText(`${d.zone === 'side-left' ? '左' : '右'}${d.positionIndex + 1}`, anchor.x + (d.zone === 'side-left' ? -36 : 36), anchor.y - 4)
-}
-ctx.setStrokeStyle(theme.rail)
-})
-ctx.setTextAlign('left')
-fixtures.forEach((fixture) => {
-const key = posKey(fixture)
-const position = snapshot.positions[key]
-if (!position) return
-const point = posPoint(position, stage, frontAtBottom)
-const { x, y } = point
-const color = GROUP_COLORS[fixture.groupIndex % GROUP_COLORS.length]
-const completed = snapshot.checkedKeys.has(snapshot.progKey(fixture))
-const markerRadius = exportLayout?.markers.get(key)
-if (markerRadius) {
-ctx.setFillStyle(color)
-ctx.beginPath()
-ctx.arc(x, y, markerRadius, 0, Math.PI * 2)
-ctx.fill()
-return
-}
-ctx.beginPath()
-ctx.setFillStyle(color)
-ctx.arc(x, y, radius, 0, Math.PI * 2)
-ctx.fill()
-if (completed || key === selectedKey) {
-ctx.setStrokeStyle(key === selectedKey ? theme.selected : theme.success)
-ctx.setLineWidth(key === selectedKey ? 4 : 2)
-ctx.beginPath()
-ctx.arc(x, y, radius + (key === selectedKey ? 9 : 5), 0, Math.PI * 2)
-ctx.stroke()
-}
-if (key === selectedKey && snapshot.dragPoint) {
-ctx.setStrokeStyle(theme.accent)
-ctx.setLineWidth(2)
-ctx.setLineDash([7, 7], 0)
-ctx.beginPath()
-ctx.moveTo(x, y + radius + 10)
-ctx.lineTo(snapshot.dragPoint.x, snapshot.dragPoint.y)
-ctx.stroke()
-ctx.setLineDash([], 0)
-}
-const showAddress = options.exportMode || (data.addressLabelsVisible && (data.addressLabelMode === 'all' || fixture.groupIndex === snapshot.selectedGroup || key === selectedKey))
-if (showAddress) {
-const fontSize = getAddressFontSize(radius * viewScale) / viewScale
-ctx.setFillStyle(getMarkerTextColor(color))
-ctx.setFontSize(fontSize)
-ctx.setTextAlign('center')
-ctx.fillText(fixture.addressText, x, y + (fontSize * 0.34))
-ctx.setTextAlign('left')
-}
-})
-const palettePreview = options.exportMode ? null : snapshot.palettePreview
-if (palettePreview) {
-const { fixture, targetX, targetY, badgeX, badgeY } = palettePreview
-const color = GROUP_COLORS[fixture.groupIndex % GROUP_COLORS.length]
-ctx.setStrokeStyle(theme.accent)
-ctx.setLineWidth(2)
-ctx.setLineDash([7, 7], 0)
-ctx.beginPath()
-ctx.moveTo(badgeX, badgeY + 32)
-ctx.lineTo(targetX, targetY)
-ctx.stroke()
-ctx.setLineDash([], 0)
-ctx.setStrokeStyle(theme.accent)
-ctx.setLineWidth(3)
-ctx.beginPath()
-ctx.arc(targetX, targetY, 13 / viewScale, 0, Math.PI * 2)
-ctx.stroke()
-ctx.setFillStyle(color)
-ctx.setStrokeStyle(theme.markerOutline)
-ctx.setLineWidth(4)
-ctx.beginPath()
-ctx.arc(badgeX, badgeY, 32 / viewScale, 0, Math.PI * 2)
-ctx.fill()
-ctx.stroke()
-ctx.setFillStyle(getMarkerTextColor(color))
-ctx.setFontSize(16 / viewScale)
-ctx.setTextAlign('center')
-ctx.fillText(fixture.addressText, badgeX, badgeY + 6)
-ctx.setTextAlign('left')
-}
-const visibleGroups = groups.slice(0, 8)
-const columns = visibleGroups.length > 4 ? 2 : 1
-const legendRows = Math.ceil(visibleGroups.length / columns)
-const legendTop = metrics.legendTop
-visibleGroups.forEach((group, index) => {
-const column = columns === 2 && index >= legendRows ? 1 : 0
-const row = columns === 2 ? index % legendRows : index
-const x = metrics.titleX + 10 + (column * (data.isLandscape ? 430 : 320))
-const y = legendTop + (row * metrics.legendStep)
-ctx.setFillStyle(group.color)
-ctx.fillRect(x, y - 12, 14, 14)
-ctx.setFillStyle(theme.text)
-ctx.setFontSize(15)
-ctx.fillText(`${shorten(group.name, 17)} · ${group.count} 台`, x + 23, y)
-})
-if (groups.length > visibleGroups.length) {
-ctx.setFillStyle(theme.secondary)
-ctx.setFontSize(14)
-ctx.fillText(`另有 ${groups.length - visibleGroups.length} 个灯具组，点选灯具可查看名称。`, metrics.titleX, metrics.overflowY)
-}
-if (!data.isLandscape) {
-ctx.setFillStyle(theme.secondary)
-ctx.setFontSize(14)
-if (data.schemeIndex === 2) ctx.fillText('侧光同一位置的展开仅为地址辨识，不代表安装高度。', metrics.titleX, metrics.sideNoteY)
-ctx.fillText('示意图用于位置与地址核对，不代表光束覆盖或照度模拟。', metrics.titleX, metrics.noteY)
-}
-if (exportLayout?.bars.length) {
-ctx.setTextAlign('left')
-ctx.setFillStyle(theme.secondary)
-ctx.setFontSize(12)
-ctx.fillText('标签辨址，刻度示真实位置（顶光/面光左→右，侧光上→下）。', metrics.titleX, exportLayout.bars[0].segments[0].headerY - (hasDensityMode ? 48 : 8))
-if (hasDensityMode) ctx.fillText('总览示密度，地址见分段图。', metrics.titleX, exportLayout.bars[0].segments[0].headerY - 30)
-ctx.setStrokeStyle(theme.border)
-ctx.setLineWidth(1)
-exportLayout.bars.forEach((bar) => bar.segments.forEach((segment, i) => {
-const first = i * 20 + 1, last = first + segment.entries.length - 1, side = bar.definition.zone.startsWith('side-')
-const axisY = segment.headerY + 35, labelY = axisY + 25
-ctx.setFillStyle(theme.text)
-ctx.setTextAlign('left')
-ctx.setFontSize(14)
-ctx.fillText(`${bar.definition.label} ${i + 1}/${bar.segments.length}段 ${first}-${last}台 ${side ? '上→下' : '左→右'}`, metrics.titleX, segment.headerY + 15)
-ctx.beginPath()
-ctx.moveTo(30, axisY)
-ctx.lineTo(canvasWidth - 30, axisY)
-segment.entries.forEach((entry) => {
-ctx.moveTo(entry.actualX, axisY)
-ctx.lineTo(entry.slotX, labelY - 5)
-})
-ctx.stroke()
-ctx.setTextAlign('center')
-ctx.setFontSize(12)
-segment.entries.forEach((entry) => {
-ctx.setFillStyle(GROUP_COLORS[entry.fixture.groupIndex % GROUP_COLORS.length])
-ctx.fillRect(entry.actualX - 1, axisY - 5, 2, 10)
-ctx.fillText(entry.fixture.addressText, entry.slotX, labelY)
-})
-}))
-}
-}
-
 function stageScreenPoint(point, view = {}) {
   const scale = Number.isFinite(view.s) && view.s > 0 ? view.s : 1
   return { x: point.x * scale + (Number(view.x) || 0), y: point.y * scale + (Number(view.y) || 0) }
@@ -518,7 +233,7 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     ctx.setFillStyle(options.background)
     ctx.fillRect(options.backgroundX || 0, options.backgroundY || 0, options.backgroundWidth || geometry.canvasWidth, options.backgroundHeight || geometry.canvasHeight)
   }
-  if (geometry.pixelsPerMeter * scale >= 22) {
+  if (!options.hideGrid && geometry.pixelsPerMeter * scale >= 22) {
     const gridStep = geometry.pixelsPerMeter * .5
     const viewportWidth = Number(options.backgroundWidth) || geometry.canvasWidth
     const viewportHeight = Number(options.backgroundHeight) || geometry.canvasHeight
@@ -552,7 +267,7 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   ctx.fillRect(origin.x, origin.y, stageWidth, stageHeight)
   ctx.strokeRect(origin.x, origin.y, stageWidth, stageHeight)
 
-  if (geometry.pixelsPerMeter * scale >= 22) {
+  if (!options.hideGrid && geometry.pixelsPerMeter * scale >= 22) {
     ctx.setStrokeStyle(options.gridColor || (theme.background === '#000000' ? '#17171a' : '#eef0f4'))
     ctx.setLineWidth(Math.max(.5, scale))
     for (let distance = .5; distance < geometry.widthMeters; distance += .5) {
@@ -614,18 +329,20 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   const apronPoint = stageScreenPoint(geometry.apronLabel, view)
   const apronXShift = apron === 'left' ? -12 : apron === 'right' ? 12 : 0
   const apronYShift = apron === 'top' ? -8 : apron === 'bottom' ? 21 : 5
-  queueAnnotation(
-    geometry.apronLabel.text,
-    apronPoint.x + apronXShift * scale,
-    apronPoint.y + apronYShift * scale,
-    17,
-    theme.accent,
-    'center',
-    110,
-    annotationOffsets([0, -34 * pixelRatio, 34 * pixelRatio, -68 * pixelRatio, 68 * pixelRatio], [0, -22 * pixelRatio, 22 * pixelRatio, -44 * pixelRatio, 44 * pixelRatio, 66 * pixelRatio]),
-  )
+  if (!options.hideApronLabel) {
+    queueAnnotation(
+      geometry.apronLabel.text,
+      apronPoint.x + apronXShift * scale,
+      apronPoint.y + apronYShift * scale,
+      17,
+      theme.accent,
+      'center',
+      110,
+      annotationOffsets([0, -34 * pixelRatio, 34 * pixelRatio, -68 * pixelRatio, 68 * pixelRatio], [0, -22 * pixelRatio, 22 * pixelRatio, -44 * pixelRatio, 44 * pixelRatio, 66 * pixelRatio]),
+    )
+  }
   const frontRods = geometry.rods.filter((rod) => rod.type === 'front')
-  frontRods.forEach((rod) => {
+  if (!options.hideFrontDistance) frontRods.forEach((rod) => {
     const value = `${Number(rod.distance).toFixed(1)} m`
     ctx.setStrokeStyle(theme.secondary)
     ctx.setLineWidth(Math.max(1, scale))
@@ -670,8 +387,10 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   ctx.stroke()
   ctx.setLineDash([], 0)
   const audience = stageScreenPoint(geometry.audience, view)
-  queueAnnotation(geometry.audience.text, audience.x, audience.y, 16, theme.secondary, 'center', 80,
-    annotationOffsets([0, -34 * pixelRatio, 34 * pixelRatio, -68 * pixelRatio, 68 * pixelRatio], [0, -24 * pixelRatio, 24 * pixelRatio, -48 * pixelRatio, 48 * pixelRatio, 72 * pixelRatio]))
+  if (!options.hideAudienceLabel) {
+    queueAnnotation(geometry.audience.text, audience.x, audience.y, 16, theme.secondary, 'center', 80,
+      annotationOffsets([0, -34 * pixelRatio, 34 * pixelRatio, -68 * pixelRatio, 68 * pixelRatio], [0, -24 * pixelRatio, 24 * pixelRatio, -48 * pixelRatio, 48 * pixelRatio, 72 * pixelRatio]))
+  }
 
   const fixtureById = new Map((snapshot.fixtures || []).map((fixture) => [String(fixture.id || fixture.stableId), fixture]))
   const positions = snapshot.layout?.positionsById || {}
@@ -692,20 +411,29 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   const addressLabelLayout = (rod, point, lane = 0) => {
     const verticalRod = Math.abs(rod.x2 - rod.x1) < Math.abs(rod.y2 - rod.y1)
     const align = verticalRod ? (rod.side === 'left' ? 'right' : 'left') : 'center'
-    const fontSize = (Number(options.addressFontSize) > 0 ? Number(options.addressFontSize) : 12) * pixelRatio
+    const baseFontSize = Number(options.addressFontSize) > 0 ? Number(options.addressFontSize) : options.reportLabels ? 15 : 12
+    const fontSize = baseFontSize * pixelRatio
     const laneGap = fontSize + 2 * pixelRatio
     const x = point.x + (verticalRod ? (rod.side === 'left' ? -10 - lane * laneGap : 14 + lane * laneGap) * scale : 0)
     const y = point.y + (verticalRod ? 4 * scale : (24 * scale + lane * laneGap))
-    return { x, y, align, fontSize: Number(options.addressFontSize) > 0 ? Number(options.addressFontSize) : 12, verticalRod, side: rod.side }
+    return { x, y, align, fontSize: baseFontSize, verticalRod, side: rod.side }
+  }
+  const fixtureLabel = (fixture) => {
+    if (options.reportLabels) return String(fixture.reportLabel || '')
+    return String(fixture.addressText || '')
   }
   geometry.rods.forEach((rod) => {
     const front = rod.type === 'front'
     const legacySide = rod.type === 'legacy-side'
+    const placed = (placedByRod.get(String(rod.id)) || []).slice().sort((a, b) => Number(a.position.t) - Number(b.position.t))
     const selectedRod = String(rod.id) === String(snapshot.selectedRodId || '')
-    const rodColor = selectedRod ? theme.accent : front || legacySide ? (options.frontRodColor || '#8a2bff') : theme.rail
+    const rodColor = selectedRod ? theme.accent : front || legacySide ? (options.frontRodColor || '#8a2bff')
+      : options.emptyRodColor && !placed.length ? options.emptyRodColor : theme.rail
     ctx.setStrokeStyle(rodColor)
     ctx.setLineWidth(Math.max(3, (selectedRod ? 7 : 5) * scale))
+    if (!placed.length && options.emptyRodDash && typeof ctx.setLineDash === 'function') ctx.setLineDash(options.emptyRodDash, 0)
     drawStageLine(ctx, view, rod.x1, rod.y1, rod.x2, rod.y2)
+    if (!placed.length && options.emptyRodDash && typeof ctx.setLineDash === 'function') ctx.setLineDash([], 0)
     const start = stageScreenPoint({ x: rod.x1, y: rod.y1 }, view)
     const end = stageScreenPoint({ x: rod.x2, y: rod.y2 }, view)
     ctx.setFillStyle(rodColor)
@@ -727,7 +455,6 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       queueAnnotation(rod.label, labelPoint.x, labelPoint.y - 10 * scale, 14, rodColor, 'center',
         selectedRod ? 105 : front ? 90 : legacySide ? 60 : 95, labelOffsets)
     }
-    const placed = (placedByRod.get(String(rod.id)) || []).slice().sort((a, b) => Number(a.position.t) - Number(b.position.t))
     const span = Math.hypot(end.x - start.x, end.y - start.y)
     const gap = placed.length > 1 ? span / (placed.length - 1) : span
     const labelEvery = options.forceAllAddresses
@@ -736,7 +463,10 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const labelLaneCount = options.forceAllAddresses
       ? Math.max(1, Math.floor(Number(options.addressLabelLaneCount) || 1))
       : 1
-    const miniatureSize = Math.min(22 * scale, Math.max(5 * scale, gap * .78))
+    const fixtureSizeScale = Number(options.fixtureSizeScale) > 0 ? Number(options.fixtureSizeScale) : 1
+    const miniatureSize = (options.fixedReportFixtureSize
+      ? Math.min(22, Math.max(5, gap * .78))
+      : Math.min(22 * scale, Math.max(5 * scale, gap * .78))) * fixtureSizeScale
     placed.forEach(({ fixture, position }, index) => {
       const point = stageScreenPoint(layoutFixturePoint(geometry, rod, position), view)
       const color = LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length]
@@ -759,8 +489,10 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
         const offsets = label.verticalRod
           ? annotationOffsets([0, label.side === 'left' ? -14 * pixelRatio : 14 * pixelRatio, label.side === 'left' ? -28 * pixelRatio : 28 * pixelRatio, label.side === 'left' ? 14 * pixelRatio : -14 * pixelRatio], [0, -12 * pixelRatio, 12 * pixelRatio])
           : annotationOffsets([0], [0, -14 * pixelRatio, 14 * pixelRatio, -28 * pixelRatio, 28 * pixelRatio, -42 * pixelRatio, 42 * pixelRatio])
-        queueAnnotation(fixture.addressText || '', label.x, label.y, label.fontSize, color, label.align,
-          highlighted || selected || dragging ? 116 : 45, offsets)
+        const value = fixtureLabel(fixture)
+        if (value) queueAnnotation(value, label.x, label.y,
+          options.fixtureLabelFontSize || label.fontSize, options.fixtureLabelColor || color, label.align,
+          options.fixtureLabelPriority || (highlighted || selected || dragging ? 116 : 45), offsets)
       }
     })
   })
@@ -771,7 +503,10 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const selected = String(fixture.id || fixture.stableId) === String(snapshot.selectedFixtureId || '')
     const highlighted = String(fixture.id || fixture.stableId) === String(snapshot.highlightFixtureId || '')
     const dragging = String(fixture.id || fixture.stableId) === String(snapshot.draggingFixtureId || '')
-    const size = 16 * scale + (highlighted || dragging ? 4 * scale : 0)
+    const fixtureSizeScale = Number(options.fixtureSizeScale) > 0 ? Number(options.fixtureSizeScale) : 1
+    const size = (options.fixedReportFixtureSize
+      ? 16
+      : 16 * scale + (highlighted || dragging ? 4 * scale : 0)) * fixtureSizeScale
     drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
     if (highlighted || selected || dragging) {
       ctx.setStrokeStyle(theme.accent)
@@ -782,8 +517,10 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     }
     if (!options.exportMode && fixture.checked) drawAddressSetBadge(ctx, point, size, theme)
     const label = stageScreenPoint({ x: worldPoint.x + 14, y: worldPoint.y + 19 }, view)
-    queueAnnotation('地 · ' + String(fixture.addressText || ''), label.x, label.y, 12, color, 'left',
-      highlighted || selected || dragging ? 116 : 65,
+    const value = fixtureLabel(fixture)
+    if (value) queueAnnotation(options.reportLabels ? value : `地 · ${value}`, label.x, label.y,
+      options.fixtureLabelFontSize || 12, options.fixtureLabelColor || color, 'left',
+      options.fixtureLabelPriority || (highlighted || selected || dragging ? 116 : 65),
       annotationOffsets([0, 14 * pixelRatio, -14 * pixelRatio, 28 * pixelRatio, -28 * pixelRatio], [0, -12 * pixelRatio, 12 * pixelRatio, -24 * pixelRatio, 24 * pixelRatio]))
   })
   if (snapshot.siteLabel) {
@@ -804,76 +541,6 @@ function groupExportFixtures(fixtures) {
     groups.set(key, entry)
   })
   return [...groups.values()]
-}
-
-function buildLightingAddressSections(snapshot, geometry) {
-  const positions = (snapshot.layout && snapshot.layout.positionsById) || {}
-  const sectionsByRod = new Map()
-  ;(geometry.rods || []).forEach((rod) => {
-    sectionsByRod.set(String(rod.id), { label: rod.label, addresses: [] })
-  })
-  const unplaced = []
-  const ground = { label: '舞台地面灯', addresses: [] }
-  ;(snapshot.fixtures || []).slice().sort(fixtureSort).forEach((fixture) => {
-    const id = String(fixture.id || fixture.stableId || '')
-    const position = positions[id]
-    const section = position && position.rodId ? sectionsByRod.get(String(position.rodId)) : null
-    if (isGroundPosition(position)) ground.addresses.push(String(fixture.addressText || ''))
-    else if (section) section.addresses.push(String(fixture.addressText || ''))
-    else unplaced.push(String(fixture.addressText || ''))
-  })
-  const sections = [...sectionsByRod.values()].filter((section) => section.addresses.length > 0)
-  if (ground.addresses.length) sections.push(ground)
-  if (unplaced.length) sections.push({ label: '未上杆', addresses: unplaced })
-  return sections
-}
-
-function wrapAddressTokens(addresses, maxWidth, fontSize) {
-  const lines = []
-  let line = ''
-  addresses.forEach((address) => {
-    const token = String(address || '')
-    const candidate = line ? `${line}  ${token}` : token
-    if (line && estimateExportTextWidth(candidate, fontSize) > maxWidth) {
-      lines.push(line)
-      line = token
-    } else {
-      line = candidate
-    }
-  })
-  if (line) lines.push(line)
-  return lines
-}
-
-function layoutLightingAddressSections(sections, width) {
-  if (!sections.length) return { sections: [], columns: 0, height: 0 }
-  const gap = 18
-  const contentWidth = Math.max(1, width - 72)
-  const columns = Math.max(1, Math.min(sections.length, Math.floor((contentWidth + gap) / 384)))
-  const columnWidth = (contentWidth - gap * (columns - 1)) / columns
-  const fontSize = 16
-  const lineHeight = 21
-  const laidOut = sections.map((section, index) => ({
-    ...section,
-    column: index % columns,
-    row: Math.floor(index / columns),
-    lines: wrapAddressTokens(section.addresses, Math.max(180, (columnWidth - 24) * .9), fontSize),
-  }))
-  const rowCount = Math.ceil(laidOut.length / columns)
-  const rowHeights = Array.from({ length: rowCount }, (_, row) => Math.max(...laidOut
-    .filter((section) => section.row === row)
-    .map((section) => 42 + section.lines.length * lineHeight)))
-  const rowGaps = Math.max(0, rowCount - 1) * 14
-  return {
-    sections: laidOut,
-    columns,
-    columnWidth,
-    gap,
-    fontSize,
-    lineHeight,
-    rowHeights,
-    height: 52 + rowHeights.reduce((sum, value) => sum + value, 0) + rowGaps + 16,
-  }
 }
 
 function buildLightingExportPages(snapshot = {}, options = {}) {
@@ -914,10 +581,6 @@ function buildLightingExportPages(snapshot = {}, options = {}) {
   const requestedDiagramWidth = Math.ceil(sceneWidthMeters * targetScale + 148)
   const requestedDiagramHeight = Math.ceil(sceneHeightMeters * targetScale + 148)
   const width = Math.min(maxDimension, Math.max(baseWidth, requestedDiagramWidth + 72))
-  const addressLayout = options.includeAddressList === false
-    ? layoutLightingAddressSections([], width)
-    : layoutLightingAddressSections(buildLightingAddressSections(snapshot, geometry), width)
-  const addressReserve = addressLayout.height ? addressLayout.height + 16 : 0
   const fixtureLegend = options.includeFixtureLegend
     ? groupExportFixtures((snapshot.fixtures || []).filter((fixture) => {
       const position = positions[String(fixture.id || fixture.stableId)]
@@ -925,10 +588,10 @@ function buildLightingExportPages(snapshot = {}, options = {}) {
     }))
     : []
   const legendReserve = fixtureLegend.length ? 8 + 32 * Math.ceil(fixtureLegend.length / 2) : 0
-  const availableDiagramHeight = Math.max(100, maxDimension - diagramTop - addressReserve - legendReserve - 48)
-  const baseDiagramHeight = Math.max(100, baseHeight - diagramTop - addressReserve - 48)
+  const availableDiagramHeight = Math.max(100, maxDimension - diagramTop - legendReserve - 48)
+  const baseDiagramHeight = Math.max(100, baseHeight - diagramTop - 48)
   const diagramHeight = Math.min(availableDiagramHeight, Math.max(requestedDiagramHeight, baseDiagramHeight))
-  const height = Math.min(maxDimension, Math.max(baseHeight, diagramTop + diagramHeight + addressReserve + legendReserve + 48))
+  const height = Math.min(maxDimension, Math.max(baseHeight, diagramTop + diagramHeight + legendReserve + 48))
   const diagramWidth = width - 72
   const availableScale = Math.max(.001, Math.min(
     (diagramWidth - 148) / Math.max(.001, sceneWidthMeters),
@@ -951,10 +614,8 @@ function buildLightingExportPages(snapshot = {}, options = {}) {
     footerY: height - 24,
     addressFontSize,
     addressLabelLaneCount,
-    addressLayout,
-    addressListTop: diagramTop + diagramHeight + (addressLayout.height ? 18 : 0),
     fixtureLegend,
-    fixtureLegendTop: diagramTop + diagramHeight + addressReserve,
+    fixtureLegendTop: diagramTop + diagramHeight,
   }]
 }
 
@@ -1000,37 +661,6 @@ function renderLightingExportPage(ctx, snapshot, page = {}, theme = 'light') {
     addressLabelLaneCount: page.addressLabelLaneCount || 1,
     exportMode: true,
   })
-  const addressLayout = page.addressLayout
-  if (addressLayout && addressLayout.sections.length) {
-    const tableLeft = 36
-    const titleY = Number(page.addressListTop) + 25
-    ctx.setTextAlign('left')
-    ctx.setFillStyle(colors.title)
-    ctx.setFontSize(20)
-    ctx.fillText(`完整地址清单（${(snapshot.fixtures || []).length} 台）`, tableLeft, titleY)
-    let rowTop = titleY + 16
-    for (let row = 0; row < addressLayout.rowHeights.length; row += 1) {
-      const rowSections = addressLayout.sections.filter((section) => section.row === row)
-      rowSections.forEach((section) => {
-        const x = tableLeft + section.column * (addressLayout.columnWidth + addressLayout.gap)
-        const boxHeight = 42 + section.lines.length * addressLayout.lineHeight
-        ctx.setFillStyle(colors.card)
-        ctx.fillRect(x, rowTop, addressLayout.columnWidth, boxHeight)
-        ctx.setStrokeStyle(colors.border)
-        ctx.setLineWidth(1)
-        ctx.strokeRect(x, rowTop, addressLayout.columnWidth, boxHeight)
-        ctx.setFillStyle(colors.heading)
-        ctx.setFontSize(17)
-        ctx.fillText(`${section.label}（${section.addresses.length}台）`, x + 12, rowTop + 25)
-        ctx.setFillStyle(colors.text)
-        ctx.setFontSize(addressLayout.fontSize)
-        section.lines.forEach((line, index) => {
-          ctx.fillText(line, x + 12, rowTop + 48 + index * addressLayout.lineHeight)
-        })
-      })
-      rowTop += addressLayout.rowHeights[row] + 14
-    }
-  }
   if (page.fixtureLegend && page.fixtureLegend.length) {
     const groups = page.fixtureLegend
     const columnWidth = (width - 72) / 2
@@ -1057,8 +687,143 @@ function renderLightingExportPage(ctx, snapshot, page = {}, theme = 'light') {
   ctx.setTextAlign('left')
 }
 
+function reportFixturePoint(position, geometry, rodsById) {
+  const rod = position && position.rodId ? rodsById.get(String(position.rodId)) : null
+  return isGroundPosition(position)
+    ? layoutFixturePoint(geometry, null, position)
+    : rod ? layoutFixturePoint(geometry, rod, position) : null
+}
+
+function reportFixtureLabelLayout(fixture, position, point, rodsById, fontSize) {
+  const rod = position && position.rodId ? rodsById.get(String(position.rodId)) : null
+  if (!point) return null
+  const value = String(fixture.reportLabel || '')
+  const textWidth = estimateExportTextWidth(value, fontSize)
+  let x; let y; let align; let radius
+  if (isGroundPosition(position)) {
+    x = point.x + 14; y = point.y + 19; align = 'left'; radius = 8
+  } else {
+    const verticalRod = Math.abs(rod.x2 - rod.x1) < Math.abs(rod.y2 - rod.y1)
+    radius = 11
+    if (verticalRod) {
+      align = rod.side === 'left' ? 'right' : 'left'; x = point.x + (rod.side === 'left' ? -10 : 14); y = point.y + 4
+    } else {
+      align = 'center'; x = point.x; y = point.y + 41
+    }
+  }
+  const left = align === 'right' ? x - textWidth : align === 'center' ? x - textWidth / 2 : x
+  return { marker: [point.x - radius, point.y - radius, point.x + radius, point.y + radius],
+    label: [left, y - fontSize * .96, left + textWidth, y + fontSize * .32] }
+}
+
+function reportBoxesOverlap(a, b) {
+  return a[0] < b[2] + 3 && a[2] + 3 > b[0] && a[1] < b[3] + 3 && a[3] + 3 > b[1]
+}
+
+function buildLightingReportPages(snapshot = {}) {
+  const width = 654; const titleHeight = 30; const diagramHeight = 520; const height = 550
+  const layout = snapshot.layout || {}
+  const positions = layout.positionsById || {}
+  const geometry = createStageGeometry(layout, width, diagramHeight)
+  const rodsById = new Map((geometry.rods || []).map((rod) => [String(rod.id), rod]))
+  const fixtures = snapshot.fixtures || []
+  if (!fixtures.length) return []
+  const fixturesByPoint = new Map()
+  for (const fixture of fixtures) {
+    const id = String(fixture.id || fixture.stableId || '')
+    const position = positions[id]
+    const point = reportFixturePoint(position, geometry, rodsById)
+    if (!point) return []
+    const key = `${point.x}:${point.y}`
+    const cluster = fixturesByPoint.get(key) || {
+      ids: [], representativeId: id, position, point, reportLabel: fixture.reportLabel,
+    }
+    cluster.ids.push(id)
+    fixturesByPoint.set(key, cluster)
+  }
+  let pointIndex = 0
+  const clusters = [...fixturesByPoint.values()].map((cluster) => ({
+    ...cluster,
+    displayLabel: cluster.ids.length > 1 ? `P${++pointIndex}` : String(cluster.reportLabel || ''),
+  }))
+  const labelLayouts = clusters.map((cluster) => reportFixtureLabelLayout(
+    { reportLabel: cluster.displayLabel }, cluster.position, cluster.point, rodsById, 15,
+  ))
+  const pageEntries = []
+  clusters.forEach((cluster, index) => {
+    const current = labelLayouts[index]
+    let pageIndex = 0
+    for (; pageIndex < pageEntries.length; pageIndex += 1) {
+      const collides = pageEntries[pageIndex].some((otherIndex) => {
+        const other = labelLayouts[otherIndex]
+        return reportBoxesOverlap(current.marker, other.marker)
+          || reportBoxesOverlap(current.label, other.label)
+          || reportBoxesOverlap(current.label, other.marker)
+          || reportBoxesOverlap(current.marker, other.label)
+      })
+      if (!collides) break
+    }
+    if (!pageEntries[pageIndex]) pageEntries[pageIndex] = []
+    pageEntries[pageIndex].push(index)
+  })
+
+  return pageEntries.map((indices, index) => {
+    const fixtureClusters = indices.map((clusterIndex) => {
+      const { ids, representativeId, displayLabel } = clusters[clusterIndex]
+      return { fixtureIds: ids, representativeId, displayLabel }
+    })
+    const positionMarkByFixtureId = Object.fromEntries(fixtureClusters
+      .filter((cluster) => cluster.fixtureIds.length > 1)
+      .flatMap((cluster) => cluster.fixtureIds.map((fixtureId) => [fixtureId, cluster.displayLabel])))
+    return {
+      width,
+      height,
+      title: pageEntries.length > 1 ? `灯位图 · 分图 ${index + 1}/${pageEntries.length}` : '灯位图',
+      diagramTop: titleHeight,
+      diagramHeight,
+      geometry,
+      fixtureClusters,
+      positionMarkByFixtureId,
+    }
+  })
+}
+
+function renderLightingReportPage(ctx, snapshot = {}, page = {}, theme = 'light') {
+  const dark = theme === 'dark'
+  const colors = EXPORT_COLORS[dark ? 'dark' : 'light']
+  const { width, height, diagramTop, diagramHeight, geometry } = page
+  const fixtureById = new Map((snapshot.fixtures || []).map((fixture) => [String(fixture.id || fixture.stableId), fixture]))
+  const fixtures = (page.fixtureClusters || []).map((cluster) => {
+    const fixture = fixtureById.get(String(cluster.representativeId))
+    return fixture ? { ...fixture, id: String(cluster.representativeId), reportLabel: cluster.displayLabel } : null
+  }).filter(Boolean)
+  renderStageDiagram(ctx, {
+    ...snapshot,
+    fixtures,
+    geometry,
+    theme: getCanvasTheme(theme),
+  }, {
+    view: { s: 1, x: 0, y: diagramTop },
+    background: colors.background,
+    backgroundWidth: width,
+    backgroundHeight: height,
+    gridViewport: { x: 0, y: diagramTop, width, height: diagramHeight },
+    frontRodColor: '#8a2bff',
+    forceAllAddresses: true,
+    fixtureLabelFontSize: 15,
+    reportLabels: true,
+    fixtureLabelColor: '#17243b',
+    fixtureLabelPriority: 130,
+    exportMode: true,
+  })
+  ctx.setTextAlign('center')
+  ctx.setFillStyle(colors.title)
+  ctx.setFontSize(20)
+  ctx.fillText(String(page.title || '灯位图'), width / 2, 21)
+  return { height }
+}
+
 module.exports = {
-  renderLayout,
   renderStageDiagram,
   classifyFixtureVisualType,
   drawFixtureMiniature,
@@ -1066,11 +831,10 @@ module.exports = {
   estimateExportTextWidth,
   buildLightingExportPages,
   renderLightingExportPage,
+  buildLightingReportPages,
+  renderLightingReportPage,
   getCanvasTheme,
   getMarkerTextColor,
-  getFixtureRadius,
-  getRenderRadius,
-  getExportAddressLayout,
   GROUP_COLORS,
   LAYOUT_GROUP_COLORS,
   LAYOUT_GROUP_BANDS,

@@ -1,5 +1,8 @@
 const assert = require('assert/strict')
-const wiring = require('../utils/project-wiring')
+const wiring = {
+  ...require('../utils/project-wiring'),
+  ...require('../pages/project-wiring/schedule-summary'),
+}
 
 const clone = (value) => JSON.parse(JSON.stringify(value))
 const baseLine = {

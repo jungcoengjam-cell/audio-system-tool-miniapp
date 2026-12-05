@@ -23,7 +23,10 @@ assert.ok(app.pages.includes('pages/settings/settings'))
 assert.ok(pageAvailable('/pages/basis/detail'))
 assert.ok(app.pages.includes('pages/projects/favorite-detail'))
 assert.ok(app.pages.includes('pages/projects/recovery'))
-assert.ok(app.pages.includes('pages/records/report'))
+assert.ok(pageAvailable('/pages/records/project'))
+assert.ok(pageAvailable('/pages/records/report'))
+assert.deepEqual(app.subPackages.find(({ root }) => root === 'pages/records').pages, ['project', 'report'],
+  'project and report routes keep their paths while loading from the records subpackage')
 
 assert.deepEqual(registry.CATEGORY_FILTERS, ['全部', '布线', '音频', '视频', '灯光', '中控', '资料'])
 assert.equal(registry.getTools().length, 11)

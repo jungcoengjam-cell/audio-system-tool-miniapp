@@ -1,5 +1,6 @@
 const REPORT_WIDTH = 750
 const REPORT_MAX_PAGE_HEIGHT = 3200
+const REPORT_A4_PAGE_HEIGHT = 1061
 const REPORT_MARGIN_X = 48
 const REPORT_CONTENT_WIDTH = REPORT_WIDTH - (REPORT_MARGIN_X * 2)
 const LIGHTING_WORKSPACE_KEY = 'audioTool.dmxLightingWorkspace.v2'
@@ -8,68 +9,13 @@ const LIGHTING_SCHEME_VERSION = 2
 
 const isObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key)
-
-const COMMON_PREFERENCE_LABELS = Object.freeze({
-  id: '编号', stableId: '编号', position: '布置位置',
-  x: '水平坐标', y: '垂直坐标', zone: '区域', row: '排号', column: '列号',
-  fixtureIndex: '灯具序号', groupIndex: '灯具组序号', fixtureId: '灯具编号',
-  addressText: '首地址', rangeText: '占用地址范围', startAddress: '起始地址',
-  endAddress: '结束地址', endAddressText: '结束地址', universe: 'DMX 域序号',
-  universeLabel: 'DMX 域', groups: '灯具组', output: '输出端', input: '输入端',
-})
-
-const PREFERENCE_LABELS_BY_MODULE = Object.freeze({
-  limiter: Object.freeze({
-    amplifierModel: '功放型号', speakerModel: '音箱型号', count: '音箱数量（只/通道）',
-    wiring: '音箱连接方式', mode: '限幅器工作模式', sensitivityVoltage: '输入灵敏度（V）',
-    highPassFrequency: '通道高通频率（Hz）',
-  }),
-  spl: Object.freeze({
-    speakerModel: '音箱型号', speakerCount: '音箱数量（只）',
-    distanceText: '测量距离（m）', summationMode: '声压级叠加方式',
-  }),
-  cable: Object.freeze({
-    mode: '线材选型方式', environment: '敷设环境',
-    constantPowerText: '定压系统总功率（W）', constantDistanceText: '定压系统单程距离（m）',
-    professionalPowerText: '专业音箱总功率（W）', professionalDistanceText: '专业音箱单程距离（m）',
-  }),
-  camera: Object.freeze({
-    cameraCalculationVersion: '摄像机计算版本', sourceMode: '参数来源', cameraModel: '摄像机型号',
-    viewIndex: '视角序号', viewLabel: '镜头视角', definitionMode: '视场角参数方式',
-    customMountType: '自定义镜头安装方式', customHorizontalFovText: '自定义水平视场角（°）',
-    customVerticalFovText: '自定义垂直视场角（°）', customSensorWidthText: '传感器宽度（mm）',
-    customSensorHeightText: '传感器高度（mm）', customFocalLengthText: '焦距（mm）',
-    sceneMode: '目标场景', heightMode: '镜头高度方式', marginPercent: '构图余量（%）',
-    groundWidthText: '拍摄区域宽度（m）', groundDepthText: '拍摄区域纵深（m）',
-    subjectHeightText: '人物最高点（m）', planeWidthText: '目标宽度（m）',
-    planeHeightText: '目标高度（m）', planeBottomHeightText: '目标底边离地高度（m）',
-    fixedCameraHeightText: '镜头中心高度（m）',
-  }),
-  gainStructure: Object.freeze({
-    amplifierModel: '功放型号', stageValue: '功放输入级参数', mode: '功放工作模式',
-    loadImpedance: '负载阻抗（Ω）', targetPeakDbfs: 'DSP 目标峰值（dBFS）',
-  }),
-  dmxAddress: Object.freeze({
-    startAddressText: '起始 DMX 地址', allocationMode: '编址方式', groupSummary: '灯具组摘要',
-    version: '灯光编址参数版本', name: '灯具组名称', fixtureModel: '灯具型号',
-    fixtureSource: '灯具型号来源', customName: '自定义灯具名称',
-    fixtureCount: '灯具数量（台）', channelCount: '通道数（CH/台）',
-    libraryChannelCount: '灯库通道模式（CH/台）', customChannelCount: '自定义通道数（CH/台）',
-    targetUniverse: '目标 DMX 域',
-  }),
-  ledScreen: Object.freeze({
-    wallWidthText: '墙体宽度（m）', wallHeightText: '墙体高度（m）',
-    topReserveText: '上方预留（m）', bottomReserveText: '下方预留（m）',
-    frameWidthText: '四周包边（cm/每边）', viewingDistanceText: '观看距离（m）',
-    aspectRatio: '目标画面比例', unitKey: '拼装单元', pitch: '像素点间距（mm）',
-  }),
-  audioWiring: Object.freeze({
-    version: '接线偏好版本', outputId: '输出设备接口类型', inputId: '输入设备接口类型',
-    manualSelected: '手动选择状态', viewMode: '接线展示方式', face: '接头查看面',
-    selections: '接口组合选项', outputMode: '输出端接法', destinationChannel: '输入目标声道',
-    sourceChannel: '输出源声道',
-  }),
-})
+const {
+  COMMON_PREFERENCE_LABELS,
+  PREFERENCE_LABELS_BY_MODULE,
+  flattenEntries,
+  formatPreferenceRows,
+  formatValue,
+} = require('../../utils/report-preferences')
 
 const PREFERENCE_VALUE_LABELS_BY_MODULE = Object.freeze({
   spl: Object.freeze({
@@ -285,6 +231,8 @@ function getProjectReportSections(source) {
       line,
       fromDeviceName,
       toDeviceName,
+      fromDeviceModelName: fromDevice?.model || fromDevice?.modelName || fromDevice?.modelText || '',
+      toDeviceModelName: toDevice?.model || toDevice?.modelName || toDevice?.modelText || '',
     }
   })
   if (lines.length) sections.push({ key: 'wiring', title: '线路', items: lines })
@@ -315,38 +263,6 @@ function getReportSourceFingerprint(source) {
     schedule: source.schedule,
     lighting: source.lighting,
   })
-}
-
-function formatValue(value) {
-  if (value === null) return 'null'
-  if (value === undefined) return '未填写'
-  if (typeof value === 'string') return value === '' ? '（空）' : value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
-}
-
-function flattenEntries(value, labels = COMMON_PREFERENCE_LABELS, prefix = []) {
-  if (Array.isArray(value)) {
-    if (!value.length) return [{ label: prefix.length ? (labels[prefix[prefix.length - 1]] || `原始字段 ${prefix.join('.')}`) : '参数', value: '（空列表）' }]
-    return value.flatMap((item, index) => flattenEntries(item, labels, [...prefix, String(index)]))
-  }
-  if (isObject(value)) {
-    const keys = Object.keys(value)
-    if (!keys.length) return [{ label: prefix.length ? (labels[prefix[prefix.length - 1]] || `原始字段 ${prefix.join('.')}`) : '参数', value: '（空对象）' }]
-    return keys.flatMap((key) => flattenEntries(value[key], labels, [...prefix, key]))
-  }
-  const key = prefix[prefix.length - 1]
-  const known = key && labels[key]
-  const path = prefix.filter((part) => !/^\d+$/.test(part))
-  const label = known
-    ? (path.length > 1 ? `${path.slice(0, -1).map((part) => labels[part] || part).join(' / ')} · ${known}` : known)
-    : `原始字段 ${prefix.join('.')}`
-  return [{ label, value: formatValue(value) }]
-}
-
-function formatPreferenceRows(preferences, module) {
-  const labels = { ...COMMON_PREFERENCE_LABELS, ...(PREFERENCE_LABELS_BY_MODULE[module] || {}) }
-  return flattenEntries(preferences, labels)
 }
 
 function getCalculationKeyFields(record) {
@@ -445,42 +361,305 @@ function wiringRouteLabel(line, fromDeviceName, toDeviceName) {
   return from || to
 }
 
-function wiringEndpointLine(item, side) {
+function wiringEndpointRoute(item, side) {
   const line = item.line
-  const isSource = side === 'from'
-  const locationValue = line[side + 'Location']
-  const location = locationValue === null || locationValue === undefined ? '' : String(locationValue).trim()
+  const location = line[side + 'Location'] === null || line[side + 'Location'] === undefined
+    ? '' : String(line[side + 'Location']).trim()
   const device = String(item[side + 'DeviceName'] || line[side + 'Device'] || '').trim()
-  const portValue = line[side + 'Port']
-  const port = portValue === null || portValue === undefined ? '' : String(portValue)
-  const direction = isSource ? '来源' : '去向'
-  const endpoint = [location, device].filter(Boolean).join(' / ')
-  const prefix = device
-    ? direction + '设备：' + endpoint
-    : location ? direction + '位置：' + location : direction + '端口'
-  return { text: device || location ? prefix + ' · 端口：' + port : prefix + '：' + port, style: 'body' }
+  const model = String(item[side + 'DeviceModelName'] || line[side + 'DeviceModel'] || '').trim()
+  const port = line[side + 'Port'] === null || line[side + 'Port'] === undefined
+    ? '' : String(line[side + 'Port']).trim()
+  const endpoint = [location, device, model ? `型号 ${model}` : ''].filter(Boolean).join(' / ')
+  return [endpoint, port || '端口未填写'].filter(Boolean).join(' · ')
 }
 
-function linesForWiring(item) {
+function numericTemplate(value) {
+  const source = String(value ?? '')
+  const parts = []
+  const numbers = []
+  const digits = []
+  const widths = []
+  const pattern = /\d+/g
+  let cursor = 0
+  let match
+  while ((match = pattern.exec(source)) !== null) {
+    const number = Number(match[0])
+    if (!Number.isSafeInteger(number)) return null
+    parts.push(source.slice(cursor, match.index))
+    numbers.push(number)
+    digits.push(match[0])
+    widths.push(match[0].length)
+    cursor = match.index + match[0].length
+  }
+  if (!numbers.length) return null
+  parts.push(source.slice(cursor))
+  return { parts, numbers, digits, widths }
+}
+
+function formatSequentialValues(values) {
+  if (!values.length) return ''
+  const strings = values.map((value) => String(value ?? ''))
+  if (strings.every((value) => value === strings[0])) return strings[0]
+  const templates = strings.map(numericTemplate)
+  const first = templates[0]
+  if (!first || templates.some((template) => !template
+    || template.parts.length !== first.parts.length
+    || template.numbers.length !== first.numbers.length
+    || template.parts.some((part, index) => part !== first.parts[index]))) return null
+  const changingIndexes = []
+  for (let numberIndex = 0; numberIndex < first.numbers.length; numberIndex += 1) {
+    const sequence = templates.map((template) => template.numbers[numberIndex])
+    const isConstant = sequence.every((number) => number === sequence[0])
+    const isSequential = sequence.every((number, valueIndex) => number === sequence[0] + valueIndex)
+    if (!isConstant && !isSequential) return null
+    if (isSequential && sequence.length > 1) changingIndexes.push(numberIndex)
+    if (isConstant && templates.some((template) => template.digits[numberIndex] !== first.digits[numberIndex])) return null
+    if (isSequential && sequence.length > 1 && templates.some((template) => {
+      const digits = template.digits[numberIndex]
+      const firstDigits = first.digits[numberIndex]
+      const firstNumber = first.numbers[numberIndex]
+      const padded = firstDigits.length > String(firstNumber).length
+      return padded
+        ? digits.length !== firstDigits.length
+        : digits !== String(template.numbers[numberIndex])
+    })) return null
+  }
+  if (changingIndexes.length !== 1) return null
+  const changingIndex = changingIndexes[0]
+  return first.parts.reduce((output, part, index) => {
+    if (index >= first.numbers.length) return output + part
+    if (index !== changingIndex) return output + part + first.digits[index]
+    const padded = first.digits[index].length > String(first.numbers[index]).length
+    const start = padded
+      ? String(first.numbers[index]).padStart(first.widths[index], '0')
+      : String(first.numbers[index])
+    const last = templates[templates.length - 1]
+    const end = padded
+      ? String(last.numbers[index]).padStart(first.widths[index], '0')
+      : String(last.numbers[index])
+    return `${output}${part}${start}–${end}`
+  }, '')
+}
+
+function parseLineCode(value) {
+  const match = String(value ?? '').match(/^([^\d]*)(\d+)([^\d]*)$/)
+  if (!match) return null
+  const parsedValue = Number(match[2])
+  if (!Number.isSafeInteger(parsedValue)) return null
+  return { prefix: match[1], digits: match[2], suffix: match[3], value: parsedValue }
+}
+
+function formatLineCodeRange(values) {
+  const codes = values.map(parseLineCode)
+  const first = codes[0]
+  if (!first || codes.some((code, index) => !code
+    || code.prefix !== first.prefix || code.suffix !== first.suffix
+    || code.value !== first.value + index
+    || (first.digits.length > String(first.value).length
+      ? code.digits.length !== first.digits.length
+      : code.digits !== String(code.value)))) return null
+  const last = codes[codes.length - 1]
+  const padded = first.digits.length > String(first.value).length
+  const firstDigits = padded ? first.digits : String(first.value)
+  const lastDigits = padded ? String(last.value).padStart(first.digits.length, '0') : String(last.value)
+  return `${first.prefix}${firstDigits}${first.suffix}–${last.prefix}${lastDigits}${last.suffix}`
+}
+
+function wiringEndpointIdentity(item, side) {
   const line = item.line
-  return [
-    { text: '线路', style: 'section' },
-    { text: `${line.code || '线路'} · ${line.purpose || '用途未填写'}`, style: 'heading' },
-    wiringEndpointLine(item, 'from'),
-    wiringEndpointLine(item, 'to'),
-    { text: `线材类型：${mapLineValue(line.cableType, LINE_LABELS.cableType)}`, style: 'body' },
-    { text: `规格：${line.spec || '待确认'} · 长度：${line.lengthText ? `${line.lengthText} m` : '待确认'}`, style: 'body' },
-    { text: `制作方式：${mapLineValue(line.buildType, LINE_LABELS.buildType)}`, style: 'body' },
-    { text: `来源端接头：${mapLineValue(line.connectorA, LINE_LABELS.connector)}`, style: 'body' },
-    { text: `去向端接头：${mapLineValue(line.connectorB, LINE_LABELS.connector)}`, style: 'body' },
-    { text: `施工状态：${mapLineValue(line.status, LINE_LABELS.status)}`, style: 'body' },
-    { text: `备注：${line.notes || '未填写'}`, style: 'body' },
-  ]
+  return JSON.stringify([
+    line[`${side}DeviceId`] || '',
+    item[`${side}DeviceName`] || line[`${side}Device`] || '',
+    item[`${side}DeviceModelName`] || line[`${side}DeviceModel`] || '',
+    line[`${side}Location`] ?? '',
+  ])
 }
 
-function lightingPositionLabel(position, layout) {
-  if (position === null || position === undefined) return '未布置'
-  if (!isObject(position)) return '无法识别'
+function wiringEndpointRouteRange(items, side) {
+  const item = items[0]
+  const line = item.line
+  const location = line[`${side}Location`] === null || line[`${side}Location`] === undefined
+    ? '' : String(line[`${side}Location`]).trim()
+  const device = String(item[`${side}DeviceName`] || line[`${side}Device`] || '').trim()
+  const model = String(item[`${side}DeviceModelName`] || line[`${side}DeviceModel`] || '').trim()
+  const endpoint = [location, device, model ? `型号 ${model}` : ''].filter(Boolean).join(' / ')
+  const ports = items.map(({ line: itemLine }) => itemLine[`${side}Port`] === null || itemLine[`${side}Port`] === undefined
+    ? '' : String(itemLine[`${side}Port`]).trim())
+  const portRange = formatSequentialValues(ports)
+  if (portRange === null) return null
+  const port = portRange || '端口未填写'
+  return [endpoint, port].filter(Boolean).join(' · ')
+}
+
+function canSummarizeWiringRun(items) {
+  if (items.length < 2 || !formatLineCodeRange(items.map((item) => item.line.code))) return false
+  if (items.some((item) => String(item.line.notes || '') !== String(items[0].line.notes || ''))) return false
+  if (['from', 'to'].some((side) => items.some((item) => wiringEndpointIdentity(item, side)
+    !== wiringEndpointIdentity(items[0], side)))) return false
+  if (['from', 'to'].some((side) => wiringEndpointRouteRange(items, side) === null)) return false
+  return formatSequentialValues(items.map((item) => item.line.purpose || '')) !== null
+}
+
+function sortedWiringGroup(group) {
+  const parsed = group.map(({ item }) => parseLineCode(item.line.code))
+  const first = parsed[0]
+  const sameCodeFamily = Boolean(first) && parsed.every((code) => code
+    && code.prefix === first.prefix && code.suffix === first.suffix)
+  const ordered = sameCodeFamily
+    ? [...group].sort((left, right) => {
+      const leftCode = parseLineCode(left.item.line.code)
+      const rightCode = parseLineCode(right.item.line.code)
+      return leftCode.value - rightCode.value || left.index - right.index
+    })
+    : [...group].sort((left, right) => left.index - right.index)
+  return ordered.map(({ item }) => item)
+}
+
+function linesForWiringTable(items, options = {}) {
+  const compressRuns = options.compressRuns !== false
+  const includeFullNotes = options.includeFullNotes === true
+  const groups = new Map()
+  items.forEach((item, index) => {
+    const line = item.line
+    const key = JSON.stringify([
+      line.cableType || '', line.spec || '', line.connectorA || '', line.connectorB || '',
+      line.buildType || '', line.status || '', line.lengthText || '',
+    ])
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push({ item, index })
+  })
+  const lengthValues = new Set(items.map((item) => String(item.line.lengthText || '')))
+  const statusValues = new Set(items.map((item) => String(item.line.status || '')))
+  const sharedLengthAndStatus = lengthValues.size === 1 && statusValues.size === 1
+  const sharedLength = items[0]?.line.lengthText ? `${items[0].line.lengthText} m` : '待确认'
+  const sharedStatus = mapLineValue(items[0]?.line.status, LINE_LABELS.status)
+  const connectorCounts = new Map()
+  items.forEach((item) => {
+    const key = JSON.stringify([item.line.connectorA || '', item.line.connectorB || ''])
+    connectorCounts.set(key, (connectorCounts.get(key) || 0) + 1)
+  })
+  const compactConnectorPair = (connectorA, connectorB) => {
+    const from = mapLineValue(connectorA, LINE_LABELS.connector)
+    const to = mapLineValue(connectorB, LINE_LABELS.connector)
+    const family = (value) => value.match(/XLR|TRS|TS|RCA|Speakon/i)?.[0]?.toUpperCase()
+    const fromFamily = family(from)
+    const toFamily = family(to)
+    if (fromFamily && fromFamily === toFamily) return fromFamily
+    return [fromFamily || from, toFamily || to].filter(Boolean).join(' → ')
+  }
+  const badges = [{ text: `${items.length} 条线路`, tone: 'blue' }]
+  connectorCounts.forEach((count, key) => {
+    const [connectorA, connectorB] = JSON.parse(key)
+    badges.push({ text: `${count} 条 ${compactConnectorPair(connectorA, connectorB)}`, tone: badges.length % 2 ? 'green' : 'amber' })
+  })
+  const output = [{
+    text: sharedLengthAndStatus
+      ? `单程长度 ${sharedLength} · 施工状态 ${sharedStatus}`
+      : `${groups.size} 组线材 / 接头配置，线长与施工状态按组列示`,
+    style: 'wiring-summary',
+    badges,
+    keepWithNext: true,
+  }]
+  let groupIndex = 0
+  groups.forEach((indexedItems) => {
+    const groupItems = sortedWiringGroup(indexedItems)
+    const sample = groupItems[0].line
+    const groupKey = `wiring-table:${groupIndex++}`
+    const cableType = mapLineValue(sample.cableType, LINE_LABELS.cableType)
+    const spec = sample.spec ? String(sample.spec) : '未填写'
+    const connectorA = mapLineValue(sample.connectorA, LINE_LABELS.connector)
+    const connectorB = mapLineValue(sample.connectorB, LINE_LABELS.connector)
+    const buildType = mapLineValue(sample.buildType, LINE_LABELS.buildType)
+    const status = mapLineValue(sample.status, LINE_LABELS.status)
+    const length = sample.lengthText ? `${sample.lengthText} m` : '待确认'
+    const noteValues = [...new Set(groupItems.map((item) => String(item.line.notes || '')))]
+    const notesPresent = noteValues.some(Boolean)
+    const sharedNote = noteValues.length === 1 ? noteValues[0] : ''
+    const noteHint = notesPresent && !includeFullNotes
+      ? sharedNote
+        ? '本组线路含共同备注；请开启“逐线接线明细”附件查看全文。'
+        : '本组线路备注各有不同；请开启“逐线接线明细”附件查看全文。'
+      : ''
+    const groupDescription = [
+      `线材 / 规格：${cableType} · ${spec}`,
+      ...(!sharedLengthAndStatus ? [`单程长度：${length} · 施工状态：${status}`] : []),
+      ...(noteHint ? [noteHint] : []),
+    ].join('\n')
+    output.push({
+      text: groupDescription,
+      style: 'wiring-group',
+      groupTitle: `${connectorA} → ${connectorB} · ${buildType} · ${groupItems.length} 条`,
+      layoutGroup: groupKey,
+      keepWithNext: true,
+    })
+    const tableKey = `wiring-shared-table:${groupIndex}`
+    output.push({
+      style: 'wiring-table-head',
+      tableKey,
+      groupKey,
+      keepWithNext: true,
+    })
+    for (let index = 0; index < groupItems.length;) {
+      let end = index + 1
+      let run = groupItems.slice(index, end)
+      while (compressRuns && end < groupItems.length) {
+        const candidate = groupItems.slice(index, end + 1)
+        if (!canSummarizeWiringRun(candidate)) break
+        run = candidate
+        end += 1
+      }
+      const firstLine = run[0].line
+      const code = run.length > 1
+        ? formatLineCodeRange(run.map((item) => item.line.code))
+        : firstLine.code || '线路'
+      const purpose = run.length > 1
+        ? formatSequentialValues(run.map((item) => item.line.purpose || ''))
+        : firstLine.purpose || ''
+      const title = [code, purpose].filter(Boolean).join(' · ')
+      const fromRoute = run.length > 1
+        ? wiringEndpointRouteRange(run, 'from') : wiringEndpointRoute(run[0], 'from')
+      const toRoute = run.length > 1
+        ? wiringEndpointRouteRange(run, 'to') : wiringEndpointRoute(run[0], 'to')
+      const routeText = `${fromRoute} → ${toRoute}`
+      const rowGroup = `wiring-row:${run[0].id}`
+      output.push({
+        style: 'wiring-table-row',
+        columns: { title, count: `${run.length} 条`, route: routeText },
+        tableKey,
+        groupKey,
+        layoutGroup: rowGroup,
+      })
+      index = end
+    }
+    if (includeFullNotes) {
+      if (sharedNote) {
+        output.push({
+          text: `本组共同备注：${sharedNote}`,
+          style: 'wiring-table-note',
+          layoutGroup: `wiring-note:${groupKey}`,
+        })
+      } else {
+        groupItems.forEach((item) => {
+          const note = String(item.line.notes || '')
+          if (!note) return
+          output.push({
+            text: `备注（${item.line.code || '线路'}）：${note}`,
+            style: 'wiring-table-note',
+            layoutGroup: `wiring-note:${item.id}`,
+          })
+        })
+      }
+    }
+  })
+  return output
+}
+
+function lightingPositionKind(position, layout, layoutReadable, fixtureId) {
+  if (!layoutReadable) return 'invalid'
+  const layoutPosition = own(layout.positionsById, fixtureId) ? layout.positionsById[fixtureId] : null
+  if (JSON.stringify(layoutPosition ?? null) !== JSON.stringify(position ?? null)) return 'invalid'
+  if (position === null || position === undefined) return 'unplaced'
+  if (!isObject(position)) return 'invalid'
 
   const isGround = position.kind === 'ground' || position.ground === true
   if (isGround) {
@@ -489,11 +668,11 @@ function lightingPositionLabel(position, layout) {
     const hasRodPosition = own(position, 'rodId') || own(position, 't')
     const validCoordinates = Number.isFinite(position.x) && position.x >= 0 && position.x <= 1
       && Number.isFinite(position.y) && position.y >= 0 && position.y <= 1
-    return !hasConflictingGroundMarker && !hasRodPosition && validCoordinates ? '舞台地面' : '无法识别'
+    return !hasConflictingGroundMarker && !hasRodPosition && validCoordinates ? 'ground' : 'invalid'
   }
 
   if (typeof position.rodId !== 'string' || !position.rodId.trim()
-    || !Number.isFinite(position.t) || position.t < 0 || position.t > 1) return '无法识别'
+    || !Number.isFinite(position.t) || position.t < 0 || position.t > 1) return 'invalid'
 
   const rodLists = [
     ['internal', Array.isArray(layout?.internalRods) ? layout.internalRods : []],
@@ -501,30 +680,26 @@ function lightingPositionLabel(position, layout) {
     ['legacy-side', Array.isArray(layout?.legacySideRods) ? layout.legacySideRods : []],
   ]
   const matches = rodLists.flatMap(([type, rods]) => rods
-    .map((rod, index) => ({ type, rod, index }))
-    .filter(({ rod }) => isObject(rod) && rod.id === position.rodId))
-  if (matches.length !== 1) return '无法识别'
-
-  const [{ type, rod, index }] = matches
-  if (!Number.isFinite(rod.distance) || rod.distance <= 0) return '无法识别'
-  if (type === 'internal') return `灯杆${index + 1}`
-  if (type === 'front') return `面光杆${index + 1}`
-  if ((rod.side !== 'left' && rod.side !== 'right')
-    || !Number.isInteger(rod.positionIndex) || rod.positionIndex < 0) return '无法识别'
-  return `${rod.side === 'left' ? '左' : '右'}侧光${rod.positionIndex + 1}`
+    .filter((rod) => isObject(rod) && rod.id === position.rodId)
+    .map((rod) => ({ type, rod })))
+  if (matches.length !== 1 || !Number.isFinite(matches[0].rod.distance) || matches[0].rod.distance <= 0) return 'invalid'
+  if (matches[0].type === 'legacy-side'
+    && ((matches[0].rod.side !== 'left' && matches[0].rod.side !== 'right')
+      || !Number.isInteger(matches[0].rod.positionIndex) || matches[0].rod.positionIndex < 0)) return 'invalid'
+  return 'rod'
 }
 
-function linesForLighting(lighting) {
+function linesForLighting(lighting, positionMarkByFixtureId = {}, title = '灯具地址图例') {
   const preferences = lighting.scheme.preferences || {}
   const modeText = lighting.plan.modeText
     || (preferences.allocationMode === 'manual' ? '按组分域' : '连续自动')
-  const lines = [
-    { text: '灯位方案', style: 'section' },
-    { text: '项目灯位方案', style: 'heading' },
-    { text: `起始地址：${preferences.startAddressText || '未填写'} · 编址方式：${modeText}`, style: 'body' },
-  ]
-  lines.push({ text: '灯具地址与布置位置', style: 'subhead' })
+  const startAddressText = lighting.plan.startText || preferences.startAddressText || '未填写'
+  const lines = [{ text: title, style: 'section' }]
   const fixturesById = new Map(lighting.fixtures.map((fixture) => [fixture.stableId, fixture]))
+  const layout = lighting.scheme.layout
+  const { hasRenderableLightingLayout } = require('./report-snapshot-adapter')
+  const layoutReadable = hasRenderableLightingLayout(layout) && isObject(layout?.positionsById)
+  let globalNumber = 0
   lighting.scheme.groupIds.forEach((groupId, groupIndex) => {
     const preference = preferences.groups[groupIndex] || {}
     const fixtureModel = preference.fixtureSource === 'custom'
@@ -535,52 +710,517 @@ function linesForLighting(lighting) {
     const domainText = actualDomains.length
       ? actualDomains.join('、')
       : (preferences.allocationMode === 'manual' ? preference.targetUniverse || '未编址' : '未编址')
-    lines.push({ text: `灯具组：${preference.name || `第 ${groupIndex + 1} 组`}`, style: 'heading' })
-    lines.push({ text: `型号/名称：${fixtureModel} · 数量：${preference.fixtureCount} 台 · 通道模式：${preference.channelCount} CH/台 · 实际 DMX 域：${domainText}`, style: 'body' })
-    groupFixtures.forEach((fixture) => {
-      const unplaced = fixture.position === null || fixture.position === undefined
-      const positionText = lightingPositionLabel(fixture.position, lighting.scheme.layout)
-      const placementText = unplaced ? '未布置（未进入灯位图）' : positionText
-      lines.push({ text: `灯具 ${fixture.fixtureIndex}`, style: 'body' })
-      lines.push({ text: `完整地址：${fixture.addressText} · 占用范围：${fixture.rangeText}`, style: 'body' })
-      lines.push({ text: `布置位置：${placementText}`, style: unplaced || positionText === '无法识别' ? 'muted' : 'body' })
+    const groupKey = `lighting-group:${groupId}`
+    const groupName = preference.name || `第 ${groupIndex + 1} 组`
+    const count = preference.fixtureCount === undefined || preference.fixtureCount === null || preference.fixtureCount === ''
+      ? groupFixtures.length : preference.fixtureCount
+    const channelMode = preference.channelCount || groupFixtures[0]?.channelCount || '未填写'
+    const totalChannels = groupFixtures.reduce((sum, fixture) => sum + (Number(fixture.channelCount) || 0), 0)
+    lines.push({
+      text: `${groupName} · 型号：${fixtureModel} · ${count} 台 · ${channelMode} CH/台 · 共 ${totalChannels} CH · DMX 域 ${domainText}`,
+      style: 'light-group',
+      layoutGroup: groupKey,
+      lightingGroupKey: groupKey,
+      keepWithNext: true,
     })
+    const entries = groupFixtures.map((fixture) => {
+      globalNumber += 1
+      const positionKind = lightingPositionKind(fixture.position, layout,
+        layoutReadable, fixture.stableId)
+      const rangeText = fixture.rangeText || fixture.addressText || '未编址'
+      const rangeIncludesDomain = fixture.universeLabel && String(rangeText).includes(String(fixture.universeLabel))
+      const completeRange = fixture.universeLabel && !rangeIncludesDomain
+        ? `${fixture.universeLabel} ${rangeText}` : rangeText
+      const positionMark = positionMarkByFixtureId[fixture.stableId]
+      const status = positionKind === 'unplaced' ? '未布置'
+        : positionKind === 'ground' ? '地面'
+          : positionKind === 'invalid' ? '位置待核对' : ''
+      return {
+        label: `#${globalNumber}`,
+        range: completeRange,
+        positionMark: positionKind === 'rod' || positionKind === 'ground' ? positionMark || '' : '',
+        status,
+        warning: positionKind === 'unplaced' || positionKind === 'invalid',
+      }
+    })
+    const entriesPerRow = 3
+    for (let start = 0, rowIndex = 0; start < entries.length; start += entriesPerRow, rowIndex += 1) {
+      lines.push({
+        style: 'fixture-legend',
+        cells: entries.slice(start, start + entriesPerRow),
+        lightingGroupKey: groupKey,
+        layoutGroup: `lighting-legend:${groupId}:${rowIndex}`,
+      })
+    }
   })
-  if (!lighting.fixtures.length) lines.push({ text: '此方案当前没有已编址灯具。', style: 'muted' })
+  if (lighting.fixtures.length) {
+    lines.splice(1, 0, {
+      text: `起始地址：${startAddressText} · 编址方式：${modeText}`,
+      style: 'light-summary',
+      keepWithNext: true,
+    })
+  } else {
+    lines.push({ text: '此方案当前没有已编址灯具。', style: 'muted' })
+  }
+  const firstGroupLine = lines.find((line) => line.style === 'light-group')
+  if (firstGroupLine) {
+    const introLayoutGroup = `lighting-intro:${firstGroupLine.lightingGroupKey}`
+    lines.filter((line) => line.style === 'section' || line.style === 'light-summary'
+      || (line.style === 'light-group' && line.lightingGroupKey === firstGroupLine.lightingGroupKey))
+      .forEach((line) => { line.layoutGroup = introLayoutGroup })
+  }
   return lines
 }
 
-function buildReportPayload(source, selectedIds) {
+function completeFixtureRange(fixture) {
+  const range = fixture.rangeText || fixture.addressText || '未编址'
+  return fixture.universeLabel && !String(range).includes(String(fixture.universeLabel))
+    ? `${fixture.universeLabel} ${range}` : String(range)
+}
+
+function parseFixtureAddressSpan(fixture) {
+  const range = String(fixture.rangeText || fixture.addressText || '').trim()
+  const match = range.match(/^([A-Za-z]?)\s*(\d+)(?:\s*[–-]\s*([A-Za-z]?)\s*(\d+))?$/)
+  if (!match) return null
+  const prefix = match[1] || String(fixture.universeLabel || match[3] || '')
+  const endPrefix = match[3] || prefix
+  if (prefix !== endPrefix) return null
+  return {
+    domain: String(fixture.universeLabel || prefix),
+    prefix,
+    start: Number(match[2]),
+    end: Number(match[4] || match[2]),
+    startDigits: match[2],
+    endDigits: match[4] || match[2],
+  }
+}
+
+function formatFixtureAddressSpan(start, end) {
+  const prefix = start.prefix || start.domain
+  const endPrefix = end.prefix || end.domain
+  const startText = `${prefix}${String(start.start).padStart(start.startDigits.length, '0')}`
+  const endText = `${endPrefix}${String(end.end).padStart(end.endDigits.length, '0')}`
+  return startText === endText ? startText : `${startText}–${endText}`
+}
+
+function formatFixtureOrdinalRange(ordinals) {
+  const sorted = [...new Set(ordinals)].sort((left, right) => left - right)
+  const ranges = []
+  for (let index = 0; index < sorted.length;) {
+    let end = index
+    while (end + 1 < sorted.length && sorted[end + 1] === sorted[end] + 1) end += 1
+    ranges.push(end === index ? `#${sorted[index]}` : `#${sorted[index]}–#${sorted[end]}`)
+    index = end + 1
+  }
+  return ranges.join('、')
+}
+
+function lightingAddressSummaryLines(lighting, positionMarkByFixtureId = {}) {
+  const { hasRenderableLightingLayout } = require('./report-snapshot-adapter')
+  const layout = lighting.scheme.layout
+  const layoutReadable = hasRenderableLightingLayout(layout) && isObject(layout?.positionsById)
+  const fixturesById = new Map(lighting.fixtures.map((fixture) => [fixture.stableId, fixture]))
+  const segments = []
+  const ordinalByFixtureId = new Map()
+  let ordinal = 0
+  lighting.scheme.groupIds.forEach((groupId, groupIndex) => {
+    const preference = lighting.scheme.preferences?.groups?.[groupIndex] || {}
+    const fixtureModel = preference.fixtureSource === 'custom'
+      ? (preference.customName || preference.fixtureModel || '自定义灯具')
+      : (preference.fixtureModel || preference.customName || '自定义灯具')
+    const groupFixtures = (lighting.scheme.fixtureIdsByGroup[groupId] || [])
+      .map((fixtureId) => fixturesById.get(fixtureId)).filter(Boolean)
+    const channelCount = preference.channelCount || groupFixtures[0]?.channelCount || '未填写'
+    groupFixtures.forEach((fixture) => {
+      ordinal += 1
+      ordinalByFixtureId.set(fixture.stableId, ordinal)
+      const positionKind = lightingPositionKind(fixture.position, layout, layoutReadable, fixture.stableId)
+      const status = positionKind === 'unplaced' ? '未布置'
+        : positionKind === 'invalid' ? '位置待核对' : '已布置'
+      const address = parseFixtureAddressSpan(fixture)
+      const current = {
+        status,
+        ordinal,
+        fixtureModel,
+        channelCount,
+        universe: String(fixture.universeLabel || address?.domain || '未编址'),
+        address,
+        completeRange: completeFixtureRange(fixture),
+      }
+      const previous = segments[segments.length - 1]
+      const continues = previous
+        && previous.groupId === groupId
+        && previous.status === current.status
+        && previous.fixtureModel === current.fixtureModel
+        && previous.channelCount === current.channelCount
+        && previous.universe === current.universe
+        && previous.endOrdinal + 1 === current.ordinal
+        && previous.endAddress && current.address
+        && previous.endAddress.domain === current.address.domain
+        && previous.endAddress.prefix === current.address.prefix
+        && previous.endAddress.end + 1 === current.address.start
+      if (continues) {
+        previous.endOrdinal = current.ordinal
+        previous.endAddress = current.address
+        previous.fixtureCount += 1
+      } else {
+        segments.push({
+          ...current,
+          groupId,
+          startOrdinal: ordinal,
+          endOrdinal: ordinal,
+          startAddress: address,
+          endAddress: address,
+          fixtureCount: 1,
+        })
+      }
+    })
+  })
+
+  const rows = segments.map((segment, index) => {
+    const addressRange = segment.startAddress && segment.endAddress
+      ? formatFixtureAddressSpan(segment.startAddress, segment.endAddress)
+      : segment.fixtureCount === 1 ? segment.completeRange : '地址范围待核对'
+    return {
+      style: 'lighting-address-group',
+      status: segment.status,
+      fixtureRange: segment.startOrdinal === segment.endOrdinal
+        ? `#${segment.startOrdinal}` : `#${segment.startOrdinal}–#${segment.endOrdinal}`,
+      fixtureSummary: `${segment.fixtureModel} ×${segment.fixtureCount} · ${segment.channelCount} CH/台`,
+      domain: segment.universe,
+      addressRange,
+      tableKey: 'lighting-address-index',
+      layoutGroup: `lighting-address-row:${index}`,
+      lineHeight: 30,
+    }
+  })
+  if (!rows.length) return [{ text: '此方案当前没有已编址灯具。', style: 'muted' }]
+  const fixtureIdsByPositionMark = new Map()
+  Object.entries(positionMarkByFixtureId || {}).forEach(([fixtureId, mark]) => {
+    const fixtureOrdinal = ordinalByFixtureId.get(fixtureId)
+    if (!fixtureOrdinal || typeof mark !== 'string' || !mark.trim()) return
+    if (!fixtureIdsByPositionMark.has(mark)) fixtureIdsByPositionMark.set(mark, [])
+    fixtureIdsByPositionMark.get(mark).push(fixtureOrdinal)
+  })
+  const positionMarkLines = [...fixtureIdsByPositionMark.entries()]
+    .sort(([left], [right]) => left.localeCompare(right, 'en', { numeric: true }))
+    .map(([mark, ordinals]) => ({
+      text: `${mark} 对应 ${formatFixtureOrdinalRange(ordinals)}`,
+      style: 'lighting-position-mark-summary',
+    }))
+  return [
+    { text: '灯具地址索引', style: 'subhead', keepWithNext: true },
+    ...positionMarkLines,
+    { style: 'lighting-address-table-head', tableKey: 'lighting-address-index', lineHeight: 28 },
+    ...rows,
+  ]
+}
+
+function projectFieldLines(project) {
+  const fields = []
+  if (project.venueName) fields.push(`场地：${project.venueName}`)
+  if (project.projectDate) fields.push(`项目日期：${project.projectDate}`)
+  if (project.engineer) fields.push(`负责人：${project.engineer}`)
+  const dimensions = [
+    ['长', project.roomLengthText],
+    ['宽', project.roomWidthText],
+    ['高', project.roomHeightText],
+  ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '')
+  if (dimensions.length) fields.push(`场地尺寸：${dimensions.map(([label, value]) => `${label} ${value} m`).join(' · ')}`)
+  const standard = [project.standardClassKey, project.gradeKey]
+    .filter((value) => value !== null && value !== undefined && String(value).trim() !== '')
+  if (standard.length) fields.push(`配置标准：${standard.join(' · ')}`)
+  return {
+    metaText: fields.join(' · '),
+    notes: project.notes ? String(project.notes) : '',
+  }
+}
+
+function validLightingTask(task) {
+  return Boolean(task && Number.isFinite(Number(task.width)) && Number(task.width) > 0
+    && Number.isFinite(Number(task.height)) && Number(task.height) > 0
+    && typeof task.drawSegment === 'function')
+}
+
+function lightingDiagramLines(tasks = []) {
+  return tasks.filter(validLightingTask).map((task, index) => {
+    const taskWidth = Number(task.width)
+    const taskHeight = Number(task.height)
+    const scale = Math.min(1, REPORT_CONTENT_WIDTH / taskWidth)
+    const diagramTitle = typeof task.title === 'string' ? task.title : ''
+    const captionHeight = diagramTitle ? 16 : 0
+    return {
+      text: '',
+      style: 'diagram',
+      task,
+      diagramTitle,
+      captionHeight,
+      diagramIndex: index,
+      sourceTop: 0,
+      sourceHeight: taskHeight,
+      displayWidth: Math.ceil(taskWidth * scale),
+      displayHeight: Math.ceil(taskHeight * scale),
+      scale,
+      lineHeight: Math.ceil(taskHeight * scale) + captionHeight,
+      layoutGroup: `lighting-diagram:${index}`,
+    }
+  })
+}
+
+function layoutWiringLines(line) {
+  const innerWidth = REPORT_CONTENT_WIDTH - 32
+  if (line.style === 'wiring-group') {
+    const wrappedLines = String(line.text).split(/\r\n|\r|\n/)
+      .flatMap((paragraph) => wrapText(paragraph, 16, innerWidth))
+    return { ...line, wrappedLines, lineHeight: (wrappedLines.length * 20) + (line.groupTitle ? 30 : 8) }
+  }
+  if (line.style === 'wiring-summary') {
+    const badgeRows = layoutBadgeRows(line.badges || [], REPORT_CONTENT_WIDTH - 8)
+    const wrappedLines = line.text ? wrapText(line.text, 15, REPORT_CONTENT_WIDTH - 8) : []
+    return {
+      ...line,
+      badgeRows,
+      wrappedLines,
+      lineHeight: (badgeRows.length * 30) + (wrappedLines.length * 20) + 8,
+    }
+  }
+  if (line.style === 'wiring-table-head') return { ...line, lineHeight: 34 }
+  if (line.style === 'wiring-table-row') {
+    const titleLines = wrapText(line.columns.title, 16, 165)
+    const countLines = wrapText(line.columns.count, 15, 48)
+    const routeLines = wrapText(line.columns.route, 15, REPORT_CONTENT_WIDTH - 240)
+    const rows = Math.max(titleLines.length, countLines.length, routeLines.length)
+    return { ...line, titleLines, countLines, routeLines, lineHeight: 12 + (rows * 20) }
+  }
+  if (line.style === 'wiring-table-note') {
+    const wrappedLines = wrapText(line.text, 15, REPORT_CONTENT_WIDTH - 32)
+    return { ...line, wrappedLines, lineHeight: 8 + (wrappedLines.length * 19) }
+  }
+  return line
+}
+
+function layoutBadgeRows(badges, maxWidth, size = 14, gap = 8, horizontalPadding = 22) {
+  const rows = []
+  let current = []
+  let usedWidth = 0
+  badges.forEach((badge) => {
+    const text = String(badge?.text || '')
+    if (!text) return
+    const textWidth = graphemeClusters(text)
+      .reduce((total, character) => total + safeCharacterWidth(character, size), 0)
+    const width = Math.min(maxWidth, Math.max(74, Math.ceil(textWidth + horizontalPadding)))
+    const nextWidth = current.length ? usedWidth + gap + width : width
+    if (current.length && nextWidth > maxWidth) {
+      rows.push(current)
+      current = []
+      usedWidth = 0
+    }
+    current.push({ ...badge, text, width })
+    usedWidth += (current.length > 1 ? gap : 0) + width
+  })
+  if (current.length) rows.push(current)
+  return rows
+}
+
+function normalizeLightingOverviewLines(result) {
+  if (typeof result === 'string') return result ? [{ text: result, style: 'lighting-overview-text' }] : []
+  const source = Array.isArray(result) ? result
+    : Array.isArray(result?.lines) ? result.lines
+      : typeof result?.text === 'string' ? [{ text: result.text, style: 'lighting-overview-text' }] : []
+  return source.flatMap((line) => {
+    if (typeof line === 'string') return line ? [{ text: line, style: 'lighting-overview-text' }] : []
+    if (!isObject(line)) return []
+    return [line]
+  })
+}
+
+function attachDocumentPageNumbers(pages, documentKind, documentTitle = '') {
+  return pages.map((page, index) => ({
+    ...page,
+    documentKind,
+    ...(documentTitle ? { documentTitle } : {}),
+    pageNumber: index + 1,
+    pageCount: pages.length,
+  }))
+}
+
+function includeLongProjectName(lines, project) {
+  const name = String(project?.name || '')
+  if (!name || wrapText(name, 28, REPORT_CONTENT_WIDTH).length <= 2) return lines
+  return [{ text: `项目名称：${name}`, style: 'project-name-overflow', keepWithNext: true }, ...lines]
+}
+
+function buildReportPayload(source, selectedIds, lightingDiagrams = [], options = {}) {
   if (!source?.ok || !Array.isArray(selectedIds)) return null
   const sections = getProjectReportSections(source)
   const selected = new Set(selectedIds)
   const items = sections.flatMap((section) => section.items).filter((item) => selected.has(item.id))
   if (!items.length) return null
-  const lines = [
-    { text: '项目资料', style: 'section' },
-    { text: `项目：${source.project.name}`, style: 'heading' },
-    { text: `场地：${source.project.venueName || '未填写'} · 日期：${source.project.projectDate || '未填写'} · 负责人：${source.project.engineer || '未填写'}`, style: 'body' },
-  ]
-  const dimensions = [source.project.roomLengthText, source.project.roomWidthText, source.project.roomHeightText]
-  if (dimensions.some(Boolean)) lines.push({ text: `场地尺寸（长 × 宽 × 高）：${dimensions.map((value) => value || '未填写').join(' × ')} m`, style: 'body' })
-  if (source.project.standardClassKey || source.project.gradeKey) {
-    lines.push({ text: `配置标准：${source.project.standardClassKey || '未填写'} · ${source.project.gradeKey || '未填写'}`, style: 'body' })
+  const projectFields = projectFieldLines(source.project)
+  const includeWiringDetails = options.includeWiringDetails === true
+  const includeDmxDetails = options.includeDmxDetails === true
+  const bodyPages = []
+  const attachments = []
+  let projectNotePending = Boolean(projectFields.notes)
+  const addProjectNote = (lines) => {
+    if (!projectNotePending) return lines
+    projectNotePending = false
+    return [{ text: `项目备注：${projectFields.notes}`, style: 'project-note' }, ...lines]
   }
-  if (source.project.notes) lines.push({ text: `项目备注：${source.project.notes}`, style: 'body' })
-  lines.push({ text: `报告内容：${items.length} 项`, style: 'muted' })
-  items.forEach((item) => {
-    const itemLines = item.type === 'calculation'
-      ? linesForCalculation(item.record)
-      : item.type === 'wiring'
-        ? linesForWiring(item)
-        : linesForLighting(item.lighting)
-    lines.push(...itemLines, { text: '', style: 'spacer' })
-  })
-  const generatedLines = wrapReportLines(lines)
-  const pages = paginateReportLines(generatedLines, source.project)
+
+  const calculationItems = items.filter((item) => item.type === 'calculation')
+  const wiringItems = items.filter((item) => item.type === 'wiring')
+  const lightingItems = items.filter((item) => item.type === 'lighting')
+
+  if (calculationItems.length) {
+    const calculationLines = addProjectNote(calculationItems.flatMap((item) => [
+      ...linesForCalculation(item.record), { text: '', style: 'spacer' },
+    ]))
+    bodyPages.push(...paginateReportLines(
+      wrapReportLines(includeLongProjectName(calculationLines, source.project)), source.project, projectFields.metaText,
+    ))
+  }
+
+  if (wiringItems.length) {
+    const wiringLines = includeLongProjectName(addProjectNote([
+      { text: '线缆施工清单', style: 'section' },
+      ...linesForWiringTable(wiringItems),
+    ]), source.project)
+    bodyPages.push(...paginateReportLines(
+      wrapReportLines(wiringLines), source.project, projectFields.metaText,
+      { maxPageHeight: REPORT_A4_PAGE_HEIGHT, fixedPageHeight: true, documentTitle: '线缆施工清单' },
+    ))
+    if (includeWiringDetails) {
+      const detailLines = includeLongProjectName([
+        { text: '逐线接线明细', style: 'section' },
+        ...linesForWiringTable(wiringItems, { compressRuns: false, includeFullNotes: true }),
+      ], source.project)
+      const detailPages = paginateReportLines(
+        wrapReportLines(detailLines), source.project, projectFields.metaText,
+        {
+          maxPageHeight: REPORT_A4_PAGE_HEIGHT,
+          fixedPageHeight: true,
+          documentKind: 'attachment',
+          documentTitle: '逐线接线明细',
+        },
+      )
+      if (detailPages.length) attachments.push({
+        id: 'wiring-details', title: '逐线接线明细',
+        pages: attachDocumentPageNumbers(detailPages, 'attachment', '逐线接线明细'),
+      })
+    }
+  }
+
+  if (lightingItems.length) {
+    const lighting = lightingItems[0].lighting
+    const reportDiagrams = lightingDiagrams.filter(validLightingTask)
+    const overviewDiagrams = reportDiagrams.filter((task) => task.reportRole !== 'detail')
+    const detailDiagrams = reportDiagrams.filter((task) => task.reportRole === 'detail')
+    let overviewSnapshot = options.lightingOverviewSnapshotsById?.[lightingItems[0].id]
+    let positionMarks = {}
+    let overviewLines = []
+    try {
+      if (overviewSnapshot?.ok === false) {
+        return {
+          error: overviewSnapshot.error || '灯位方案快照校验失败，未生成项目报告。',
+          pages: [], attachments: [],
+        }
+      }
+      if (overviewSnapshot?.ok !== true && !isObject(overviewSnapshot?.layout)) {
+        overviewSnapshot = require('./report-snapshot-adapter').buildLightingOverviewSnapshot(lighting)
+      } else if (overviewSnapshot?.ok !== true) {
+        overviewSnapshot = { ok: true, snapshot: overviewSnapshot }
+      }
+      if (overviewSnapshot?.ok === false || !overviewSnapshot?.snapshot) {
+        return {
+          error: overviewSnapshot?.error || '灯位方案快照校验失败，未生成项目报告。',
+          pages: [], attachments: [],
+        }
+      }
+      positionMarks = Object.assign(
+        {}, overviewSnapshot.positionMarkByFixtureId || overviewSnapshot.snapshot?.positionMarkByFixtureId || {},
+        ...reportDiagrams.map((task) => task?.positionMarkByFixtureId || {}),
+      )
+      const summary = require('./report-lighting-summary').buildLightingOverviewLines(
+        lighting, positionMarks, overviewSnapshot,
+      )
+      if (summary?.ok === false) {
+        return {
+          error: summary.error || '灯位总图概览生成失败，未生成项目报告。',
+          pages: [], attachments: [],
+        }
+      }
+      overviewLines = normalizeLightingOverviewLines(summary).map((line) => {
+        if (line.style !== 'lighting-overview-text' || !isObject(line.stats)) return line
+        const stats = line.stats
+        const badges = [
+          { text: `已布置 ${Number(stats.placedCount) || 0} 台`, tone: 'blue' },
+          { text: `未布置 ${Number(stats.unplacedCount) || 0} 台`, tone: 'amber' },
+        ]
+        const emptyRodNames = Array.isArray(stats.emptyRodNames) ? stats.emptyRodNames : []
+        if (emptyRodNames.length) badges.push({ text: `${emptyRodNames.length} 根灯杆无灯`, tone: 'gray' })
+        if (Number(stats.detailCount) > 0) {
+          badges.push({ text: '密集区域详图见逐灯 DMX 附件', tone: 'gray' })
+        }
+        return { ...line, text: '', badges }
+      })
+    } catch (error) {
+      return {
+        error: '灯位总图概览生成失败，未生成项目报告。',
+        pages: [], attachments: [],
+      }
+    }
+    const lightingLines = includeLongProjectName(addProjectNote([
+      { text: '灯位总图与地址索引', style: 'section' },
+      ...overviewLines,
+      ...lightingDiagramLines(overviewDiagrams),
+      ...lightingAddressSummaryLines(lighting, positionMarks),
+    ]), source.project)
+    const lightingSnapshot = overviewSnapshot.snapshot || overviewSnapshot
+    const lightingHeaderMeta = [
+      source.project?.projectDate ? `项目日期：${source.project.projectDate}` : '',
+      lightingSnapshot.stageWidthText && lightingSnapshot.stageDepthText
+        ? `${lightingSnapshot.stageWidthText} m × ${lightingSnapshot.stageDepthText} m`
+        : '',
+      Number.isFinite(Number(lightingSnapshot.totalCount))
+        ? `总计 ${Number(lightingSnapshot.totalCount)} 台` : '',
+    ].filter(Boolean).join(' · ') || projectFields.metaText
+    bodyPages.push(...paginateReportLines(
+      wrapReportLines(lightingLines), source.project, projectFields.metaText,
+      {
+        maxPageHeight: REPORT_A4_PAGE_HEIGHT,
+        fixedPageHeight: true,
+        documentTitle: '灯位总图与地址索引',
+        headerMetaText: lightingHeaderMeta,
+      },
+    ))
+    if (includeDmxDetails) {
+      const detailLines = includeLongProjectName([
+        ...linesForLighting(lighting, positionMarks, '逐灯 DMX 地址表'),
+        ...lightingDiagramLines(detailDiagrams),
+      ], source.project)
+      const detailPages = paginateReportLines(
+        wrapReportLines(detailLines), source.project, projectFields.metaText,
+        {
+          maxPageHeight: REPORT_A4_PAGE_HEIGHT,
+          fixedPageHeight: true,
+          documentKind: 'attachment',
+          documentTitle: '逐灯 DMX 地址表',
+          headerMetaText: lightingHeaderMeta,
+        },
+      )
+      if (detailPages.length) attachments.push({
+        id: 'dmx-details', title: '逐灯 DMX 地址表',
+        pages: attachDocumentPageNumbers(detailPages, 'attachment', '逐灯 DMX 地址表'),
+      })
+    }
+  }
+
+  const pages = attachDocumentPageNumbers(bodyPages, 'body')
   const selectedItems = items.map((item) => clone(item))
   return {
     project: clone(source.project),
+    projectMeta: projectFields.metaText,
     selectedIds: [...selected].filter((id) => items.some((item) => item.id === id)),
     selectedTypes: [...new Set(items.map((item) => item.type))],
     itemCount: items.length,
@@ -593,25 +1233,36 @@ function buildReportPayload(source, selectedIds) {
       lines: items.filter((item) => item.type === 'wiring').map((item) => item.line),
     }),
     pages,
+    attachments,
   }
 }
 
 const STYLE = Object.freeze({
-  section: { size: 20, lineHeight: 38, weight: 700, style: 'section' },
+  section: { size: 24, lineHeight: 44, weight: 700, style: 'section' },
   heading: { size: 23, lineHeight: 34, weight: 650, style: 'heading' },
   subhead: { size: 20, lineHeight: 32, weight: 650, style: 'subhead' },
   body: { size: 18, lineHeight: 28, weight: 400, style: 'body' },
+  meta: { size: 16, lineHeight: 22, weight: 400, style: 'meta' },
+  'light-summary': { size: 17, lineHeight: 26, weight: 500, style: 'light-summary' },
+  'light-group': { size: 18, lineHeight: 28, weight: 650, style: 'light-group' },
+  'project-name-overflow': { size: 20, lineHeight: 30, weight: 650, style: 'project-name-overflow' },
+  'project-note': { size: 16, lineHeight: 24, weight: 400, style: 'project-note' },
   muted: { size: 16, lineHeight: 25, weight: 400, style: 'muted' },
   mono: { size: 16, lineHeight: 25, weight: 400, style: 'mono' },
   spacer: { size: 1, lineHeight: 12, weight: 400, style: 'spacer' },
 })
 
 function safeCharacterWidth(character, size) {
-  if (/^\s+$/.test(character)) return size * 0.4
+  if (/^\s+$/.test(character)) return size * 0.32
   const point = character.codePointAt(0)
   if (point >= 0x1f000 && point <= 0x1faff) return size * 2
-  if (/^[\x00-\xff]$/.test(character)) return size
-  return size * 1.1
+  if (/^[\x00-\xff]$/.test(character)) {
+    if (/^[MW@#%&]$/.test(character)) return size * 0.85
+    if (/^[ilI.,:;!'"|]$/.test(character)) return size * 0.4
+    if (/^[A-Z]$/.test(character)) return size * 0.68
+    return size * 0.59
+  }
+  return size
 }
 
 function isGraphemeExtension(character) {
@@ -654,6 +1305,21 @@ function graphemeClusters(value) {
   return clusters
 }
 
+function reportTextTokens(value) {
+  const source = String(value)
+  const unitPattern = /\d+(?:[.,]\d+)?\s*(?:mm²|cm²|kHz|MHz|dBFS|dBu|mm|cm|km|ms|m|Hz|dB|CH(?:\/台)?|V|W|Ω|%|°)(?:\s*\/\s*[A-Za-z]+)?|[A-Za-z][A-Za-z0-9._+\-]*(?:[–—−]\d+)?(?:[²³])?/gi
+  const tokens = []
+  let cursor = 0
+  let match
+  while ((match = unitPattern.exec(source)) !== null) {
+    if (match.index > cursor) tokens.push(...graphemeClusters(source.slice(cursor, match.index)))
+    tokens.push(match[0])
+    cursor = match.index + match[0].length
+  }
+  if (cursor < source.length) tokens.push(...graphemeClusters(source.slice(cursor)))
+  return tokens
+}
+
 function wrapText(textValue, size, maxWidth = REPORT_CONTENT_WIDTH) {
   const output = []
   const paragraphs = String(textValue).split(/\r\n|\r|\n/)
@@ -664,66 +1330,251 @@ function wrapText(textValue, size, maxWidth = REPORT_CONTENT_WIDTH) {
     }
     let line = ''
     let width = 0
-    for (const character of graphemeClusters(paragraph)) {
-      const characterWidth = safeCharacterWidth(character, size)
-      if (line && width + characterWidth > maxWidth) {
-        output.push(line)
-        line = character
-        width = characterWidth
-      } else {
-        line += character
-        width += characterWidth
-      }
+    for (const token of reportTextTokens(paragraph)) {
+      const tokenClusters = graphemeClusters(token)
+      const tokenWidth = tokenClusters.reduce((total, character) => total + safeCharacterWidth(character, size), 0)
+      const pieces = tokenWidth > maxWidth ? tokenClusters : [token]
+      pieces.forEach((piece) => {
+        const pieceWidth = graphemeClusters(piece).reduce((total, character) => total + safeCharacterWidth(character, size), 0)
+        if (line && width + pieceWidth > maxWidth) {
+          output.push(line.trimEnd())
+          line = piece.trimStart()
+          width = graphemeClusters(line).reduce((total, character) => total + safeCharacterWidth(character, size), 0)
+        } else {
+          line += piece
+          width += pieceWidth
+        }
+      })
     }
-    output.push(line)
+    output.push(line.trimEnd())
   })
   return output
 }
 
 function wrapReportLines(lines) {
-  return lines.flatMap((line) => {
+  const wrappedLines = lines.flatMap((line) => {
+    if (line.style === 'diagram') {
+      return [{ ...line, lineHeight: line.lineHeight || 34 }]
+    }
+    if (line.style === 'lighting-overview-text' && Array.isArray(line.badges)) {
+      const badgeRows = layoutBadgeRows(line.badges, REPORT_CONTENT_WIDTH - 8)
+      const wrappedLines = line.text ? wrapText(line.text, 15, REPORT_CONTENT_WIDTH - 8) : []
+      return [{
+        ...line,
+        badgeRows,
+        wrappedLines,
+        lineHeight: (badgeRows.length * 30) + (wrappedLines.length * 20) + 8,
+      }]
+    }
+    if (line.style === 'lighting-address-table-head') return [{ ...line, lineHeight: line.lineHeight || 28 }]
+    if (line.style === 'lighting-address-group') {
+      const wrappedStatus = wrapText(line.status, 14, 72)
+      const wrappedFixtureRange = wrapText(line.fixtureRange, 15, 108)
+      const wrappedFixtureSummary = wrapText(line.fixtureSummary, 14, 212)
+      const wrappedDomain = wrapText(line.domain, 15, 54)
+      const wrappedAddressRange = wrapText(line.addressRange, 15, 152)
+      const rows = Math.max(wrappedStatus.length, wrappedFixtureRange.length, wrappedFixtureSummary.length,
+        wrappedDomain.length, wrappedAddressRange.length)
+      return [{
+        ...line,
+        wrappedStatus,
+        wrappedFixtureRange,
+        wrappedFixtureSummary,
+        wrappedDomain,
+        wrappedAddressRange,
+        lineHeight: Math.max(30, 10 + (rows * 17)),
+      }]
+    }
+    if (line.style === 'fixture-legend') {
+      const columnGap = 10
+      const horizontalPadding = 12
+      const cellWidth = Math.floor((REPORT_CONTENT_WIDTH - (horizontalPadding * 2) - (columnGap * 2)) / 3)
+      const wrappedCells = line.cells.map((cell) => {
+        const labelText = cell.positionMark ? `${cell.label} · ${cell.positionMark}` : cell.label
+        const rangeLines = wrapText(cell.range, 15, cellWidth - 8)
+        const labelWidth = graphemeClusters(labelText)
+          .reduce((total, character) => total + safeCharacterWidth(character, 15), 0)
+        const rangeWidth = rangeLines.length === 1
+          ? graphemeClusters(rangeLines[0]).reduce((total, character) => total + safeCharacterWidth(character, 15), 0)
+          : Infinity
+        const singleLine = rangeLines.length === 1 && labelWidth + 10 + rangeWidth <= cellWidth - 14
+        const lineCount = singleLine
+          ? 1 + (cell.status ? 1 : 0)
+          : 1 + rangeLines.length + (cell.status ? 1 : 0)
+        return { ...cell, labelText, labelWidth, rangeLines, singleLine, lineCount }
+      })
+      const rowLineCount = Math.max(1, ...wrappedCells.map((cell) => cell.lineCount))
+      return [{
+        ...line,
+        wrappedCells,
+        cellWidth,
+        columnGap,
+        horizontalPadding,
+        lineHeight: 20 + (rowLineCount * 18),
+      }]
+    }
+    if (line.style.startsWith('wiring-')) {
+      const layout = layoutWiringLines(line)
+      const chunkSize = 28
+      if (['wiring-group', 'wiring-table-note'].includes(line.style)
+        && layout.wrappedLines.length > chunkSize) {
+        const chunks = []
+        for (let start = 0; start < layout.wrappedLines.length; start += chunkSize) {
+          const wrappedLines = layout.wrappedLines.slice(start, start + chunkSize)
+          const chunkIndex = start / chunkSize
+          chunks.push({
+            ...layout,
+            layoutGroup: `${line.layoutGroup}:part:${chunkIndex}`,
+            groupTitle: chunkIndex === 0 ? layout.groupTitle : '',
+            wrappedLines,
+            lineHeight: line.style === 'wiring-group'
+              ? (wrappedLines.length * 20) + (chunkIndex === 0 && layout.groupTitle ? 30 : 8)
+              : 8 + (wrappedLines.length * 19),
+          })
+        }
+        return chunks
+      }
+      return [layout]
+    }
     const style = STYLE[line.style] || STYLE.body
     const wrapped = wrapText(line.text, style.size)
-    return wrapped.map((textValue) => ({ ...style, text: textValue }))
+    return wrapped.map((textValue) => ({
+      ...style,
+      ...line,
+      text: textValue,
+      lineHeight: line.style === 'light-group' ? 28 : style.lineHeight,
+    }))
   })
+  return wrappedLines
 }
 
-function makeHeader(project, pageNumber, pageCount, generatedAt) {
-  const nameLines = wrapText(project.name || '项目报告', 20, REPORT_CONTENT_WIDTH)
+function makeHeader(project, pageNumber, pageCount, generatedAt, projectMeta = '', sectionTitle = '') {
+  if (!sectionTitle) {
+    const nameLines = wrapText(project.name || '项目报告', 20, REPORT_CONTENT_WIDTH)
+    return {
+      layout: 'legacy',
+      nameLines,
+      generatedAt,
+      pageNumber,
+      pageCount,
+      height: 132 + (nameLines.length * 27),
+    }
+  }
+  const fullNameLines = wrapText(project.name || '项目报告', 28, REPORT_CONTENT_WIDTH)
+  const nameLines = fullNameLines.length > 2 ? ['工程项目'] : fullNameLines
+  const metaLines = projectMeta ? wrapText(projectMeta, 16, REPORT_CONTENT_WIDTH) : []
+  const sectionTitleLines = sectionTitle ? wrapText(sectionTitle, 27, REPORT_CONTENT_WIDTH) : []
+  const projectName = String(project.name || '').trim()
+  const eyebrow = projectName && graphemeClusters(projectName).length <= 12
+    ? `项目报告 · ${projectName}` : '项目报告'
+  const eyebrowY = 31
+  const nameTop = 61
+  const sectionTitleTop = nameTop + (nameLines.length * 31)
+  const metaTop = sectionTitleLines.length
+    ? sectionTitleTop + (sectionTitleLines.length * 26)
+    : nameTop + (nameLines.length * 31) + 7
+  const dividerY = metaTop + (metaLines.length * 20) + 5
   return {
+    layout: 'section',
+    eyebrow,
+    eyebrowY,
     nameLines,
+    nameTop,
+    sectionTitleLines,
+    sectionTitleTop,
+    metaTop,
+    metaLines,
+    dividerY,
     generatedAt,
     pageNumber,
     pageCount,
-    height: 132 + (nameLines.length * 27),
+    height: dividerY + 17 - 42,
   }
 }
 
-function paginateReportLines(lines, project) {
+function paginateReportLines(lines, project, projectMeta = '', options = {}) {
   const top = 42
   const footer = 56
-  const headerHeight = 132 + (wrapText(project.name || '项目报告', 20, REPORT_CONTENT_WIDTH).length * 27)
-  const pageCapacity = REPORT_MAX_PAGE_HEIGHT - top - footer - headerHeight
+  const maxPageHeight = Number.isFinite(options.maxPageHeight) && options.maxPageHeight > 0
+    ? options.maxPageHeight : REPORT_MAX_PAGE_HEIGHT
+  const headerMetaText = options.headerMetaText || projectMeta
+  const sectionTitle = options.documentTitle || ''
+  const headerHeight = makeHeader(project, 1, 1, '', headerMetaText, sectionTitle).height
+  const pageCapacity = maxPageHeight - top - footer - headerHeight
   const pageLineGroups = [[]]
   let used = 0
-  lines.forEach((line, index) => {
-    const next = lines[index + 1]
-    const keepWithNext = line.style === 'section' || line.style === 'subhead'
-    const needed = line.lineHeight + (keepWithNext && next ? next.lineHeight : 0)
+  let activeLightingGroupLines = null
+  let activeWiringHeader = null
+  let activeLightingTableHeader = null
+  const groups = []
+  let titleMovedToHeader = false
+  const visibleLines = sectionTitle ? lines.filter((line) => {
+    if (line.style !== 'section' || titleMovedToHeader) return true
+    titleMovedToHeader = true
+    return false
+  }) : lines
+  visibleLines.forEach((line) => {
+    const previous = groups[groups.length - 1]
+    if (line.layoutGroup && previous?.layoutGroup === line.layoutGroup) previous.lines.push(line)
+    else groups.push({ layoutGroup: line.layoutGroup || '', lines: [line] })
+  })
+  groups.forEach((group, index) => {
+    const nextGroup = groups[index + 1]
+    const groupHeight = group.lines.reduce((total, line) => total + line.lineHeight, 0)
+    const firstLine = group.lines[0]
+    const keepWithNext = firstLine.style === 'section' || firstLine.style === 'subhead' || firstLine.keepWithNext
+    const needed = groupHeight + (keepWithNext && nextGroup ? nextGroup.lines[0].lineHeight : 0)
     if (pageLineGroups[pageLineGroups.length - 1].length && used + needed > pageCapacity) {
       pageLineGroups.push([])
       used = 0
+      if (firstLine.style === 'fixture-legend'
+        && activeLightingGroupLines?.[0]?.lightingGroupKey === firstLine.lightingGroupKey) {
+        const repeatedGroup = activeLightingGroupLines.map((line) => ({ ...line, repeated: true }))
+        pageLineGroups[pageLineGroups.length - 1].push(...repeatedGroup)
+        used += repeatedGroup.reduce((total, line) => total + line.lineHeight, 0)
+      }
+      if (firstLine.style === 'wiring-table-row' && activeWiringHeader?.tableKey === firstLine.tableKey) {
+        const repeatedHeader = { ...activeWiringHeader, repeated: true }
+        pageLineGroups[pageLineGroups.length - 1].push(repeatedHeader)
+        used += repeatedHeader.lineHeight
+      }
+      if (firstLine.style === 'lighting-address-group'
+        && activeLightingTableHeader?.tableKey === firstLine.tableKey) {
+        const repeatedHeader = { ...activeLightingTableHeader, repeated: true }
+        pageLineGroups[pageLineGroups.length - 1].push(repeatedHeader)
+        used += repeatedHeader.lineHeight
+      }
     }
-    pageLineGroups[pageLineGroups.length - 1].push(line)
-    used += line.lineHeight
+    const lightingGroupLines = group.lines.filter((line) => line.style === 'light-group')
+    if (lightingGroupLines.length) activeLightingGroupLines = lightingGroupLines
+    if (firstLine.style === 'wiring-table-head') activeWiringHeader = firstLine
+    if (firstLine.style === 'lighting-address-table-head') activeLightingTableHeader = firstLine
+    if (groupHeight <= pageCapacity || !group.layoutGroup) {
+      pageLineGroups[pageLineGroups.length - 1].push(...group.lines)
+      used += groupHeight
+      return
+    }
+    group.lines.forEach((line) => {
+      if (pageLineGroups[pageLineGroups.length - 1].length && used + line.lineHeight > pageCapacity) {
+        pageLineGroups.push([])
+        used = 0
+      }
+      pageLineGroups[pageLineGroups.length - 1].push(line)
+      used += line.lineHeight
+    })
   })
   const count = pageLineGroups.length
   const generatedAt = new Date().toLocaleString('zh-CN')
   return pageLineGroups.map((pageLines, index) => {
-    const header = makeHeader(project, index + 1, count, generatedAt)
+    const header = makeHeader(project, index + 1, count, generatedAt, headerMetaText, sectionTitle)
     const bodyHeight = pageLines.reduce((total, line) => total + line.lineHeight, 0)
-    const height = Math.min(REPORT_MAX_PAGE_HEIGHT, Math.max(850, top + header.height + bodyHeight + footer))
-    return { width: REPORT_WIDTH, height, top, header, lines: pageLines, pageNumber: index + 1, pageCount: count }
+    const height = options.fixedPageHeight
+      ? maxPageHeight
+      : Math.min(maxPageHeight, Math.max(850, top + header.height + bodyHeight + footer))
+    const page = { width: REPORT_WIDTH, height, top, header, lines: pageLines, pageNumber: index + 1, pageCount: count }
+    if (options.documentKind) page.documentKind = options.documentKind
+    if (options.documentTitle) page.documentTitle = options.documentTitle
+    return page
   })
 }
 
@@ -743,6 +1594,7 @@ module.exports = {
   LIGHTING_WORKSPACE_KEY,
   REPORT_WIDTH,
   REPORT_MAX_PAGE_HEIGHT,
+  REPORT_A4_PAGE_HEIGHT,
   PREFERENCE_LABELS_BY_MODULE,
   buildReportPayload,
   flattenEntries,

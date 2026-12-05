@@ -25,11 +25,19 @@ const { CANCEL } = require('../../utils/report-bridge-lifecycle')
 const BRIDGE_RETURN_SETTLE_MS = 500
 const CANVAS_ID = 'projectReportExportCanvas'
 const PDF_CANVAS_ID = 'projectReportPdfCanvas'
+function emptyReportPageState() {
+  return { reportPages: [], currentPagePath: '', currentPageIndex: 0, currentPageNumber: 1, pageCount: 0, previewScrollTop: 0 }
+}
+function errorsForItems(items, message) {
+  return Object.fromEntries(items.map((item) => [item.id, message]))
+}
 
 function prepareReportImagePlan(items, projectName, measureContext) {
   const errors = {}
   const tasksById = {}
-  const bridges = { audioWiring: [], projectWiring: [] }
+  const lightingDiagramsById = {}
+  const lightingOverviewSnapshotsById = {}
+  const bridges = { audioWiring: [] }
   items.forEach((item) => {
     let result
     try { result = buildReportImageTasks(item, projectName, measureContext) } catch (error) {
@@ -37,12 +45,18 @@ function prepareReportImagePlan(items, projectName, measureContext) {
       return
     }
     if (!result?.ok) errors[item.id] = result?.error || '此项无法生成原生工具图片。'
-    else if (!result.bridge && (!Array.isArray(result.tasks) || !result.tasks.length)) errors[item.id] = '此项没有生成完整工具图片。'
+    else if (result.inline === true && item.type === 'wiring') return
     else if (result.bridge === 'audioWiring') bridges.audioWiring.push(item)
-    else if (result.bridge === 'projectWiring') bridges.projectWiring.push(item)
-    else tasksById[item.id] = result.tasks
+    else if (result.inline || result.bridge) errors[item.id] = '此项没有匹配的原生图片处理方式。'
+    else if (item.type === 'lighting') {
+      if (result.overviewSnapshot) lightingOverviewSnapshotsById[item.id] = result.overviewSnapshot
+      if (!Array.isArray(result.tasks)) errors[item.id] = '灯位图任务格式异常。'
+      else lightingDiagramsById[item.id] = result.tasks
+    } else if (!Array.isArray(result.tasks) || !result.tasks.length) {
+      errors[item.id] = '此项没有生成完整工具图片。'
+    } else tasksById[item.id] = result.tasks
   })
-  return { errors, tasksById, bridges }
+  return { errors, tasksById, lightingDiagramsById, lightingOverviewSnapshotsById, bridges }
 }
 
 function asSelectionSections(source, selectedIds = [], extraErrors = {}) {
@@ -62,11 +76,29 @@ function asSelectionSections(source, selectedIds = [], extraErrors = {}) {
   }))
 }
 
+function attachmentAvailability(sections, selectedIds = []) {
+  const selected = new Set(selectedIds)
+  const allItems = sections.flatMap((section) => section.items)
+  const selectedItems = allItems.filter((item) => selected.has(item.id))
+  return {
+    hasWiringContent: allItems.some((item) => item.type === 'wiring'),
+    hasLightingContent: allItems.some((item) => item.type === 'lighting'),
+    canIncludeWiringDetails: selectedItems.some((item) => item.type === 'wiring'),
+    canIncludeDmxDetails: selectedItems.some((item) => item.type === 'lighting'),
+  }
+}
+
 Page({
   data: {
     project: null,
     selectionSections: [],
     selectedItemIds: [],
+    includeWiringDetails: false,
+    includeDmxDetails: false,
+    hasWiringContent: false,
+    hasLightingContent: false,
+    canIncludeWiringDetails: false,
+    canIncludeDmxDetails: false,
     selectedCount: 0,
     totalCount: 0,
     allSelected: false,
@@ -163,11 +195,9 @@ Page({
       this.reportSignature = ''
       this._reportPages = []
       this.setData({
+        ...emptyReportPageState(),
         isLoading: false,
         pageError: source.error,
-        reportPages: [],
-        currentPagePath: '',
-        pageCount: 0,
         selectionSections: [],
         selectedItemIds: previousSelectedIds || [],
       })
@@ -176,21 +206,32 @@ Page({
     this.reportSource = source
     const sections = getProjectReportSections(source)
     const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
+    const defaultDetailIds = sections.flatMap((section) => section.items)
+      .filter((item) => item.type === 'wiring' || item.type === 'lighting')
+      .map((item) => item.id)
     const selectedSet = new Set(previousSelectedIds || [])
-    const selectedIds = previousSelectedIds === null ? allIds : allIds.filter((id) => selectedSet.has(id))
+    const selectedIds = previousSelectedIds === null
+      ? (defaultDetailIds.length ? defaultDetailIds : allIds)
+      : allIds.filter((id) => selectedSet.has(id))
+    const availability = attachmentAvailability(sections, selectedIds)
+    const includeWiringDetails = previousSelectedIds !== null
+      && availability.canIncludeWiringDetails && this.data.includeWiringDetails
+    const includeDmxDetails = previousSelectedIds !== null
+      && availability.canIncludeDmxDetails && this.data.includeDmxDetails
     this._sourceFingerprint = getReportSourceFingerprint(source)
     this.reportSignature = ''
     this._reportPages = []
     this.setData({
+      ...emptyReportPageState(),
       project: source.project,
       selectionSections: asSelectionSections(source, selectedIds),
       selectedItemIds: selectedIds,
+      includeWiringDetails,
+      includeDmxDetails,
+      ...availability,
       ...summarizeSelection(sections, selectedIds),
       isLoading: false,
       pageError: '',
-      reportPages: [],
-      currentPagePath: '',
-      pageCount: 0,
       pageStatus: '',
     })
   },
@@ -213,18 +254,40 @@ Page({
   updateSelection(selectedIds) {
     this.invalidateReportPdf()
     const sections = getProjectReportSections(this.reportSource)
+    const availability = attachmentAvailability(sections, selectedIds)
     this.reportSignature = ''
     this._reportPages = []
     this.setData({
+      ...emptyReportPageState(),
       selectedItemIds: selectedIds,
+      includeWiringDetails: availability.canIncludeWiringDetails && this.data.includeWiringDetails,
+      includeDmxDetails: availability.canIncludeDmxDetails && this.data.includeDmxDetails,
+      ...availability,
       selectionSections: asSelectionSections(this.reportSource, selectedIds),
       ...summarizeSelection(sections, selectedIds),
-      reportPages: [],
-      currentPagePath: '',
-      currentPageIndex: 0,
-      pageCount: 0,
       pageStatus: '',
     })
+  },
+
+  toggleReportAttachment(optionKey, availabilityKey) {
+    if (!this.reportSource || this.data.mode !== 'select' || !this.data[availabilityKey]) return
+    this.invalidateReportPdf()
+    this.reportSignature = ''
+    this._reportPages = []
+    this.setData({
+      ...emptyReportPageState(),
+      [optionKey]: !this.data[optionKey],
+      pageStatus: '',
+    })
+    vibrate('light')
+  },
+
+  toggleWiringDetails() {
+    this.toggleReportAttachment('includeWiringDetails', 'canIncludeWiringDetails')
+  },
+
+  toggleDmxDetails() {
+    this.toggleReportAttachment('includeDmxDetails', 'canIncludeDmxDetails')
   },
 
   toggleReportItem(event) {
@@ -249,9 +312,14 @@ Page({
     if (!this.reportSource || this.data.isGenerating || !this.data.hasSelection) return
     if (!this.refreshSourceForGeneration()) return
     const selectedIds = [...this.data.selectedItemIds]
+    const options = {
+      includeWiringDetails: this.data.canIncludeWiringDetails && this.data.includeWiringDetails,
+      includeDmxDetails: this.data.canIncludeDmxDetails && this.data.includeDmxDetails,
+    }
     const signature = JSON.stringify({
       source: this._sourceFingerprint,
       selectedIds: [...selectedIds].sort(),
+      ...options,
     })
     if (this.reportSignature === signature && this._reportPages.length) {
       this.setData({
@@ -264,18 +332,17 @@ Page({
       })
       return
     }
-    const payload = buildReportPayload(this.reportSource, selectedIds)
-    if (!payload?.pages?.length) {
-      wx.showToast({ title: '请至少选择一项报告内容', icon: 'none' })
-      return
-    }
     if (typeof wx.createCanvasContext !== 'function' || typeof wx.canvasToTempFilePath !== 'function') {
       wx.showToast({ title: '当前微信版本暂不支持生成报告预览', icon: 'none' })
       return
     }
 
+    const selected = new Set(selectedIds)
+    const selectedItems = getProjectReportSections(this.reportSource)
+      .flatMap((section) => section.items)
+      .filter((item) => selected.has(item.id))
     const measureContext = this.createReportMeasureContext()
-    const imagePlan = prepareReportImagePlan(payload.selectedItems || [], payload.project?.name || '', measureContext)
+    const imagePlan = prepareReportImagePlan(selectedItems, this.reportSource.project?.name || '', measureContext)
     const selectedErrors = Object.fromEntries(selectedIds
       .filter((id) => imagePlan.errors[id])
       .map((id) => [id, imagePlan.errors[id]]))
@@ -288,25 +355,45 @@ Page({
       wx.showToast({ title: '请先取消勾选无法生成图片的项目', icon: 'none' })
       return
     }
+    const lightingDiagrams = selectedItems
+      .filter((item) => item.type === 'lighting')
+      .flatMap((item) => imagePlan.lightingDiagramsById[item.id] || [])
+    if (Object.keys(imagePlan.lightingOverviewSnapshotsById || {}).length) {
+      options.lightingOverviewSnapshotsById = imagePlan.lightingOverviewSnapshotsById
+    }
+    const payload = buildReportPayload(this.reportSource, selectedIds, lightingDiagrams, options)
+    if (payload?.error) {
+      this.setData({ mode: 'select', isGenerating: false, pageStatus: payload.error })
+      wx.showToast({ title: '灯位内容暂不可用于报告', icon: 'none' })
+      return
+    }
+    const renderPages = [
+      ...(Array.isArray(payload?.pages) ? payload.pages : []),
+      ...(Array.isArray(payload?.attachments) ? payload.attachments.flatMap((attachment) => (
+        Array.isArray(attachment.pages) ? attachment.pages : []
+      )) : []),
+    ]
+    if (!renderPages.length) {
+      wx.showToast({ title: '请至少选择一项报告内容', icon: 'none' })
+      return
+    }
 
     this._reportRevision = (this._reportRevision || 0) + 1
     const revision = this._reportRevision
     this._buildingPayload = payload
     this._buildingImagePlan = imagePlan
-    this._buildingPages = payload.pages
+    this._buildingPages = renderPages
     this._renderedPages = []
     this._buildingSignature = signature
-    this._bridgeSequence = ['audioWiring', 'projectWiring'].filter((key) => imagePlan.bridges[key].length)
-    this._bridgeIndex = 0
     this._bridgeResults = {}
     this._imageQueue = null
     this.setData({
       mode: 'rendering',
       isGenerating: true,
-      renderProgressText: `正在生成报告文字页：第 1 / ${payload.pages.length} 页`,
+      renderProgressText: `正在生成报告：第 1 / ${renderPages.length} 页`,
       pageStatus: '',
       reportCanvasWidth: REPORT_WIDTH,
-      reportCanvasHeight: payload.pages[0].height,
+      reportCanvasHeight: renderPages[0].height,
     }, () => this.renderReportPage(0, revision))
   },
 
@@ -319,11 +406,9 @@ Page({
       this.reportSignature = ''
       this._reportPages = []
       this.setData({
+        ...emptyReportPageState(),
         mode: 'select',
         pageError: refreshed.error,
-        reportPages: [],
-        currentPagePath: '',
-        pageCount: 0,
       })
       return false
     }
@@ -333,6 +418,9 @@ Page({
     const available = new Set(availableIds)
     const selectedIds = this.data.selectedItemIds.filter((id) => available.has(id))
     const selectionChanged = selectedIds.length !== this.data.selectedItemIds.length
+    const availability = attachmentAvailability(sections, selectedIds)
+    const includeWiringDetails = availability.canIncludeWiringDetails && this.data.includeWiringDetails
+    const includeDmxDetails = availability.canIncludeDmxDetails && this.data.includeDmxDetails
     const sourceChanged = getReportSourceFingerprint(refreshed) !== this._sourceFingerprint
     this.reportSource = refreshed
     this._sourceFingerprint = getReportSourceFingerprint(refreshed)
@@ -341,23 +429,22 @@ Page({
       this.reportSignature = ''
       this._reportPages = []
       this.setData({
+        ...emptyReportPageState(),
         mode: 'select',
         pageError: '',
         selectionSections: asSelectionSections(refreshed, selectedIds),
         selectedItemIds: selectedIds,
+        includeWiringDetails,
+        includeDmxDetails,
+        ...availability,
         ...summarizeSelection(sections, selectedIds),
-        reportPages: [],
-        currentPageIndex: 0,
-        currentPageNumber: 1,
-        currentPagePath: '',
-        pageCount: 0,
         pageStatus: selectionChanged
           ? '项目内容有变化，已移除无法找到的内容并刷新候选。请检查选择后重新生成。'
           : '项目内容有变化，候选已刷新。请检查选择后重新生成。',
       })
       return false
     }
-    this.setData({ pageError: '' })
+    this.setData({ pageError: '', includeWiringDetails, includeDmxDetails, ...availability })
     return true
   },
 
@@ -370,7 +457,7 @@ Page({
     this.setData({
       reportCanvasWidth: page.width,
       reportCanvasHeight: page.height,
-      renderProgressText: `正在生成报告文字页：第 ${index + 1} / ${pages.length} 页`,
+      renderProgressText: `正在生成报告：第 ${index + 1} / ${pages.length} 页`,
     }, () => {
       if (this._unloaded || revision !== this._reportRevision) return
       try {
@@ -389,7 +476,7 @@ Page({
               this.renderReportPage(index + 1, revision)
               return
             }
-            this.renderNextReportBridge(revision)
+            this.renderAudioWiringBridge(revision)
           },
           onFailure: () => this.failReportGeneration(revision, index),
         })
@@ -399,21 +486,14 @@ Page({
     })
   },
 
-  renderNextReportBridge(revision) {
+  renderAudioWiringBridge(revision) {
     if (this._unloaded || revision !== this._reportRevision) return
-    const bridge = this._bridgeSequence?.[this._bridgeIndex]
-    if (!bridge) {
+    const items = this._buildingImagePlan?.bridges?.audioWiring || []
+    if (!items.length) {
       this.prepareReportImageQueue(revision)
       return
     }
-    const items = this._buildingImagePlan?.bridges?.[bridge] || []
-    if (!items.length) {
-      this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-        message: `未能读取${bridge === 'audioWiring' ? '接线' : '项目线路'}图片的冻结快照。`,
-        errors: Object.fromEntries(items.map((item) => [item.id, '缺少图片生成快照。'])),
-      })
-      return
-    }
+    const bridge = 'audioWiring'
     const ticket = `${revision}:${bridge}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`
     const active = {
       ticket,
@@ -428,12 +508,10 @@ Page({
       items,
     }
     this._activeReportBridge = active
-    const route = bridge === 'audioWiring'
-      ? '/pages/audio-wiring/report-bridge'
-      : '/pages/project-wiring/report-bridge'
+    const route = '/pages/audio-wiring/report-bridge'
     const url = `${route}?ticket=${encodeURIComponent(ticket)}&revision=${revision}`
     this.setData({
-      renderProgressText: `正在启动${bridge === 'audioWiring' ? '接线' : '项目线路'}原生图片：${items.length} 项`,
+      renderProgressText: `正在启动接线原生图片：${items.length} 项`,
     }, () => {
       if (this._unloaded || revision !== this._reportRevision || this._activeReportBridge !== active) return
       wx.navigateTo({
@@ -452,9 +530,8 @@ Page({
           if (!channel || typeof channel.emit !== 'function') {
             this._activeReportBridge = null
             this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-              items,
               message: '当前环境无法接收分包原生图片结果。',
-              errors: Object.fromEntries(items.map((item) => [item.id, '未能接收分包原生图片。'])),
+              errors: errorsForItems(items, '未能接收分包原生图片。'),
             })
             return
           }
@@ -465,9 +542,8 @@ Page({
           if (this._activeReportBridge !== active || revision !== this._reportRevision) return
           this._activeReportBridge = null
           this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-            items,
             message: '分包原生图片页面无法打开。',
-            errors: Object.fromEntries(items.map((item) => [item.id, '原生图片生成页面无法打开。'])),
+            errors: errorsForItems(items, '原生图片生成页面无法打开。'),
           })
         },
       })
@@ -484,7 +560,6 @@ Page({
   sendReportBridgePayload(active) {
     if (this._unloaded || this._activeReportBridge !== active || active.payloadSent
       || !active.childReady || !active.channel || active.revision !== this._reportRevision) return
-    const selectedSchedule = this._buildingPayload?.selectedSchedule || { devices: [], lines: [] }
     const payload = {
       bridge: active.bridge,
       ticket: active.ticket,
@@ -492,7 +567,6 @@ Page({
       revision: active.revision,
       projectName: this._buildingPayload?.project?.name || '',
       items: active.items,
-      schedule: active.bridge === 'projectWiring' ? selectedSchedule : undefined,
     }
     active.payloadSent = true
     active.channel.emit('generate-report', payload)
@@ -556,7 +630,7 @@ Page({
       || result.ticket !== active.ticket || result.bridge !== active.bridge
       || result.fingerprint !== this._sourceFingerprint || result.revision !== active.revision) return
     this._activeReportBridge = null
-    const items = this._buildingImagePlan?.bridges?.[active.bridge] || []
+    const items = this._buildingImagePlan?.bridges?.audioWiring || []
     if (!result.ok) {
       if (result.cancelled) {
         this.cancelReportGeneration()
@@ -567,44 +641,25 @@ Page({
         item.id, errors[item.id] || result.message || '原生图片生成失败。',
       ]))
       this.failReportGeneration(active.revision, this._buildingPages?.length || 0, {
-        items,
         errors: relevantErrors,
         message: result.message || '原生图片生成失败。',
       })
       return
     }
     const returnedItems = Array.isArray(result.items) ? result.items : []
-    if (active.bridge === 'audioWiring') {
-      const expectedIds = items.map((item) => item.id)
-      const byId = new Map(returnedItems.map((entry) => [entry?.id, entry]))
-      if (returnedItems.length !== expectedIds.length || expectedIds.some((id) => (
-        !byId.has(id) || !Array.isArray(byId.get(id).pages) || !byId.get(id).pages.length
-      ))) {
-        this.failReportGeneration(active.revision, this._buildingPages?.length || 0, {
-          items,
-          errors: Object.fromEntries(items.map((item) => [item.id, '分包未返回该接线记录的完整图片。'])),
-          message: '接线图片不完整，已取消打开报告。',
-        })
-        return
-      }
-      this._bridgeResults.audioWiring = Object.fromEntries(expectedIds.map((id) => [id, byId.get(id).pages]))
-    } else {
-      const expectedIds = items.map((item) => item.line?.id)
-      const bundle = returnedItems.find((entry) => entry?.id === '__projectWiring__')
-      if (!bundle || !Array.isArray(bundle.pages) || !bundle.pages.length
-        || !Array.isArray(bundle.lineIds) || bundle.lineIds.length !== expectedIds.length
-        || expectedIds.some((id) => !bundle.lineIds.includes(id))) {
-        this.failReportGeneration(active.revision, this._buildingPages?.length || 0, {
-          items,
-          errors: Object.fromEntries(items.map((item) => [item.id, '分包未返回全部所选线路的原生图片。'])),
-          message: '项目线路图片不完整，已取消打开报告。',
-        })
-        return
-      }
-      this._bridgeResults.projectWiring = bundle.pages
+    const expectedIds = items.map((item) => item.id)
+    const byId = new Map(returnedItems.map((entry) => [entry?.id, entry]))
+    if (returnedItems.length !== expectedIds.length || expectedIds.some((id) => (
+      !byId.has(id) || !Array.isArray(byId.get(id).pages) || !byId.get(id).pages.length
+    ))) {
+      this.failReportGeneration(active.revision, this._buildingPages?.length || 0, {
+        errors: errorsForItems(items, '分包未返回该接线记录的完整图片。'),
+        message: '接线图片不完整，已取消打开报告。',
+      })
+      return
     }
-    this._bridgeIndex += 1
-    this.renderNextReportBridge(active.revision)
+    this._bridgeResults.audioWiring = Object.fromEntries(expectedIds.map((id) => [id, byId.get(id).pages]))
+    this.prepareReportImageQueue(active.revision)
   },
 
   prepareReportImageQueue(revision) {
@@ -616,9 +671,9 @@ Page({
       return
     }
     const queue = []
-    let projectWiringAdded = false
     const missing = []
     items.forEach((item) => {
+      if (item.type === 'wiring' || item.type === 'lighting') return
       if (Array.isArray(imagePlan.tasksById[item.id]) && imagePlan.tasksById[item.id].length) {
         imagePlan.tasksById[item.id].forEach((task) => queue.push({ kind: 'task', itemId: item.id, task }))
         return
@@ -629,30 +684,31 @@ Page({
         else pages.forEach((page) => queue.push({ kind: 'image', itemId: item.id, page }))
         return
       }
-      if (item.type === 'wiring') {
-        if (!projectWiringAdded) {
-          const pages = this._bridgeResults.projectWiring
-          if (!Array.isArray(pages) || !pages.length) missing.push(item)
-          else pages.forEach((page) => queue.push({ kind: 'image', itemId: item.id, page }))
-          projectWiringAdded = true
-        }
-        return
-      }
       missing.push(item)
     })
-    if (missing.length || !queue.length) {
-      const errors = Object.fromEntries(missing.map((item) => [item.id, '该选中项没有对应的完整原生工具图片。']))
+    if (missing.length) {
+      const errors = errorsForItems(missing, '该选中项没有对应的完整原生工具图片。')
       this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-        items: missing,
         errors,
         message: '有选中内容缺少原生工具图片，已取消打开不完整报告。',
       })
+      return
+    }
+    if (!queue.length) {
+      this.finishReportGeneration(revision)
       return
     }
     this._imageQueue = queue
     this._imageSegmentIndex = 0
     this.setData({ renderProgressText: `正在生成工具图片：共 ${queue.length} 项` }, () => {
       this.renderReportImageTask(0, revision, 0)
+    })
+  },
+
+  failReportImageTask(revision, itemId, error, message) {
+    this.failReportGeneration(revision, this._buildingPages?.length || 0, {
+      errors: { [itemId]: error },
+      message,
     })
   },
 
@@ -667,11 +723,8 @@ Page({
     if (entry.kind === 'image') {
       const page = entry.page
       if (!page?.path || !Number.isFinite(Number(page.width)) || !Number.isFinite(Number(page.height))) {
-        this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-          items: this._buildingPayload.selectedItems.filter((item) => item.id === entry.itemId),
-          errors: { [entry.itemId]: '分包返回了无效图片路径或尺寸。' },
-          message: '原生工具图片路径无效，已取消打开不完整报告。',
-        })
+        this.failReportImageTask(revision, entry.itemId, '分包返回了无效图片路径或尺寸。',
+          '原生工具图片路径无效，已取消打开不完整报告。')
         return
       }
       this._renderedPages.push({ ...page, pageNumber: this._renderedPages.length + 1, itemId: entry.itemId })
@@ -684,11 +737,8 @@ Page({
     const segments = splitTaskIntoSegments(task, REPORT_SEGMENT_HEIGHT)
     const segment = segments[segmentIndex]
     if (!segment) {
-      this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-        items: this._buildingPayload.selectedItems.filter((item) => item.id === entry.itemId),
-        errors: { [entry.itemId]: '原生工具图片没有生成完整分段。' },
-        message: '原生工具图片分段不完整，已取消打开报告。',
-      })
+      this.failReportImageTask(revision, entry.itemId, '原生工具图片没有生成完整分段。',
+        '原生工具图片分段不完整，已取消打开报告。')
       return
     }
     this.setData({
@@ -709,11 +759,8 @@ Page({
           onSuccess: (path) => {
             if (this._unloaded || this._reportRevision !== revision) return
             if (!path) {
-              this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-                items: this._buildingPayload.selectedItems.filter((item) => item.id === entry.itemId),
-                errors: { [entry.itemId]: '原生工具图片导出失败。' },
-                message: '原生工具图片导出失败，已取消打开不完整报告。',
-              })
+              this.failReportImageTask(revision, entry.itemId, '原生工具图片导出失败。',
+                '原生工具图片导出失败，已取消打开不完整报告。')
               return
             }
             const segmentTitle = segments.length > 1 ? ` · 分段 ${segmentIndex + 1} / ${segments.length}` : ''
@@ -730,18 +777,12 @@ Page({
             if (segmentIndex + 1 < segments.length) this.renderReportImageTask(index, revision, segmentIndex + 1)
             else this.renderReportImageTask(index + 1, revision, 0)
           },
-          onFailure: () => this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-            items: this._buildingPayload.selectedItems.filter((item) => item.id === entry.itemId),
-            errors: { [entry.itemId]: '原生工具图片绘制或导出失败。' },
-            message: `“${task.title}”图片生成失败，已取消打开不完整报告。`,
-          }),
+          onFailure: () => this.failReportImageTask(revision, entry.itemId, '原生工具图片绘制或导出失败。',
+            `“${task.title}”图片生成失败，已取消打开不完整报告。`),
         })
       } catch (_) {
-        this.failReportGeneration(revision, this._buildingPages?.length || 0, {
-          items: this._buildingPayload.selectedItems.filter((item) => item.id === entry.itemId),
-          errors: { [entry.itemId]: '原生工具图片绘制失败。' },
-          message: `“${task.title}”图片生成失败，已取消打开不完整报告。`,
-        })
+        this.failReportImageTask(revision, entry.itemId, '原生工具图片绘制失败。',
+          `“${task.title}”图片生成失败，已取消打开不完整报告。`)
       }
     })
   },
@@ -776,12 +817,10 @@ Page({
       this.setData({ selectionSections: asSelectionSections(this.reportSource, this.data.selectedItemIds, errors) })
     }
     this.setData({
+      ...emptyReportPageState(),
       mode: 'select',
       isGenerating: false,
       renderProgressText: '',
-      reportPages: [],
-      currentPagePath: '',
-      pageCount: 0,
       pageStatus: details.message || `第 ${pageIndex + 1} 页生成失败，未打开不完整报告。请重试。`,
     })
     wx.showToast({ title: `第 ${pageIndex + 1} 页生成失败`, icon: 'none' })
@@ -844,15 +883,17 @@ Page({
         this.releaseReportPdfCanvas(job)
         reject(error instanceof Error ? error : new Error(String(error || 'PDF 页面导出失败。')))
       }
+      const ensureCurrent = (path) => {
+        if (isCurrent()) return true
+        if (path) this.cleanupReportPdfFile(path)
+        fail(new Error('PDF 导出已取消。'))
+        return false
+      }
       const cancelPending = () => fail(new Error('PDF 导出已取消。'))
       job.cancelPendingExport = cancelPending
 
       const exportDecodedImage = (canvas, width, height) => {
-        if (settled) return
-        if (!isCurrent()) {
-          fail(new Error('PDF 导出已取消。'))
-          return
-        }
+        if (settled || !ensureCurrent()) return
         try {
           const context = canvas.getContext('2d')
           if (!context || typeof canvas.createImage !== 'function'
@@ -879,11 +920,7 @@ Page({
                 if (!acceptedExport && path) this.cleanupReportPdfFile(path)
                 return
               }
-              if (!isCurrent()) {
-                if (path) this.cleanupReportPdfFile(path)
-                fail(new Error('PDF 导出已取消。'))
-                return
-              }
+              if (!ensureCurrent(path)) return
               if (!path) {
                 fail(new Error(`第 ${index + 1} 页 JPEG 导出失败。`))
                 return
@@ -902,11 +939,7 @@ Page({
       }
 
       const queryCanvas = (width, height) => {
-        if (settled) return
-        if (!isCurrent()) {
-          fail(new Error('PDF 导出已取消。'))
-          return
-        }
+        if (settled || !ensureCurrent()) return
         if (typeof wx.createSelectorQuery !== 'function') {
           fail(new Error('当前微信版本暂不支持 PDF Canvas 2D。'))
           return
@@ -915,11 +948,7 @@ Page({
           wx.createSelectorQuery().in(this).select(`#${PDF_CANVAS_ID}`)
             .fields({ node: true, size: true })
             .exec((result) => {
-              if (settled) return
-              if (!isCurrent()) {
-                fail(new Error('PDF 导出已取消。'))
-                return
-              }
+              if (settled || !ensureCurrent()) return
               const canvas = result?.[0]?.node
               if (!canvas || typeof canvas.getContext !== 'function' || typeof canvas.createImage !== 'function') {
                 fail(new Error('PDF Canvas 2D 节点不可用。'))
@@ -956,11 +985,7 @@ Page({
           src: page.path,
           fail,
           success: (info) => {
-            if (settled) return
-            if (!isCurrent()) {
-              fail(new Error('PDF 导出已取消。'))
-              return
-            }
+            if (settled || !ensureCurrent()) return
             const width = Number(info.width)
             const height = Number(info.height)
             if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1
@@ -997,24 +1022,26 @@ Page({
     return wx.getFileSystemManager()
   },
 
-  getReportFileInfo(filePath) {
+  reportFileRequest(method, options) {
     const fileSystem = this.getReportFileSystem()
-    return new Promise((resolve, reject) => fileSystem.getFileInfo({ filePath, success: (result) => resolve(result.size), fail: reject }))
+    return new Promise((resolve, reject) => fileSystem[method]({ ...options, success: resolve, fail: reject }))
+  },
+
+  getReportFileInfo(filePath) {
+    return this.reportFileRequest('getFileInfo', { filePath }).then((result) => result.size)
   },
 
   readReportFile(filePath) {
-    const fileSystem = this.getReportFileSystem()
-    return new Promise((resolve, reject) => fileSystem.readFile({ filePath, success: (result) => resolve(result.data), fail: reject }))
+    return this.reportFileRequest('readFile', { filePath }).then((result) => result.data)
   },
 
   writeReportFile(filePath, data) {
-    const fileSystem = this.getReportFileSystem()
-    return new Promise((resolve, reject) => fileSystem.writeFile({ filePath, data, success: resolve, fail: reject }))
+    return this.reportFileRequest('writeFile', { filePath, data })
   },
 
   removeReportFile(filePath) {
     if (!filePath) return Promise.resolve()
-    return new Promise((resolve, reject) => this.getReportFileSystem().unlink({ filePath, success: resolve, fail: reject }))
+    return this.reportFileRequest('unlink', { filePath })
   },
 
   generateReportPdf() {

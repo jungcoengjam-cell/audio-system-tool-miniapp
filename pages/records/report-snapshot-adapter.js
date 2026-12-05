@@ -681,6 +681,7 @@ function adaptLegacyLightingContext(context) {
     moveTo: (...args) => context.moveTo(...args), lineTo: (...args) => context.lineTo(...args),
     arc: (...args) => context.arc(...args), rect: (...args) => context.rect(...args),
     quadraticCurveTo: (...args) => context.quadraticCurveTo(...args), clip: (...args) => context.clip?.(...args),
+    translate: (...args) => context.translate(...args),
     save: (...args) => context.save?.(...args), restore: (...args) => context.restore?.(...args),
     fill: (...args) => context.fill(...args), stroke: (...args) => context.stroke(...args),
     fillRect: (...args) => context.fillRect(...args), strokeRect: (...args) => context.strokeRect(...args),
@@ -714,11 +715,14 @@ function hasRenderableLightingLayout(layout) {
     && (!hasOwn(layout, 'legacySideRods') || validRodList(layout.legacySideRods, 200, true))
 }
 
-function buildLightingTask(item, projectName) {
-  const { buildLightingExportPages, renderLightingExportPage } = require('../dmx-layout/layout-renderer')
+function buildLightingOverviewSnapshot(lighting) {
   const { createStageGeometry } = require('../dmx-layout/layout-model')
-  const lighting = item.lighting
-  if (!lighting?.scheme?.layout || !Array.isArray(lighting.fixtures)
+  const {
+    getReportLightingOverviewMetrics,
+    getReportLightingPositionKey,
+    planReportLightingOverview,
+  } = require('./report-lighting-renderer')
+  if (!lighting?.scheme || !Array.isArray(lighting.fixtures)
     || !Array.isArray(lighting.scheme?.preferences?.groups)
     || !Array.isArray(lighting.scheme?.groupIds)
     || !lighting.scheme?.fixtureIdsByGroup || typeof lighting.scheme.fixtureIdsByGroup !== 'object') {
@@ -727,7 +731,45 @@ function buildLightingTask(item, projectName) {
   const groupById = new Map(lighting.scheme.preferences.groups.map((group, index) => [
     lighting.scheme.groupIds[index], group,
   ]))
-  const layout = lighting.scheme.layout
+  const orderedFixtureIds = []
+  const orderedFixtureIdSet = new Set()
+  for (const groupId of lighting.scheme.groupIds) {
+    const groupFixtureIds = lighting.scheme.fixtureIdsByGroup[groupId]
+    if (!Array.isArray(groupFixtureIds) || groupFixtureIds.some((fixtureId) => (
+      typeof fixtureId !== 'string' || !fixtureId || orderedFixtureIdSet.has(fixtureId)
+    ))) return fail('灯位组编号顺序不完整，无法生成对应的图上编号。')
+    groupFixtureIds.forEach((fixtureId) => {
+      orderedFixtureIdSet.add(fixtureId)
+      orderedFixtureIds.push(fixtureId)
+    })
+  }
+  let layout = lighting.scheme.layout
+  let derivedLegacyPositions = false
+  if (layout === null || layout === undefined) {
+    const { createDefaultStageLayout } = require('../dmx-layout/layout-model')
+    const { migrateLegacyLayout } = require('../dmx-layout/layout-storage')
+    const legacyGroups = Array.isArray(lighting.plan?.groups) ? lighting.plan.groups
+      : lighting.scheme.preferences.groups.map((group, index) => ({
+        ...group,
+        groupIndex: index,
+        fixtureCount: Number(group.fixtureCount) || 0,
+      }))
+    let migrated = null
+    try {
+      migrated = migrateLegacyLayout(lighting.scheme.legacySideLayout, lighting.fixtures, legacyGroups)
+    } catch (error) {
+      migrated = null
+    }
+    if (migrated?.layout) {
+      layout = migrated.layout
+      derivedLegacyPositions = true
+    } else {
+      let rodNumber = 0
+      layout = createDefaultStageLayout('12', '8', (kind, index) => `report-${kind}-${index + 1}-${++rodNumber}`)
+      layout.positionsById = Object.fromEntries(lighting.fixtures.map((fixture) => [String(fixture.stableId), null]))
+      derivedLegacyPositions = true
+    }
+  }
   if (!hasRenderableLightingLayout(layout)) {
     return fail('保存的灯位舞台尺寸、朝向或灯杆结构不完整，无法按历史布局生成图片。')
   }
@@ -735,9 +777,13 @@ function buildLightingTask(item, projectName) {
   if (!positionsById || typeof positionsById !== 'object' || Array.isArray(positionsById)) {
     return fail('保存的灯位方案缺少位置快照，未使用默认位置替代。')
   }
-  const geometry = createStageGeometry(layout, 1048, 990)
+  const knownFixtureIds = new Set(lighting.fixtures.map((fixture) => String(fixture?.stableId || '')))
+  if (Object.keys(positionsById).some((fixtureId) => !knownFixtureIds.has(String(fixtureId)))) {
+    return fail('灯位位置快照包含未识别的灯具编号，未将其当作未布置处理。')
+  }
+  const overviewMetrics = getReportLightingOverviewMetrics(654, 420)
+  const geometry = createStageGeometry(layout, overviewMetrics.chartWidth, 420)
   const rodsById = new Map((geometry.rods || []).map((rod) => [String(rod.id), rod]))
-  let placedFixtures = []
   const unplacedFixtures = []
   let inconsistentPositionSnapshot = false
   let invalidPosition = false
@@ -748,8 +794,8 @@ function buildLightingTask(item, projectName) {
       || !Number.isInteger(fixture.fixtureIndex) || !Number.isInteger(fixture.channelCount)) return null
     const hasLayoutPosition = hasOwn(positionsById, fixture.stableId)
     const layoutPosition = hasLayoutPosition ? positionsById[fixture.stableId] : undefined
-    const savedPosition = fixture.position
-    if (JSON.stringify(layoutPosition ?? null) !== JSON.stringify(savedPosition ?? null)) {
+    const savedPosition = derivedLegacyPositions ? (layoutPosition ?? null) : fixture.position
+    if (!derivedLegacyPositions && JSON.stringify(layoutPosition ?? null) !== JSON.stringify(savedPosition ?? null)) {
       inconsistentPositionSnapshot = true
       return null
     }
@@ -758,9 +804,9 @@ function buildLightingTask(item, projectName) {
       return {
         ...fixture,
         id: fixture.stableId,
+        position: savedPosition,
         groupName: group.name || '',
-        fixtureModel: group.fixtureModel || '',
-        modeName: `${fixture.channelCount} CH`,
+        fixtureModel: lightingFixtureModel(group),
       }
     }
     const isGroundPosition = Boolean(savedPosition && typeof savedPosition === 'object' && !Array.isArray(savedPosition)
@@ -778,60 +824,323 @@ function buildLightingTask(item, projectName) {
     } else if (!savedPosition || typeof savedPosition !== 'object' || Array.isArray(savedPosition)
       || typeof savedPosition.rodId !== 'string' || !savedPosition.rodId.trim()
       || !Number.isFinite(savedPosition.t) || savedPosition.t < 0 || savedPosition.t > 1
-      || !rodsById.has(String(savedPosition.rodId))) {
+      || !rodsById.has(String(savedPosition.rodId))
+      || (hasOwn(savedPosition, 'legacyPoint') && (!savedPosition.legacyPoint
+        || typeof savedPosition.legacyPoint !== 'object' || Array.isArray(savedPosition.legacyPoint)
+        || typeof savedPosition.legacyPoint.x !== 'number' || !Number.isFinite(savedPosition.legacyPoint.x)
+        || typeof savedPosition.legacyPoint.y !== 'number' || !Number.isFinite(savedPosition.legacyPoint.y)))) {
       invalidPosition = true
       return null
     }
     return {
       ...fixture,
       id: fixture.stableId,
+      position: savedPosition,
       groupName: group.name || '',
-      fixtureModel: group.fixtureModel || '',
-      modeName: `${fixture.channelCount} CH`,
+      fixtureModel: lightingFixtureModel(group),
     }
   })
   if (inconsistentPositionSnapshot) return fail('灯位位置快照彼此不一致，未使用默认位置替代。')
   if (invalidPosition) return fail('灯位历史位置无法还原（缺少有效杆位或位置参数），未使用默认位置替代。')
   if (fixtures.some((fixture) => !fixture)) return fail('灯位地址、组编号或布局无法一一对应。')
-  placedFixtures = fixtures.filter((fixture) => fixture.position !== null && fixture.position !== undefined)
-  const fixtureChunks = []
-  const perPage = 40
-  if (!placedFixtures.length) fixtureChunks.push([])
-  for (let index = 0; index < placedFixtures.length; index += perPage) fixtureChunks.push(placedFixtures.slice(index, index + perPage))
-  const tasks = []
-  fixtureChunks.forEach((fixtureChunk, index) => {
-    const label = fixtureChunks.length > 1 ? ` · ${index + 1}/${fixtureChunks.length}` : ''
-    const chunkPositions = Object.fromEntries(fixtureChunk.map((fixture) => [fixture.id, fixture.position]))
-    const snapshot = {
-      layout: { ...layout, positionsById: chunkPositions },
-      fixtures: fixtureChunk,
-      contextLabel: `${projectName || '项目'} · 已布置 ${placedFixtures.length}/${fixtures.length} 台${!placedFixtures.length ? ' · 当前无已布置灯具' : ''}${label}`,
+  const fixturesById = new Map(fixtures.map((fixture) => [fixture.id, fixture]))
+  if (orderedFixtureIds.length !== fixtures.length || orderedFixtureIds.some((fixtureId) => !fixturesById.has(fixtureId))) {
+    return fail('灯位组顺序与地址快照无法一一对应，未生成图上编号。')
+  }
+  orderedFixtureIds.forEach((fixtureId, index) => {
+    fixturesById.get(fixtureId).reportLabel = `#${index + 1}`
+  })
+  const placedFixtures = orderedFixtureIds.map((fixtureId) => fixturesById.get(fixtureId))
+    .filter((fixture) => fixture.position !== null && fixture.position !== undefined)
+  const positionCountsByRodId = Object.create(null)
+  placedFixtures.forEach((fixture) => {
+    const position = fixture.position
+    if (position && typeof position.rodId === 'string') {
+      positionCountsByRodId[position.rodId] = (positionCountsByRodId[position.rodId] || 0) + 1
     }
-    let pages
-    try {
-      pages = buildLightingExportPages(snapshot, { width: 1120, height: 1160, maxDimension: 4096 })
-    } catch (_) {
+  })
+  const positionMarkByFixtureId = Object.create(null)
+  const colocatedByPoint = new Map()
+  placedFixtures.forEach((fixture) => {
+    const key = getReportLightingPositionKey(fixture.position)
+    const list = colocatedByPoint.get(key) || []
+    list.push(fixture.id)
+    colocatedByPoint.set(key, list)
+  })
+  let positionMarkIndex = 0
+  colocatedByPoint.forEach((fixtureIds) => {
+    if (fixtureIds.length < 2) return
+    const positionMark = `P${++positionMarkIndex}`
+    fixtureIds.forEach((fixtureId) => { positionMarkByFixtureId[fixtureId] = positionMark })
+  })
+  const snapshot = {
+    layout: { ...layout, positionsById: Object.fromEntries(placedFixtures.map((fixture) => [fixture.id, fixture.position])) },
+    fixtures: placedFixtures,
+    positionMarkByFixtureId,
+    placedCount: placedFixtures.length,
+    unplacedCount: unplacedFixtures.length,
+    totalCount: fixtures.length,
+    unplacedNumberText: formatFixtureNumberRanges(fixtures.filter((fixture) => (
+      fixture.position === null || fixture.position === undefined
+    ))),
+    emptyRodNames: (geometry.rods || [])
+      .filter((rod) => !positionCountsByRodId[String(rod.id)])
+      .map((rod) => rod.label),
+    rodFixtureCounts: Object.fromEntries((geometry.rods || []).map((rod) => [
+      String(rod.id), positionCountsByRodId[String(rod.id)] || 0,
+    ])),
+    stageWidthText: String(layout.stageWidthText),
+    stageDepthText: String(layout.stageDepthText),
+    placedSummaryRows: buildLightingPlacedSummaryRows(fixtures, orderedFixtureIds, groupById, geometry),
+    recommendedHeight: 420,
+  }
+  const overviewPlan = planReportLightingOverview(snapshot, {
+    width: 654, height: 420, plotWidth: overviewMetrics.chartWidth, geometry,
+  })
+  snapshot.detailSnapshots = buildLightingOverviewDetailSnapshots(
+    snapshot, overviewPlan.missingClusters, geometry, 654, 420, overviewMetrics.chartWidth,
+  )
+  snapshot.detailCount = snapshot.detailSnapshots.length
+  snapshot.unlabeledFixtureIds = overviewPlan.missingClusters.flatMap((cluster) => cluster.fixtureIds)
+  return {
+    ok: true,
+    snapshot,
+    positionMarkByFixtureId,
+    placedFixtureIds: placedFixtures.map((fixture) => fixture.id),
+    unplacedFixtureIds: unplacedFixtures,
+  }
+}
+
+function isGroundLayoutPosition(position) {
+  return Boolean(position && (position.kind === 'ground' || position.ground === true))
+}
+
+function lightingFixtureModel(group = {}) {
+  return String(group.fixtureSource === 'custom'
+    ? (group.customName || group.fixtureModel || group.name || '自定义灯具')
+    : (group.fixtureModel || group.customName || group.name || '自定义灯具'))
+}
+
+function formatFixtureNumberRanges(fixtures = []) {
+  const numbers = fixtures.map((fixture) => Number(fixture.globalIndex))
+    .filter((value) => Number.isInteger(value) && value > 0)
+    .sort((a, b) => a - b)
+  if (!numbers.length) return ''
+  const ranges = []
+  let start = numbers[0]
+  let end = numbers[0]
+  for (let index = 1; index < numbers.length; index += 1) {
+    const value = numbers[index]
+    if (value <= end) continue
+    if (value === end + 1) { end = value; continue }
+    ranges.push(start === end ? `#${start}` : `#${start}–#${end}`)
+    start = value
+    end = value
+  }
+  ranges.push(start === end ? `#${start}` : `#${start}–#${end}`)
+  return ranges.join('、')
+}
+
+function buildLightingPlacedSummaryRows(fixtures, orderedFixtureIds, groupById, geometry) {
+  const fixturesById = new Map(fixtures.map((fixture) => [fixture.id, fixture]))
+  const rodsById = new Map((geometry.rods || []).map((rod) => [String(rod.id), rod]))
+  const rows = new Map()
+  orderedFixtureIds.forEach((fixtureId) => {
+    const fixture = fixturesById.get(fixtureId)
+    if (!fixture || fixture.position === null || fixture.position === undefined) return
+    const position = fixture.position
+    const positionKey = isGroundLayoutPosition(position) ? 'ground' : String(position.rodId)
+    const universeLabel = String(fixture.universeLabel || '')
+    const key = `${fixture.groupId}|${positionKey}|${universeLabel}`
+    const row = rows.get(key) || {
+      groupId: fixture.groupId,
+      fixtures: [],
+      rodLabel: isGroundLayoutPosition(position) ? '舞台地面' : (rodsById.get(positionKey)?.label || '灯杆'),
+      universeLabel,
+    }
+    row.fixtures.push(fixture)
+    rows.set(key, row)
+  })
+  return [...rows.values()].map((row) => {
+    const group = groupById.get(row.groupId) || {}
+    const groupFixtures = row.fixtures.slice().sort((a, b) => Number(a.globalIndex) - Number(b.globalIndex))
+    const runs = []
+    let current = []
+    groupFixtures.forEach((fixture) => {
+      const previous = current[current.length - 1]
+      const contiguous = previous
+        && Number(fixture.globalIndex) === Number(previous.globalIndex) + 1
+        && Number(fixture.startAddress) === Number(previous.endAddress) + 1
+      if (current.length && !contiguous) { runs.push(current); current = [] }
+      current.push(fixture)
+    })
+    if (current.length) runs.push(current)
+    const numberText = runs.map((run) => formatFixtureNumberRanges(run)).join('、')
+    const addressText = runs.map((run) => {
+      if (run.length === 1) return String(run[0].rangeText || run[0].addressText || '')
+      const first = String(run[0].addressText || '')
+      const lastRange = String(run[run.length - 1].rangeText || run[run.length - 1].addressText || '')
+      const last = lastRange.split(/[–-]/).pop()
+      return `${first}–${last}`
+    }).filter(Boolean).join('、')
+    return {
+      groupId: row.groupId,
+      groupName: String(group.name || ''),
+      count: groupFixtures.length,
+      model: lightingFixtureModel(group),
+      rodLabel: row.rodLabel,
+      universeLabel: row.universeLabel,
+      numberText,
+      addressText,
+    }
+  })
+}
+
+function buildLightingOverviewDetailSnapshots(snapshot, missingClusters, geometry, width, height, plotWidth) {
+  if (!Array.isArray(missingClusters) || !missingClusters.length) return []
+  const { createStageGeometry } = require('../dmx-layout/layout-model')
+  const { planReportLightingOverview } = require('./report-lighting-renderer')
+  const fixtureById = new Map((snapshot.fixtures || []).map((fixture) => [
+    String(fixture.id || fixture.stableId), fixture,
+  ]))
+  const grouped = new Map()
+  missingClusters.forEach((cluster) => {
+    const position = cluster.position || {}
+    const groupKey = position.rodId ? `rod:${position.rodId}`
+      : `ground:${Math.floor(cluster.point.x / 180)}:${Math.floor(cluster.point.y / 140)}`
+    const items = grouped.get(groupKey) || []
+    items.push(cluster)
+    grouped.set(groupKey, items)
+  })
+
+  const detailRows = []
+  const makeDetail = (clusters, groupKey) => {
+    const fixtureIds = clusters.flatMap((cluster) => cluster.fixtureIds)
+    const detailFixtures = fixtureIds.map((id) => fixtureById.get(String(id))).filter(Boolean)
+    const detailPositions = Object.fromEntries(detailFixtures.map((fixture) => [
+      String(fixture.id || fixture.stableId), snapshot.layout.positionsById[String(fixture.id || fixture.stableId)],
+    ]))
+    const detailMarks = Object.fromEntries(fixtureIds
+      .filter((id) => snapshot.positionMarkByFixtureId[id])
+      .map((id) => [id, snapshot.positionMarkByFixtureId[id]]))
+    const detailSnapshot = {
+      ...snapshot,
+      layout: { ...snapshot.layout, positionsById: detailPositions },
+      fixtures: detailFixtures,
+      positionMarkByFixtureId: detailMarks,
+      detailSnapshots: [],
+      detailCount: 0,
+    }
+    const points = clusters.map((cluster) => cluster.point)
+    const minX = Math.min(...points.map((point) => point.x))
+    const maxX = Math.max(...points.map((point) => point.x))
+    const minY = Math.min(...points.map((point) => point.y))
+    const maxY = Math.max(...points.map((point) => point.y))
+    const rawSpanX = maxX - minX
+    const rawSpanY = maxY - minY
+    const scaleX = rawSpanX > 28 ? (plotWidth - 100) / rawSpanX : Infinity
+    const scaleY = rawSpanY > 28 ? (height - 92) / rawSpanY : Infinity
+    const zoom = Math.min(8, Math.max(1, Math.min(scaleX, scaleY)))
+    detailSnapshot.view = {
+      s: zoom,
+      x: plotWidth / 2 - ((minX + maxX) / 2) * zoom,
+      y: height / 2 - ((minY + maxY) / 2) * zoom,
+    }
+    detailSnapshot.fixtureSizeScale = 1 / zoom
+    const detailPlan = planReportLightingOverview(detailSnapshot, {
+      width, height, plotWidth,
+      geometry: createStageGeometry(detailSnapshot.layout, plotWidth, height), view: detailSnapshot.view,
+    })
+    if (detailPlan.missingClusters.length && clusters.length > 1) {
+      const splitAt = Math.ceil(clusters.length / 2)
+      makeDetail(clusters.slice(0, splitAt), groupKey)
+      makeDetail(clusters.slice(splitAt), groupKey)
       return
     }
-    if (!Array.isArray(pages) || pages.length !== 1
-      || pages.some((page) => page.width > 4096 || page.height > 4096)) return
-    const page = pages[0]
-    const taskTitle = `灯位原生图 · 已布置 ${placedFixtures.length}/${fixtures.length} 台${unplacedFixtures.length ? ` · 未布置 ${unplacedFixtures.length} 台` : ''}${label}`
-    tasks.push({ ...makeTask('lighting', taskTitle, (context) => {
-      renderLightingExportPage(adaptLegacyLightingContext(context), snapshot, page)
-      return { width: page.width, height: page.height }
-    }, { width: page.width, height: page.height }), coveredFixtureIds: fixtureChunk.map((fixture) => fixture.id) })
+    const labels = clusters.map((cluster) => cluster.label).filter(Boolean)
+    const labelList = labels.join('、')
+    const rodLabel = groupKey.startsWith('rod:')
+      ? (geometry.rods || []).find((rod) => String(rod.id) === groupKey.slice(4))?.label || '灯杆'
+      : '舞台地面'
+    detailSnapshot.detailTitle = `${rodLabel}局部 · ${labelList}`
+    detailRows.push({ snapshot: detailSnapshot, fixtureIds })
+  }
+
+  grouped.forEach((clusters, groupKey) => {
+    const rod = groupKey.startsWith('rod:')
+      ? (geometry.rods || []).find((item) => String(item.id) === groupKey.slice(4))
+      : null
+    clusters.sort((a, b) => rod && Math.abs(rod.x2 - rod.x1) >= Math.abs(rod.y2 - rod.y1)
+      ? a.point.x - b.point.x
+      : a.point.y - b.point.y || a.point.x - b.point.x)
+    for (let index = 0; index < clusters.length; index += 6) {
+      makeDetail(clusters.slice(index, index + 6), groupKey)
+    }
   })
-  if (tasks.length !== fixtureChunks.length) return fail('灯位图超出安全画布尺寸或无法分页渲染，未生成不完整图片。')
-  return { ok: true, tasks, coveredFixtureIds: placedFixtures.map((fixture) => fixture.id), unplacedFixtureIds: unplacedFixtures }
+  return detailRows.map((row, index) => ({
+    ...row.snapshot,
+    detailIndex: index + 1,
+    detailTotal: detailRows.length,
+    detailTitle: `${row.snapshot.detailTitle} · ${index + 1}/${detailRows.length}`,
+    coveredFixtureIds: row.fixtureIds,
+  }))
+}
+
+function buildLightingTask(item) {
+  const { renderReportLightingOverview } = require('./report-lighting-renderer')
+  const result = buildLightingOverviewSnapshot(item?.lighting)
+  if (!result.ok) return result
+  const snapshot = result.snapshot
+  const width = 654
+  const height = Math.max(320, Math.min(450, Number(snapshot.recommendedHeight) || 420))
+  if (!snapshot.placedCount) {
+    return {
+      ok: true,
+      tasks: [],
+      overviewSnapshot: snapshot,
+      positionMarkByFixtureId: { ...result.positionMarkByFixtureId },
+      coveredFixtureIds: [],
+      unplacedFixtureIds: result.unplacedFixtureIds,
+    }
+  }
+  const overviewTask = makeTask('lighting', '灯位总图', (context) => (
+    renderReportLightingOverview(adaptLegacyLightingContext(context), snapshot, {
+      x: 0, y: 0, width, height,
+    })
+  ), { width, height })
+  overviewTask.coveredFixtureIds = result.placedFixtureIds.slice()
+  overviewTask.positionMarkByFixtureId = { ...result.positionMarkByFixtureId }
+  overviewTask.reportRole = 'overview'
+  overviewTask.detailSnapshots = snapshot.detailSnapshots || []
+  overviewTask.detailCount = snapshot.detailCount || 0
+  const tasks = [overviewTask]
+  ;(snapshot.detailSnapshots || []).forEach((detail) => {
+    const task = makeTask('lighting', detail.detailTitle || '灯位局部细节', (context) => (
+      renderReportLightingOverview(adaptLegacyLightingContext(context), detail, {
+        x: 0, y: 0, width, height, view: detail.view, fixtureSizeScale: detail.fixtureSizeScale,
+      })
+    ), { width, height })
+    task.coveredFixtureIds = (detail.coveredFixtureIds || []).slice()
+    task.positionMarkByFixtureId = { ...detail.positionMarkByFixtureId }
+    task.reportRole = 'detail'
+    tasks.push(task)
+  })
+  return {
+    ok: true,
+    tasks,
+    overviewSnapshot: snapshot,
+    positionMarkByFixtureId: result.positionMarkByFixtureId,
+    coveredFixtureIds: result.placedFixtureIds,
+    unplacedFixtureIds: result.unplacedFixtureIds,
+  }
 }
 
 function buildReportImageTasks(item, projectName = '', measureContext = null) {
   if (!item) return fail('缺少报告快照。')
-  if (item.type === 'lighting') return buildLightingTask(item, projectName)
+  if (item.type === 'lighting') return buildLightingTask(item)
   if (item.type === 'wiring') {
     if (!item.line || typeof item.line !== 'object' || !item.line.id) return fail('项目线路缺少完整冻结快照。')
-    return { ok: true, bridge: 'projectWiring' }
+    return { ok: true, inline: true }
   }
   if (item.type !== 'calculation' || !item.record) return fail('该内容项不是完整的报告快照。')
   const module = item.record.module
@@ -860,8 +1169,10 @@ module.exports = {
   REPORT_SEGMENT_HEIGHT,
   REPORT_WIDTH,
   buildGenericTasks,
+  buildLightingOverviewSnapshot,
   buildLightingTask,
   buildReportImageTasks,
+  hasRenderableLightingLayout,
   splitTaskIntoSegments,
   splitResultReportRecord,
 }

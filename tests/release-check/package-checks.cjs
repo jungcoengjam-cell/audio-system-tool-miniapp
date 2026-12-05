@@ -59,6 +59,10 @@ function createPackageChecks(context) {
     'pages/dmx-address',
   ])
 
+  const EXPECTED_PROJECT_PRELOAD_PACKAGES = Object.freeze([
+    'pages/records',
+  ])
+
   const SENSITIVE_WECHAT_APIS = Object.freeze([
     {
       category: '网络请求',
@@ -224,6 +228,13 @@ function createPackageChecks(context) {
       '为避免 80058，工具页只预加载三项既有子包；控制协议与产品库必须按需加载')
     assert(toolPreloadPackages.every((rootPath) => (appConfig.subPackages || []).some((item) => item.root === rootPath)),
       '工具页预加载目标必须都是有效注册的分包根目录')
+    const projectPreloadRule = appConfig.preloadRule?.['pages/projects/projects']
+    assert(projectPreloadRule && Array.isArray(projectPreloadRule.packages), '项目页 Wi-Fi 预加载清单缺失')
+    assert.strictEqual(projectPreloadRule.network, 'wifi', '项目页预加载网络条件应保持 Wi-Fi')
+    assert.deepStrictEqual(projectPreloadRule.packages, EXPECTED_PROJECT_PRELOAD_PACKAGES,
+      '项目页仅在 Wi-Fi 预加载项目记录分包')
+    assert(projectPreloadRule.packages.every((rootPath) => (appConfig.subPackages || []).some((item) => item.root === rootPath)),
+      '项目页预加载目标必须都是有效注册的分包根目录')
     assert.strictEqual(appConfig.darkmode, true, 'app.json 未开启系统深色模式')
     assert.strictEqual(appConfig.themeLocation, 'theme.json', 'app.json 未配置主题文件')
     const themeConfig = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'))
@@ -526,6 +537,10 @@ function createPackageChecks(context) {
     const productsSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/products')
     assert(productsSubPackage?.pages?.includes('library') && productsSubPackage?.pages?.includes('detail'), '产品库页面未注册为按需独立分包')
     assert(!appConfig.pages.includes('pages/products/library') && !appConfig.pages.includes('pages/products/detail'), '产品库页面仍位于主包 pages 中')
+    const recordsSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/records')
+    assert.deepStrictEqual(recordsSubPackage?.pages, ['project', 'report'], '项目详情和报告页面应位于 records 按需分包')
+    assert(!appConfig.pages.includes('pages/records/project') && !appConfig.pages.includes('pages/records/report'),
+      'records 页面仍位于主包 pages 中')
     const mainPackagePaths = new Set(mainPackage.files.map(normalizeRelativePath))
     const productsSubPackagePaths = new Set((packageGroups.find((group) => group.root === 'pages/products')?.files || []).map(normalizeRelativePath))
     ;['pages/products/utils/products.js', 'pages/products/utils/dmx-product-import.js', 'pages/products/data/speaker-specifications.js'].forEach((file) => {
@@ -535,6 +550,18 @@ function createPackageChecks(context) {
     ;['utils/dmx-address.js', 'utils/camera-fov.js', 'data/app-meta.js', 'data/equipment.js', 'data/cameras.js', 'data/stage-lighting.js'].forEach((file) => {
       assert(mainPackagePaths.has(file), `${file} 共用依赖不在主包中`)
     })
+    ;['pages/records/project.js', 'pages/records/report.js', 'pages/records/report-model.js'].forEach((file) => {
+      assert(!mainPackagePaths.has(file), `${file} 不应计入主包`)
+    })
+    assert(mainPackagePaths.has('utils/report-preferences.js'), '收藏详情与报告共用的轻量偏好格式化 helper 必须留在主包')
+    const favoriteDetailSource = fs.readFileSync(path.join(root, 'pages/projects/favorite-detail.js'), 'utf8')
+    const reportModelSource = fs.readFileSync(path.join(root, 'pages/records/report-model.js'), 'utf8')
+    assert(/require\(['"]\.\.\/\.\.\/utils\/report-preferences['"]\)/.test(favoriteDetailSource),
+      '收藏详情应从主包 helper 加载偏好格式化逻辑')
+    assert(/require\(['"]\.\.\/\.\.\/utils\/report-preferences['"]\)/.test(reportModelSource),
+      '报告模型应复用主包偏好格式化逻辑')
+    assert(!/require\(['"][^'"]*records\/report-model['"]\)/.test(favoriteDetailSource),
+      '主包收藏详情不得静态 require records 分包报告模型')
     assert(!mainPackagePaths.has('data/speaker-specifications.js'), '产品专用音箱补充规格仍计入主包')
     assert(!mainPackagePaths.has('utils/products.js') && !mainPackagePaths.has('utils/dmx-product-import.js'),
       '产品专用 helper 仍位于主包')
@@ -635,6 +662,7 @@ function createPackageChecks(context) {
     )
     console.log(`页面清单门禁：${appConfig.pages.length} 个主包页面、${registeredPages.length - appConfig.pages.length} 个分包页面、${tabPages.length} 个 tabBar 页面均完整。`)
     console.log('工具页 Wi-Fi 预加载门禁：三项既有分包有效；控制协议与产品库按需加载。')
+    console.log('项目页 Wi-Fi 预加载门禁：records 页面分包有效；离开项目页时按需加载。')
     console.log('敏感 API 静态扫描：0 命中；用户触发的剪贴板、相册保存、震动与 Canvas API 保持允许。')
   }
 

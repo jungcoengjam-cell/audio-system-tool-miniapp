@@ -86,13 +86,15 @@ const snapshot = {
   theme: renderer.CANVAS_THEMES.light,
 }
 const originalSnapshot = JSON.stringify(snapshot)
-const pages = renderer.buildLightingExportPages(snapshot, { width: 1120, height: 2400 })
+const pages = renderer.buildLightingExportPages(snapshot, { width: 1120, height: 2400, includeFixtureLegend: true })
 assert.equal(pages.length, 1, 'dense fixture sets still export one complete diagram')
 assert.equal(pages[0].number, 1)
 assert.equal(pages[0].total, 1)
-assert(pages[0].addressLayout.sections.length > 0, 'unified export includes grouped address-list sections')
-assert(pages[0].addressLayout.sections.some((section) => section.label === '未上杆' && section.addresses.length === 60),
-  'unplaced fixtures remain grouped as unplaced rather than receiving fictitious positions')
+assert.equal('addressLayout' in pages[0], false, 'the direct lighting export no longer carries a duplicate address appendix')
+assert.equal(pages[0].fixtureLegend.length, 3, 'the independent lighting export keeps its placed-fixture legend')
+const placedFixtureIds = new Set(Object.keys(layout.positionsById))
+assert(pages[0].fixtureLegend.every((group) => group.fixtures.every((fixture) => placedFixtureIds.has(fixture.stableId))),
+  'unplaced fixtures remain out of the diagram legend')
 assert.equal(JSON.stringify(snapshot), originalSnapshot, 'page construction must not mutate positions or fixtures')
 
 const longContextLabel = '多功能剧场灯光系统升级与舞台技术改造项目'.repeat(5)
@@ -104,14 +106,14 @@ const longFixtures = fixtures.slice(0, 12).map((fixture) => ({
 }))
 const longLayout = { ...layout, positionsById: Object.fromEntries(longFixtures.slice(0, 8).map((fixture, index) => [fixture.stableId, { rodId: 'inside-1', t: .04 + index * .12 }])) }
 const longSnapshot = { ...snapshot, layout: longLayout, fixtures: longFixtures, contextLabel: longContextLabel, siteLabel: longContextLabel + ' · 12 × 8 m', groupCount: 1 }
-const longPages = renderer.buildLightingExportPages(longSnapshot, { width: 1120, height: 2400 })
+const longPages = renderer.buildLightingExportPages(longSnapshot, { width: 1120, height: 2400, includeFixtureLegend: true })
 assert.equal(longPages.length, 1)
 for (const page of longPages) {
   assert(page.projectLines.length > 1, 'long project label must wrap without shrinking')
   assert(page.projectLines.every((line) => renderer.estimateExportTextWidth(line, 22) <= page.width - 96), 'project label stays within image width')
   assert(page.diagramTop >= 112 + (page.projectLines.length - 1) * 28, 'diagram clears all project label lines')
   assert(page.diagramHeight > 0 && page.diagramTop + page.diagramHeight <= page.height, 'complete diagram stays inside the single image')
-  assert(page.addressLayout.sections.length > 0, 'long group/model names retain the unified address list')
+  assert(page.fixtureLegend.length > 0, 'placed group/model names remain available in the lighting legend')
 }
 
 function captureExport(value, page) {
@@ -131,10 +133,12 @@ function captureExport(value, page) {
 const texts = captureExport(snapshot, pages[0])
 assert(texts.includes('灯位图'))
 assert(texts.some((text) => text.includes('项目方案 A')))
-assert(texts.includes('完整地址清单（360 台）'), 'the unified image includes a complete address appendix')
+assert(texts.includes('灯具图例'), 'the direct lighting image keeps the fixture legend')
 const allExportText = texts.join(' ')
-for (const fixture of fixtures) assert(allExportText.includes(fixture.addressText), 'export includes fixture address ' + fixture.addressText)
-assert(!texts.some((text) => /灯具编址与灯位图|\bCH\b|Aura 400|PAR-18|Profile 600/.test(text)), 'the address appendix does not add a duplicate legacy export or fixture-model text')
+for (const fixture of fixtures.slice(300)) assert(!texts.includes(fixture.addressText), 'unplaced address is not included: ' + fixture.addressText)
+assert(texts.some((text) => /Aura 400|PAR-18|Profile 600/.test(text)), 'the direct lighting legend retains group/model information')
+assert(!texts.some((text) => /完整地址清单|未上杆|灯具编址与灯位图|\bCH\b/.test(text)),
+  'the direct image contains no full address appendix or retired report text')
 for (const text of ['12 m', '8 m', '台口', '观众区', '面光杆1']) assert(texts.includes(text), 'diagram retains ' + text)
 assert(texts.includes('灯杆1'), 'diagram retains its internal rod')
 const drawnAddresses = new Set(texts.filter((text) => /^[A-Z]+\d{3,}$/.test(text)))
@@ -148,10 +152,8 @@ const unplacedPages = renderer.buildLightingExportPages(unplaced)
 assert.equal(unplacedPages.length, 1)
 const unplacedTexts = captureExport(unplaced, unplacedPages[0])
 assert(!unplacedTexts.some((text) => /^[A-Z]+\d{3,}$/.test(text)), 'unplaced fixtures are not silently assigned to rods')
-assert(unplacedPages[0].addressLayout.sections.some((section) => section.label === '未上杆' && section.addresses.length === fixtures.length),
-  'all unplaced fixtures are represented in the address appendix')
 const unplacedExportText = unplacedTexts.join(' ')
-for (const fixture of fixtures) assert(unplacedExportText.includes(fixture.addressText), 'unplaced address remains listed: ' + fixture.addressText)
+for (const fixture of fixtures) assert(!unplacedExportText.includes(fixture.addressText), 'unplaced address is not drawn: ' + fixture.addressText)
 assert(unplacedTexts.includes('台口') && unplacedTexts.includes('观众区'), 'empty rod layout remains a real diagram')
 assert.equal(JSON.stringify(unplaced), unplacedBefore)
 for (const apronDirection of model.APRON_DIRECTIONS) {
@@ -160,4 +162,4 @@ for (const apronDirection of model.APRON_DIRECTIONS) {
   const labels = captureExport(oriented, page)
   for (const text of ['灯位图', '台口', '观众区', '12 m', '8 m']) assert(labels.includes(text), apronDirection + ' retains ' + text)
 }
-console.log('Lighting layout geometry and unified address export tests passed')
+console.log('Lighting layout geometry and compact export tests passed')
