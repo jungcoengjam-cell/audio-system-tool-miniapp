@@ -1874,7 +1874,7 @@ function createPageControllerChecks(context) {
       ['pages/camera/camera.wxss', '.choice-item-active', 'background:var(--theme-accent-soft)'],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)'],
       ['pages/products/library.wxss', '.capability-chip-active', 'background:var(--theme-accent-soft)'],
-      ['pages/records/project.wxss', '.interior-report-button', 'background:var(--theme-control)'],
+      ['pages/records/project.wxss', '.interior-report-button', 'color:var(--theme-accent-text)'],
       ['pages/led-screen/led-screen.wxss', '.led-report-save', 'color:var(--theme-accent-text)'],
       ['pages/knowledge/detail.wxss', '.distance-action-button', 'background:var(--theme-control)'],
       ['pages/limiter/limiter.wxss', '.selector-detail', 'background:var(--theme-accent-soft)'],

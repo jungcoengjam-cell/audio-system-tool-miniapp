@@ -380,12 +380,17 @@ function createPackageChecks(context) {
     assert(/\.interior-filter-row \.home-chip-active\{[^}]*background:var\(--theme-primary-fill\)[^}]*color:#fff/.test(projectDarkCss),
       '项目内部页深色筛选选中项需保持蓝底白字')
     assert(/\.interior-menu-button\{[^}]*width:44px[^}]*max-width:44px[^}]*flex:0 0 44px/.test(recordsTheme)
-      && /\.interior-report-button\{[^}]*width:100%;[^}]*max-width:none;[^}]*flex:1 1 100%/.test(recordsTheme),
-    '项目管理和报告按钮需保持可控原生触区宽度')
+      && /\.interior-report-button\{[^}]*min-width:44px;[^}]*height:44px;[^}]*min-height:44px;[^}]*flex:0 0 auto/.test(recordsTheme)
+      && /\.interior-filter-row \.home-chip\{[^}]*min-height:60px;[^}]*height:auto;[^}]*flex:1 1 0/.test(recordsTheme),
+    '项目管理、报告和四项筛选需保留最小触区与等宽布局')
     assert(recordsTheme.includes('.interior-root{height:100vh;background:var(--theme-page-bg);color:var(--theme-text)}')
       && recordsTheme.includes('.interior-item{') && recordsTheme.includes('background:var(--theme-surface)')
       && recordsWxmlTheme.includes('class="interior-project-title"')
       && recordsWxmlTheme.includes('class="interior-report-button" disabled="{{workspaceError}}" bindtap="openProjectReport"')
+      && recordsWxmlTheme.includes('project.recordCount')
+      && recordsWxmlTheme.includes('project.wiringLineCount')
+      && recordsWxmlTheme.includes('project.lightingSummaryError')
+      && recordsWxmlTheme.includes('project.lightingFixtureCount')
       && recordsWxmlTheme.includes('class="interior-search-input"')
       && recordsWxmlTheme.includes('class="interior-item'),
     '项目内部页需使用首页共享样式、全局主题变量及当前真实结构')

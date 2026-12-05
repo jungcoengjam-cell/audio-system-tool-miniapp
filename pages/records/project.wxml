@@ -61,16 +61,24 @@
                 <view class="interior-project-title">{{project.name}}</view>
                 <view class="interior-updated">最近更新 · {{project.timeText}}</view>
               </view>
-              <button class="interior-menu-button" aria-label="项目管理" disabled="{{workspaceError}}" bindtap="openManagementMenu">•••</button>
-            </view>
-            <view class="interior-hero-actions">
-              <button class="interior-report-button" disabled="{{workspaceError}}" bindtap="openProjectReport">
-                <text class="interior-report-icon">▤</text><text>项目报告</text>
-              </button>
+              <view class="interior-hero-actions">
+                <button class="interior-report-button" disabled="{{workspaceError}}" bindtap="openProjectReport">
+                  <text class="interior-report-icon">▤</text><text>项目报告</text>
+                </button>
+                <button class="interior-menu-button" aria-label="项目管理" disabled="{{workspaceError}}" bindtap="openManagementMenu">•••</button>
+              </view>
             </view>
           </view>
 
-          <view wx:if="{{project.notes}}" class="interior-project-notes"><view class="interior-project-notes-label">现场备注</view><view class="interior-project-notes-copy">{{project.notes}}</view></view>
+          <view class="interior-filter-row">
+            <view wx:for="{{projectViewFilters}}" wx:key="key" class="home-chip {{projectViewFilter === item.key ? 'home-chip-active' : ''}}" hover-class="home-chip-pressed" role="button" aria-pressed="{{projectViewFilter === item.key}}" data-key="{{item.key}}" bindtap="onProjectViewFilterTap">
+              <text class="interior-filter-label">{{item.label}}</text>
+              <text wx:if="{{item.key === 'calculations'}}" class="interior-filter-count">{{project.recordCount}} 条</text>
+              <text wx:elif="{{item.key === 'wiring'}}" class="interior-filter-count">{{project.wiringLineCount}} 条</text>
+              <text wx:elif="{{item.key === 'lighting' && project.lightingSummaryError}}" class="interior-filter-count">暂不可用</text>
+              <text wx:elif="{{item.key === 'lighting'}}" class="interior-filter-count">{{project.lightingFixtureCount}} 台</text>
+            </view>
+          </view>
 
           <view class="interior-search-wrap">
             <text class="interior-search-icon">⌕</text>
@@ -78,11 +86,7 @@
             <text wx:if="{{projectSearchText}}" class="interior-search-clear" bindtap="clearProjectSearch">清除</text>
           </view>
 
-          <scroll-view class="interior-filter-scroll" scroll-x show-scrollbar="{{false}}">
-            <view class="interior-filter-row">
-              <view wx:for="{{projectViewFilters}}" wx:key="key" class="home-chip {{projectViewFilter === item.key ? 'home-chip-active' : ''}}" hover-class="home-chip-pressed" data-key="{{item.key}}" bindtap="onProjectViewFilterTap">{{item.label}}</view>
-            </view>
-          </scroll-view>
+          <view wx:if="{{project.notes}}" class="interior-project-notes"><view class="interior-project-notes-label">现场备注</view><view class="interior-project-notes-copy">{{project.notes}}</view></view>
 
           <view wx:if="{{showCalculations && recordGroups.length}}" class="interior-section">
             <view class="interior-section-heading">
@@ -150,7 +154,7 @@
                 </view>
                 <view class="interior-chevron">›</view>
               </view>
-              <button class="interior-quiet-button interior-lighting-address" disabled="{{workspaceError}}" aria-label="打开灯具编址" catchtap="openProjectLightingAddress">灯具编址</button>
+              <button class="interior-quiet-button interior-lighting-address" disabled="{{workspaceError}}" aria-label="打开灯具编址" catchtap="openProjectLightingAddress"><text>灯具编址</text><text class="interior-chevron">›</text></button>
             </view>
           </view>
 

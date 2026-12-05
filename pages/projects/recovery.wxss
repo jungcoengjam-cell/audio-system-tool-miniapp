@@ -4,7 +4,7 @@
 .recovery-page{padding-bottom:calc(32rpx + env(safe-area-inset-bottom))}
 .recovery-section{margin-top:22rpx}
 .recovery-section-title{margin:0 4rpx 11rpx;color:var(--theme-text);font-size:16px;font-weight:650}
-.recovery-card{margin-top:11rpx;padding:18rpx;border-radius:20rpx}
+.recovery-card{margin-top:11rpx;padding:18rpx;border-radius:var(--tool-list-radius)}
 .recovery-card-top,.recovery-action-row{display:flex;align-items:center;justify-content:space-between;gap:10rpx}
 .recovery-type{color:var(--theme-accent-text);font-size:13px;font-weight:650}
 .recovery-date{margin-top:5rpx;color:var(--theme-text-tertiary);font-size:12px;line-height:1.4}
@@ -14,6 +14,8 @@
 .recovery-action{margin:12rpx 0 0}
 .recovery-action-row{margin-top:12rpx}
 .recovery-action-row button{min-width:0;flex:1;margin:0}
+.recovery-page .home-primary-button,.recovery-page .home-secondary-button{border-radius:var(--tool-control-radius)}
+.recovery-page .home-empty-state,.recovery-page .recovery-error{border-radius:var(--tool-list-radius)}
 .recovery-permanent-button{color:var(--theme-danger)}
 .recovery-expiry{margin-top:8rpx}
 .recovery-warning,.recovery-error{margin-top:12rpx;padding:18rpx;color:var(--theme-danger);font-size:14px;line-height:1.45}

@@ -42,7 +42,9 @@ function checkProjectDetailsHeader() {
   assert.match(markup, /class="interior-updated">最近更新 · \{\{project\.timeText\}\}/)
   assert.match(markup, /class="interior-menu-button"[^>]*bindtap="openManagementMenu"/)
   assert.match(css, /\.interior-menu-button\{[^}]*width:44px;[^}]*height:44px;[^}]*min-width:44px;[^}]*min-height:44px/)
-  assert.match(css, /\.interior-report-button\{[^}]*width:100%;[^}]*height:44px;[^}]*flex:1 1 100%/)
+  assert.match(css, /\.interior-report-button\{[^}]*min-width:44px;[^}]*height:44px;[^}]*min-height:44px;[^}]*flex:0 0 auto/)
+  assert.match(css, /\.interior-filter-row \.home-chip\{[^}]*min-height:60px;[^}]*height:auto;[^}]*flex:1 1 0/)
+  assert.match(markup, /project\.recordCount[\s\S]*project\.wiringLineCount[\s\S]*project\.lightingSummaryError[\s\S]*project\.lightingFixtureCount/)
   assert.doesNotMatch(controller, /setActiveProject|activateProject|设为当前项目|buildRecordComparison|comparisonMode|toggleComparisonMode|toggleCompareRecord|clearComparison/)
   assert.match(controller, /openRecordEditor\(record, 'project-record', this\.projectId\)/, 'a project record still opens through its stable project context')
 }

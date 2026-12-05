@@ -185,6 +185,10 @@ Page({
     this.setData({ searchText: '' }, () => this.refreshFiltered())
   },
 
+  clearProjectSearchAndFilter() {
+    this.setData({ searchText: '', projectFilter: 'all' }, () => this.refreshFiltered())
+  },
+
   onProjectFilterTap(event) {
     const projectFilter = String(event.currentTarget.dataset.key || 'all')
     const changed = this.data.projectFilters.some((item) => item.key === projectFilter)

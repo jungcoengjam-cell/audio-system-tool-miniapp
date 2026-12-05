@@ -505,9 +505,9 @@ check('records-current-summary-theme-and-report-action', () => {
   expect(projectWxml.includes('class="interior-module-chip"')
     && projectWxml.includes('class="interior-item-subtitle"'),
   'current module and record summary roles must remain visible in the current row structure')
-  expect(/\.interior-report-button\{[^}]*background:var\(--theme-control\)[^}]*color:var\(--theme-accent-text\)/.test(projectWxss)
+  expect(/\.interior-report-button\{[^}]*background:transparent[^}]*color:var\(--theme-accent-text\)/.test(projectWxss)
     && /\.interior-primary-button\{[^}]*background:var\(--theme-primary-fill\)[^}]*color:#fff/.test(projectWxss),
-  'current project report and primary actions must use theme tokens')
+  'project report must be a transparent accent action and primary actions must use theme tokens')
   const darkStart = projectWxss.indexOf('@media (prefers-color-scheme: dark)')
   const lightProjectWxss = darkStart < 0 ? projectWxss : projectWxss.slice(0, darkStart)
   const darkProjectWxss = darkStart < 0 ? '' : projectWxss.slice(darkStart)
@@ -523,10 +523,10 @@ check('records-current-summary-theme-and-report-action', () => {
   })
   const reportBase = finalPropertiesFor(lightProjectWxss, '.interior-report-button', ['background', 'color'])
   const reportDark = { ...reportBase, ...finalPropertiesFor(darkProjectWxss, '.interior-report-button', ['background', 'color']) }
-  expect(reportBase.background === 'var(--theme-control)' && reportBase.color === 'var(--theme-accent-text)',
-    'project report action must keep the approved neutral control surface and accent label')
-  expect(reportDark.background === 'var(--theme-control)' && reportDark.color === 'var(--theme-text)',
-    'dark project report action must use the readable primary text token on the neutral control')
+  expect(reportBase.background === 'transparent' && reportBase.color === 'var(--theme-accent-text)',
+    'project report action must keep its ghost surface and accent label')
+  expect(reportDark.background === 'transparent' && reportDark.color === 'var(--theme-accent-text)',
+    'dark project report action must retain the theme accent on its ghost surface')
 })
 
 check('dmx-current-selection-and-theme-state-semantics', () => {

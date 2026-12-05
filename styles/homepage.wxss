@@ -1,3 +1,4 @@
+@import './tool-ui-tokens.wxss';
 .home-scroll{height:100vh;background:var(--theme-page-bg);color:var(--theme-text)}
 .home-page{box-sizing:border-box;min-height:100vh;padding:28rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));background:var(--theme-page-bg);color:var(--theme-text)}
 .home-header{display:flex;box-sizing:border-box;min-height:88rpx;align-items:center;justify-content:space-between;gap:12rpx}

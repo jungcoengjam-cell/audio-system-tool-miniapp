@@ -3,8 +3,8 @@
     <view class="home-header home-main-header project-header">
       <view class="home-title home-main-title">项目</view>
       <view class="project-header-actions">
-        <button class="project-recovery-button" hover-class="project-control-pressed" bindtap="openRecovery">回收站 {{recoveryCount}}</button>
-        <button wx:if="{{tabIndex === 0}}" class="home-primary-button project-create-button" hover-class="project-control-pressed" bindtap="createProject">＋ 新建</button>
+        <button class="project-recovery-button {{tabIndex === 0 ? 'project-recovery-quiet' : ''}}" hover-class="project-control-pressed" bindtap="openRecovery">回收站 {{recoveryCount}}</button>
+        <button wx:if="{{tabIndex === 0}}" class="home-primary-button project-create-button" hover-class="project-control-pressed" bindtap="createProject">＋ 新建项目</button>
       </view>
     </view>
 
@@ -20,7 +20,7 @@
 
     <view class="project-search home-panel">
       <text class="project-search-icon">⌕</text>
-      <input value="{{searchText}}" placeholder="搜索项目或计算收藏" confirm-type="search" bindinput="onSearchInput" />
+      <input class="project-search-input" value="{{searchText}}" placeholder="{{tabIndex === 0 ? '搜索项目名称或场地' : '搜索项目或计算收藏'}}" confirm-type="search" bindinput="onSearchInput" />
       <button wx:if="{{searchText}}" class="project-search-clear" hover-class="project-control-pressed" catchtap="clearSearch">清除</button>
     </view>
 
@@ -38,13 +38,19 @@
             <text class="project-card-chevron">›</text>
           </view>
           <view wx:if="{{item.venueName}}" class="project-card-venue">{{item.venueName}}</view>
-          <view class="project-card-summary">{{item.contentText}}</view>
+          <view class="project-card-metrics" aria-label="{{item.contentText}}">
+            <text wx:if="{{item.recordCount}}" class="project-card-metric"><text class="project-card-metric-count">{{item.recordCount}}</text><text class="project-card-metric-unit"> 条计算</text></text>
+            <text wx:if="{{item.wiringCount}}" class="project-card-metric"><text class="project-card-metric-count">{{item.wiringCount}}</text><text class="project-card-metric-unit"> 条线路</text></text>
+            <text wx:if="{{item.lightingCount}}" class="project-card-metric project-card-metric-flag">含灯位方案</text>
+            <view wx:if="{{!item.recordCount && !item.wiringCount && !item.lightingCount}}" class="project-card-summary">{{item.contentText}}</view>
+          </view>
           <view class="project-card-updated">更新于 {{item.timeText}}</view>
         </view>
       </view>
-      <view wx:elif="{{!workspaceError}}" class="home-empty-state home-panel">
+      <view wx:elif="{{!workspaceError}}" class="home-empty-state home-panel {{searchText || projectFilter !== 'all' ? 'project-empty-state-no-results' : ''}}">
         <view class="home-empty-state-title">{{searchText || projectFilter !== 'all' ? '没有匹配的项目' : '还没有现场项目'}}</view>
-        <view class="home-empty-state-copy">{{searchText || projectFilter !== 'all' ? '调整搜索词或筛选条件。' : '新建项目后，可整理计算记录、线路和灯位方案。'}}</view>
+        <view class="home-empty-state-copy">{{searchText || projectFilter !== 'all' ? '试试更短的关键词，或清除筛选条件。' : '新建项目后，可整理计算记录、线路和灯位方案。'}}</view>
+        <button wx:if="{{searchText || projectFilter !== 'all'}}" class="home-secondary-button project-empty-reset" hover-class="project-control-pressed" bindtap="clearProjectSearchAndFilter">清除搜索和筛选</button>
       </view>
     </block>
 
