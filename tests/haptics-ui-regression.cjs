@@ -102,8 +102,12 @@ function testChangedChoicesAndSettingsPersistence() {
   assert.deepEqual(vibrations, ['light', 'light'], '重复开关和写入失败不反馈')
 
   const basis = loadPage('pages/basis/detail.js')
-  basis.toggleFullExplanation()
-  assert.deepEqual(vibrations.slice(-1), ['light'], '依据说明展开/收起是离散状态变化')
+  basis.onLoad({ tool: 'cable' })
+  basis.selectReadingTab(event({ readingTab: 'full' }))
+  basis.selectReadingTab(event({ readingTab: 'full' }))
+  basis.selectReadingTab(event({ readingTab: 'unknown' }))
+  assert.equal(basis.data.activeTab, 'full', '依据页切换到完整说明阅读面板')
+  assert.deepEqual(vibrations.slice(-1), ['light'], '依据阅读标签仅在有效状态变化时触发一次震动')
 }
 
 function testProductSelectionsAndImport() {

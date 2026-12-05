@@ -7,13 +7,6 @@ const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const disclosureCases = [
   {
-    file: 'pages/basis/detail.wxml',
-    id: 'basis-full-content',
-    state: 'showFullExplanation',
-    control: 'basis-full-toggle',
-    content: ['basis-full-panel', 'presentation.article.completeExplanation.limitRows'],
-  },
-  {
     file: 'pages/knowledge/detail.wxml',
     id: 'knowledge-formula-content',
     state: 'formulaExpanded',
@@ -64,6 +57,16 @@ for (const item of disclosureCases) {
   }
 }
 
+const basisTemplate = fs.readFileSync(path.join(root, 'pages/basis/detail.wxml'), 'utf8')
+for (const tab of ['quick', 'figure', 'full']) {
+  assert(basisTemplate.includes(`data-reading-tab="${tab}"`), `basis detail keeps the ${tab} reading tab`)
+  assert(basisTemplate.includes(`data-reading-panel="${tab}"`), `basis detail keeps the ${tab} reading panel`)
+}
+assert(!basisTemplate.includes('disclosure-motion') && !basisTemplate.includes('toggleFullExplanation'),
+  'basis reading modes use tabs instead of the boolean disclosure wrapper')
+assert(basisTemplate.includes('presentation.article.completeExplanation.limitRows'),
+  'the full reading panel retains the complete explanation fields')
+
 const appStyles = fs.readFileSync(path.join(root, 'app.wxss'), 'utf8')
 assert.ok(appStyles.startsWith('@import "styles/disclosure-motion.wxss";'), 'the shared motion style loads globally')
 const motionStyles = fs.readFileSync(path.join(root, 'styles/disclosure-motion.wxss'), 'utf8')
@@ -74,4 +77,4 @@ assert.match(motionStyles, /\.disclosure-motion-inner\{min-height:0;overflow:hid
 assert.match(motionStyles, /\.disclosure-motion:not\(\.disclosure-motion-open\)\{pointer-events:none\}/)
 assert.match(motionStyles, /prefers-reduced-motion:reduce\)\{\.disclosure-motion\{transition:none!important\}\}/)
 
-console.log('Disclosure motion regression checks passed (all six boolean sections, content preservation, accessibility state, and reduced motion).')
+console.log('Disclosure motion regression checks passed (five boolean sections, basis reading tabs, accessibility state, and reduced motion).')

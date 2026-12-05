@@ -33,14 +33,27 @@ const stats = { values: 0 }
 for (const frozen of baseline.tools) {
   const current = getTool(frozen.id)
   assert(current, `Tool disappeared: ${frozen.id}`)
-  assertBaselineValues(frozen, {
+  const expectedSvgSrc = `/pages/basis/assets/${frozen.id}.svg`
+  const expectedPngFallbackSrc = `/pages/basis/assets/${frozen.id}.png`
+  const presentation = buildBasisPresentation(current)
+  assert.equal(frozen.presentation.figure.src, expectedPngFallbackSrc,
+    `${frozen.id}: the frozen baseline keeps the pre-SVG PNG path`)
+  assert.equal(presentation.figure.src, expectedSvgSrc,
+    `${frozen.id}: the single intentional content-path change is PNG to SVG`)
+  assert.equal(presentation.figure.fallbackSrc, expectedPngFallbackSrc,
+    `${frozen.id}: the SVG fallback stays on the same-name local PNG`)
+  assert(fs.existsSync(path.join(root, expectedSvgSrc.slice(1))), `${frozen.id}: local SVG source exists`)
+  assert(fs.existsSync(path.join(root, expectedPngFallbackSrc.slice(1))), `${frozen.id}: local PNG fallback exists`)
+  const comparisonBaseline = JSON.parse(JSON.stringify(frozen))
+  comparisonBaseline.presentation.figure.src = expectedSvgSrc
+  assertBaselineValues(comparisonBaseline, {
     id: frozen.id,
     title: current.title,
     category: current.category,
     route: current.path,
     icon: current.icon,
     basis: current.basis,
-    presentation: buildBasisPresentation(current),
+    presentation,
   }, `tool:${frozen.id}`, stats)
 }
 

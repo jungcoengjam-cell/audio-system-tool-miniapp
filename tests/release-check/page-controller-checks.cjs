@@ -2760,15 +2760,15 @@ function createPageControllerChecks(context) {
       assert.strictEqual(item.title, toolRegistry.getTool(item.id).title)
     })
     const indexWxml = fs.readFileSync(path.join(root, 'pages/index/index.wxml'), 'utf8')
-    assert(indexWxml.includes('wx:for="{{basisTools}}"') && indexWxml.includes('url="{{item.path}}"'))
-    assert(indexWxml.includes('{{item.title}}') && indexWxml.includes('{{item.subject}}')
-      && indexWxml.includes('{{item.summary}}') && indexWxml.includes('查看图解与说明'))
-    assert(!indexWxml.includes('item.category') && !indexWxml.includes('home-basis-category'), '依据目录不应显示右上角分类标签')
+    assert(indexWxml.includes('wx:for="{{basisGroups}}"') && indexWxml.includes('wx:for="{{group.tools}}"')
+      && indexWxml.includes('class="basis-category-group"') && indexWxml.includes('{{group.category}}')
+      && indexWxml.includes('url="{{tool.path}}"'), '依据目录按类别分组并保留入口路径')
     assert(!indexWxml.includes('knowledgeItems') && !indexWxml.includes('知识文章'))
     const indexWxss = fs.readFileSync(path.join(root, 'pages/index/index.wxss'), 'utf8')
     assert(indexWxss.includes('@import "../../styles/homepage.wxss"'))
     assert(indexWxss.includes('.home-basis-row') && indexWxss.includes('var(--theme-surface)')
       && indexWxss.includes('prefers-reduced-motion'))
+
     assert.strictEqual(storage.get('audioTool.primaryTab.v1'), 'basis', '依据页显示时应记录依据主标签')
     if (previousGetApp === undefined) delete global.getApp
     else global.getApp = previousGetApp

@@ -9,6 +9,9 @@ const root = path.resolve(__dirname, '../..')
 const sourceDir = path.join(__dirname, 'diagrams')
 const assetDir = path.join(root, 'pages/basis/assets')
 const ids = ['cable', 'gainStructure', 'limiter', 'spl', 'camera', 'ledScreen']
+const renderWidth = 750
+const renderHeight = 560
+const paletteSize = 120
 
 function pngChunks(buffer) {
   const chunks = []
@@ -62,7 +65,7 @@ function decodeRgbPng(buffer) {
   return { width, height, channels, pixels }
 }
 
-function makePalette(pixels, channels, count = 120) {
+function makePalette(pixels, channels, count = paletteSize) {
   const histogram = new Map()
   for (let offset = 0; offset < pixels.length; offset += channels) {
     const key = pixels[offset] * 65536 + pixels[offset + 1] * 256 + pixels[offset + 2]
@@ -185,35 +188,39 @@ async function main() {
   const browser = await launch()
   const outputs = []
   try {
-    await browser.viewport(750, 560, 'light')
+    fs.mkdirSync(assetDir, { recursive: true })
+    await browser.viewport(renderWidth, renderHeight, 'light')
     for (const id of ids) {
-      if (!fs.existsSync(path.join(sourceDir, id + '.svg'))) throw new Error('Missing editable SVG source: ' + id)
+      const sourceSvg = path.join(sourceDir, id + '.svg')
+      if (!fs.existsSync(sourceSvg)) throw new Error('Missing editable SVG source: ' + id)
+      const runtimeSvg = path.join(assetDir, id + '.svg')
+      fs.copyFileSync(sourceSvg, runtimeSvg)
       const url = `http://127.0.0.1:${browser.port}/tests/basis-editorial-2026-10-28/render.html?id=${id}`
       await browser.send('Page.navigate', { url })
       let image
       for (let attempt = 0; attempt < 80; attempt += 1) {
-        image = await browser.evaluate('(() => { const node=document.querySelector("#illustration"); return node && {complete:node.complete,width:node.naturalWidth,height:node.naturalHeight} })()')
-        if (image && image.complete && image.width === 750 && image.height === 560) break
+        image = await browser.evaluate('(() => { const node=document.querySelector("#illustration"); const box=node && node.getBoundingClientRect(); return node && {complete:node.complete,width:box.width,height:box.height,naturalWidth:node.naturalWidth,naturalHeight:node.naturalHeight} })()')
+        if (image && image.complete && image.width === renderWidth && image.height === renderHeight && image.naturalWidth > 0 && image.naturalHeight > 0) break
         await delay(50)
       }
-      if (!image || !image.complete || image.width !== 750 || image.height !== 560) {
-        throw new Error(id + ' SVG did not render at 750 × 560: ' + JSON.stringify(image))
+      if (!image || !image.complete || image.width !== renderWidth || image.height !== renderHeight || !image.naturalWidth || !image.naturalHeight) {
+        throw new Error(id + ' SVG did not render at ' + renderWidth + ' × ' + renderHeight + ': ' + JSON.stringify(image))
       }
       const screenshot = await browser.send('Page.captureScreenshot', {
         format: 'png',
         fromSurface: true,
         captureBeyondViewport: false,
-        clip: { x: 0, y: 0, width: 750, height: 560, scale: 1 },
+        clip: { x: 0, y: 0, width: renderWidth, height: renderHeight, scale: 1 },
       })
       const file = path.join(assetDir, id + '.png')
       const bytes = quantizePng(Buffer.from(screenshot.data, 'base64'))
       fs.writeFileSync(file, bytes)
-      outputs.push({ name: path.basename(file), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), bytes: bytes.length })
+      outputs.push({ name: path.basename(file), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), pngBytes: bytes.length, svgBytes: fs.statSync(runtimeSvg).size })
     }
   } finally {
     await browser.close()
   }
-  console.log(JSON.stringify({ outputDir: assetDir, outputs, totalBytes: outputs.reduce((sum, item) => sum + item.bytes, 0) }, null, 2))
+  console.log(JSON.stringify({ sourceDir, outputDir: assetDir, pngRenderSize: renderWidth + ' × ' + renderHeight, svgIntrinsicSize: '1800 × 1344', paletteSize, outputs, totalPngBytes: outputs.reduce((sum, item) => sum + item.pngBytes, 0), totalSvgBytes: outputs.reduce((sum, item) => sum + item.svgBytes, 0), totalAssetBytes: outputs.reduce((sum, item) => sum + item.pngBytes + item.svgBytes, 0) }, null, 2))
 }
 
 main().catch((error) => {

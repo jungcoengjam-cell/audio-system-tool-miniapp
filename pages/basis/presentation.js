@@ -48,9 +48,15 @@ function splitMethodGroup(text) {
   return { lead: '', equation: '' }
 }
 
+function formulaDisplayText(text) {
+  // Zero-width break opportunities follow operators in the display copy only;
+  // `text` remains the exact source expression for labels and auditing.
+  return String(text).replace(/([=+−×÷;])/g, '$1\u200b')
+}
+
 // These markers split only presentation nodes; they never replace source copy.
-// Keep complete expressions together in the horizontal formula strip, then
-// reassemble each row by concatenating `segments[].text` in order.
+// Each marked expression remains intact in `text`; only `displayText` adds
+// invisible break opportunities so narrow screens can wrap at operators.
 const FORMULA_MARKERS = Object.freeze({
   quickMethod: Object.freeze({
     cable: ['P表=总功率×1.5', 'P[kW]=P表[W]÷1000', 'L[km]=距离[m]÷1000', 'S≥P×L×5'],
@@ -135,7 +141,8 @@ function splitMarkedText(text, markers = []) {
     while (range.end < text.length && /[，、,；。]/.test(text[range.end])) range.end += 1
     if (range.start > cursor) segments.push({ type: 'text', text: text.slice(cursor, range.start) })
     if (range.end > cursor) {
-      segments.push({ type: 'formula', text: text.slice(Math.max(cursor, range.start), range.end) })
+      const formulaText = text.slice(Math.max(cursor, range.start), range.end)
+      segments.push({ type: 'formula', text: formulaText, displayText: formulaDisplayText(formulaText) })
       cursor = range.end
     }
   }
@@ -290,7 +297,8 @@ function buildBasisPresentation(tool) {
     limitRows: splitLimits(basis.limits).map((text, index) => ({ number: index + 1, text })),
     quick,
     figure: quick ? {
-      src: '/pages/basis/assets/' + tool.id + '.png',
+      src: '/pages/basis/assets/' + tool.id + '.svg',
+      fallbackSrc: '/pages/basis/assets/' + tool.id + '.png',
       alt: quick.figureAlt,
       caption: quick.figureCaption,
     } : null,

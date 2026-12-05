@@ -5,7 +5,7 @@
       <view class="home-empty-copy">请从计算依据目录重新选择工具。</view>
     </view>
 
-    <block wx:else>
+    <block wx:elif="{{basisTool && presentation}}">
       <view class="basis-detail-heading">
         <view class="basis-detail-heading-main">
           <view class="basis-detail-icon-wrap"><image class="basis-detail-icon" src="{{basisTool.icon}}" mode="aspectFit" aria-hidden="true" /></view>
@@ -14,137 +14,147 @@
             <view class="basis-detail-kicker">{{basisTool.category}} · 计算依据</view>
           </view>
         </view>
-        <view class="basis-detail-subtitle">{{presentation.quick.purpose}}</view>
       </view>
 
-      <view class="home-panel basis-section basis-figure-panel">
-        <view class="basis-section-heading">
-          <view class="home-section-title"><text class="basis-section-index">01</text>计算示意</view>
-        </view>
-        <image class="basis-figure" src="{{presentation.figure.src}}" mode="widthFix" aria-label="{{presentation.figure.alt}}" />
-        <view class="basis-figure-caption">{{presentation.figure.caption}}</view>
+      <view id="basis-reading-tabs" class="basis-detail-tabs" role="tablist" aria-label="计算依据阅读方式">
+        <button id="basis-tab-quick" class="basis-detail-tab {{activeTab == 'quick' ? 'basis-detail-tab-active' : ''}}" bindtap="selectReadingTab" data-reading-tab="quick" role="tab" aria-selected="{{activeTab == 'quick'}}">速查</button>
+        <button id="basis-tab-figure" class="basis-detail-tab {{activeTab == 'figure' ? 'basis-detail-tab-active' : ''}}" bindtap="selectReadingTab" data-reading-tab="figure" role="tab" aria-selected="{{activeTab == 'figure'}}">图解</button>
+        <button id="basis-tab-full" class="basis-detail-tab {{activeTab == 'full' ? 'basis-detail-tab-active' : ''}}" bindtap="selectReadingTab" data-reading-tab="full" role="tab" aria-selected="{{activeTab == 'full'}}">详解</button>
       </view>
 
-      <view class="home-panel basis-section basis-method-panel">
-        <view class="home-section-title"><text class="basis-section-index">02</text>关键计算关系</view>
-        <view class="basis-formula-hint">长公式可左右滑动阅读</view>
-        <view class="basis-copy-flow basis-quick-method" data-basis-field="quickMethod">
-          <view wx:for="{{presentation.article.quickMethodRows}}" wx:key="id" class="basis-copy-paragraph">
-            <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-              <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-              <scroll-view wx:else class="basis-formula-scroll" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-              </scroll-view>
-            </block>
-          </view>
-        </view>
-        <view class="basis-parameter-table">
-          <view wx:for="{{presentation.article.quickParameterRows}}" wx:key="id" class="basis-parameter">
-            <view class="basis-parameter-label">{{item.label}}</view>
-            <view class="basis-parameter-value">
-              <view wx:for="{{item.valueRows}}" wx:for-item="valueRow" wx:key="id" class="basis-copy-paragraph">
-                <block wx:for="{{valueRow.segments}}" wx:for-item="segment" wx:key="id">
-                  <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                  <scroll-view wx:else class="basis-formula-scroll basis-formula-scroll-compact" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                    <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-                  </scroll-view>
-                </block>
-              </view>
-            </view>
-          </view>
-        </view>
-      </view>
+      <view wx:if="{{activeTab == 'quick'}}" id="basis-panel-quick" class="basis-detail-panel basis-quick-panel" data-reading-panel="quick" role="tabpanel" aria-labelledby="basis-tab-quick">
+        <view class="basis-purpose">{{presentation.quick.purpose}}</view>
 
-      <view class="home-panel basis-section basis-source-panel">
-        <view class="basis-reference-block">
-          <view class="basis-reference-title">来源</view>
-          <view class="basis-copy-flow basis-reference-copy" data-basis-field="quickSource">
-            <view wx:for="{{presentation.article.quickSourceRows}}" wx:key="id" class="basis-copy-paragraph">
+        <view class="basis-reading-section basis-relations-section">
+          <view class="basis-reading-title">关键计算关系</view>
+          <view class="basis-equation-box basis-copy-flow" data-basis-field="quickMethod">
+            <view wx:for="{{presentation.article.quickMethodRows}}" wx:key="id" class="basis-copy-paragraph basis-equation-row">
               <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
                 <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                <scroll-view wx:else class="basis-formula-scroll basis-formula-scroll-compact" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                  <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-                </scroll-view>
+                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
               </block>
             </view>
           </view>
         </view>
-        <view class="basis-limit-block">
-          <view class="basis-reference-title">关键边界</view>
-          <view class="basis-reference-copy">{{presentation.quick.limit}}</view>
-        </view>
-      </view>
 
-      <button class="home-secondary-button basis-full-toggle" bindtap="toggleFullExplanation" hover-class="home-pressed" aria-expanded="{{showFullExplanation}}" aria-controls="basis-full-content">
-        {{showFullExplanation ? '收起完整计算说明' : '展开完整计算说明'}}
-      </button>
-
-      <view id="basis-full-content" class="disclosure-motion {{showFullExplanation ? 'disclosure-motion-open' : ''}}" aria-hidden="{{!showFullExplanation}}">
-        <view class="disclosure-motion-inner">
-          <view class="home-panel basis-section basis-full-panel">
-            <view class="home-section-title"><text class="basis-section-index">03</text>完整计算说明</view>
-            <view class="basis-full-field">
-              <view class="basis-full-label">计算用途</view>
-              <view class="basis-full-copy" data-basis-field="what">{{presentation.completeExplanation.what}}</view>
-            </view>
-            <view class="basis-full-field">
-              <view class="basis-full-label">方法与公式</view>
-              <view class="basis-copy-flow basis-full-copy" data-basis-field="method">
-                <view wx:for="{{presentation.article.completeExplanation.methodRows}}" wx:key="id" class="basis-copy-paragraph">
-                  <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+        <view wx:if="{{presentation.article.quickParameterRows.length}}" class="basis-reading-section">
+          <view class="basis-reading-title">参数与单位</view>
+          <view class="basis-parameter-table">
+            <view wx:for="{{presentation.article.quickParameterRows}}" wx:key="id" class="basis-parameter">
+              <view class="basis-parameter-label">{{item.label}}</view>
+              <view class="basis-parameter-value">
+                <view wx:for="{{item.valueRows}}" wx:for-item="valueRow" wx:key="id" class="basis-copy-paragraph">
+                  <block wx:for="{{valueRow.segments}}" wx:for-item="segment" wx:key="id">
                     <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                    <scroll-view wx:else class="basis-formula-scroll" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                      <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-                    </scroll-view>
-                  </block>
-                </view>
-              </view>
-            </view>
-            <view class="basis-full-field">
-              <view class="basis-full-label">参数与单位</view>
-              <view class="basis-copy-flow basis-full-copy" data-basis-field="inputs">
-                <view wx:for="{{presentation.article.completeExplanation.inputRows}}" wx:key="id" class="basis-copy-paragraph">
-                  <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                    <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                    <scroll-view wx:else class="basis-formula-scroll basis-formula-scroll-compact" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                      <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-                    </scroll-view>
-                  </block>
-                </view>
-              </view>
-            </view>
-            <view class="basis-full-field">
-              <view class="basis-full-label">来源</view>
-              <view class="basis-copy-flow basis-full-copy basis-full-reference-copy" data-basis-field="sourceSummary">
-                <view wx:for="{{presentation.article.completeExplanation.sourceRows}}" wx:key="id" class="basis-copy-paragraph">
-                  <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                    <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                    <scroll-view wx:else class="basis-formula-scroll basis-formula-scroll-compact" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                      <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-                    </scroll-view>
-                  </block>
-                </view>
-              </view>
-            </view>
-            <view class="basis-full-field basis-full-field-last">
-              <view class="basis-full-label">适用边界</view>
-              <view class="basis-copy-flow basis-full-copy" data-basis-field="limits">
-                <view wx:for="{{presentation.article.completeExplanation.limitRows}}" wx:key="id" class="basis-copy-paragraph">
-                  <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                    <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                    <scroll-view wx:else class="basis-formula-scroll basis-formula-scroll-compact" scroll-x="true" show-scrollbar="{{false}}" aria-label="{{segment.text}}">
-                      <view class="basis-formula-row"><text class="basis-formula-text" data-basis-formula-id="{{segment.id}}">{{segment.text}}</text></view>
-                    </scroll-view>
+                    <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
                   </block>
                 </view>
               </view>
             </view>
           </view>
         </view>
+
+        <view class="basis-reading-section basis-source-section">
+          <view class="basis-reference-block">
+            <view class="basis-reading-title">来源</view>
+            <view class="basis-copy-flow basis-reference-copy" data-basis-field="quickSource">
+              <view wx:for="{{presentation.article.quickSourceRows}}" wx:key="id" class="basis-copy-paragraph">
+                <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+                  <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
+                  <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+                </block>
+              </view>
+            </view>
+          </view>
+          <view class="basis-limit-block">
+            <view class="basis-reading-title">关键边界</view>
+            <view class="basis-reference-copy">{{presentation.quick.limit}}</view>
+          </view>
+        </view>
       </view>
 
-      <button wx:if="{{basisTool}}" class="home-primary-button basis-open-button" bindtap="openTool" hover-class="home-pressed">打开{{basisTool.title}}工具</button>
+      <view wx:if="{{activeTab == 'figure'}}" id="basis-panel-figure" class="basis-detail-panel basis-figure-tab-panel" data-reading-panel="figure" role="tabpanel" aria-labelledby="basis-tab-figure">
+        <view wx:if="{{presentation.figure}}" class="basis-reading-section basis-figure-section">
+          <view class="basis-reading-title">计算示意</view>
+          <view wx:if="{{!figureImageFailed && !figureZoomOpen}}" class="basis-figure-image-button" bindtap="openFigureZoom" hover-class="home-pressed" role="button" aria-label="{{presentation.figure.alt}}；点击图片全屏查看，双指缩放并拖动">
+            <image class="basis-figure" src="{{figureSrc}}" data-image-src="{{figureSrc}}" mode="widthFix" binderror="onFigureImageError" aria-hidden="true" />
+          </view>
+          <view wx:if="{{figureImageFailed}}" class="basis-figure-error" aria-live="polite">图示暂时无法加载</view>
+          <view class="basis-figure-caption">{{presentation.figure.caption}}</view>
+          <view class="basis-figure-hint">点击图片全屏查看 · 双指缩放 · 拖动查看</view>
+          <button wx:if="{{figureImageFailed}}" class="home-secondary-button basis-figure-retry" bindtap="retryFigureImage">重新加载图示</button>
+        </view>
+        <view wx:else class="home-empty-state basis-figure-empty">
+          <view class="home-empty-title">暂未提供图示</view>
+          <view class="home-empty-copy">可以查看速查公式与完整计算说明。</view>
+        </view>
+      </view>
+
+      <view wx:if="{{activeTab == 'full'}}" id="basis-panel-full" class="basis-detail-panel basis-full-panel" data-reading-panel="full" role="tabpanel" aria-labelledby="basis-tab-full">
+        <view class="basis-full-field">
+          <view class="basis-full-label">计算用途</view>
+          <view class="basis-full-copy" data-basis-field="what">{{presentation.completeExplanation.what}}</view>
+        </view>
+        <view class="basis-full-field">
+          <view class="basis-full-label">方法与公式</view>
+          <view class="basis-copy-flow basis-full-copy" data-basis-field="method">
+            <view wx:for="{{presentation.article.completeExplanation.methodRows}}" wx:key="id" class="basis-copy-paragraph">
+              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
+                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+              </block>
+            </view>
+          </view>
+        </view>
+        <view class="basis-full-field">
+          <view class="basis-full-label">参数与单位</view>
+          <view class="basis-copy-flow basis-full-copy" data-basis-field="inputs">
+            <view wx:for="{{presentation.article.completeExplanation.inputRows}}" wx:key="id" class="basis-copy-paragraph">
+              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
+                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+              </block>
+            </view>
+          </view>
+        </view>
+        <view class="basis-full-field">
+          <view class="basis-full-label">来源</view>
+          <view class="basis-copy-flow basis-full-copy basis-full-reference-copy" data-basis-field="sourceSummary">
+            <view wx:for="{{presentation.article.completeExplanation.sourceRows}}" wx:key="id" class="basis-copy-paragraph">
+              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
+                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+              </block>
+            </view>
+          </view>
+        </view>
+        <view class="basis-full-field basis-full-field-last">
+          <view class="basis-full-label">适用边界</view>
+          <view class="basis-copy-flow basis-full-copy" data-basis-field="limits">
+            <view wx:for="{{presentation.article.completeExplanation.limitRows}}" wx:key="id" class="basis-copy-paragraph">
+              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
+                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+              </block>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <button class="home-primary-button basis-open-button" bindtap="openTool" hover-class="home-pressed" aria-label="打开{{basisTool.title}}工具">打开{{basisTool.title}}工具</button>
       <view class="home-bottom-space"></view>
     </block>
   </view>
 </scroll-view>
+
+<page-container id="basis-figure-viewer" class="basis-figure-viewer" show="{{figureZoomOpen}}" position="center" round="{{false}}" overlay="{{false}}" duration="180" close-on-slide-down="{{false}}" bindafterenter="onFigureViewerAfterEnter" bindbeforeleave="onFigureViewerBeforeLeave" custom-style="width:100vw;height:100vh;padding:0;background:transparent;border-radius:0;">
+  <view wx:if="{{figureZoomOpen}}" class="basis-zoom-shell">
+    <view id="basis-zoom-stage" class="basis-zoom-stage" bindtap="onFigureViewerTap" bindtouchstart="onFigureViewerTouchStart" bindtouchmove="onFigureViewerTouchMove" bindtouchcancel="onFigureViewerTouchCancel">
+      <movable-area wx:if="{{figureZoomFrame}}" class="basis-zoom-area" style="width:{{figureZoomFrame.areaWidth}}px;height:{{figureZoomFrame.areaHeight}}px;" scale-area>
+        <movable-view id="basis-zoom-view" class="basis-zoom-content" style="width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;" x="{{figureZoomFrame.x}}" y="{{figureZoomFrame.y}}" direction="all" scale="{{true}}" scale-min="1" scale-max="4" scale-value="1" aria-label="{{presentation.figure.alt}}；单击关闭，双指缩放并拖动查看">
+          <image class="basis-zoom-image" src="{{figureSrc}}" data-image-src="{{figureSrc}}" style="width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;" mode="aspectFit" binderror="onFigureImageError" aria-label="{{presentation.figure.alt}}" />
+        </movable-view>
+      </movable-area>
+    </view>
+  </view>
+</page-container>

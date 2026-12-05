@@ -9,6 +9,18 @@ const { buildBasisPresentation } = require('../pages/basis/presentation')
 const root = path.resolve(__dirname, '..')
 const wxml = fs.readFileSync(path.join(root, 'pages/basis/detail.wxml'), 'utf8')
 const wxss = fs.readFileSync(path.join(root, 'pages/basis/detail.wxss'), 'utf8')
+const detailJs = fs.readFileSync(path.join(root, 'pages/basis/detail.js'), 'utf8')
+
+function styleDeclarations(source, selector) {
+  const rule = [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .find(([, selectors]) => selectors.split(',').some((part) => part.trim() === selector))
+  assert.ok(rule, `missing style rule for ${selector}`)
+  return Object.fromEntries(rule[2].split(';').map((declaration) => declaration.trim())
+    .filter(Boolean).map((declaration) => {
+      const colon = declaration.indexOf(':')
+      return [declaration.slice(0, colon).trim(), declaration.slice(colon + 1).trim()]
+    }))
+}
 
 function joinRows(rows) {
   return rows.flatMap((row) => row.segments.map((segment) => segment.text)).join('')
@@ -20,9 +32,32 @@ function formulaSegments(rows) {
 
 assert.equal(BASIS_TOOLS.length, 6, 'the editorial template still covers the six calculation basis articles')
 
+let diagramAssetBytes = 0
 for (const tool of BASIS_TOOLS) {
   const basisTool = getBasisTool(tool.id)
   const presentation = buildBasisPresentation(basisTool)
+  const svgSource = `/pages/basis/assets/${tool.id}.svg`
+  const pngFallbackSource = `/pages/basis/assets/${tool.id}.png`
+  assert.equal(presentation.figure.src, svgSource, `${tool.id} figure uses its bundled SVG as the normal source`)
+  assert.equal(presentation.figure.fallbackSrc, pngFallbackSource,
+    `${tool.id} SVG fallback keeps its same-name bundled PNG`)
+  const figureSvgPath = path.join(root, svgSource.slice(1))
+  const figurePngPath = path.join(root, pngFallbackSource.slice(1))
+  const figureSvg = fs.readFileSync(figureSvgPath)
+  const figurePng = fs.readFileSync(figurePngPath)
+  const diagramSource = fs.readFileSync(path.join(root, 'tests/basis-editorial-2026-10-28/diagrams', `${tool.id}.svg`))
+  assert.deepEqual(figureSvg, diagramSource, `${tool.id} packaged SVG is copied from the authored vector source`)
+  const svgTag = /^<svg\b([^>]*)>/.exec(figureSvg.toString('utf8'))?.[1] || ''
+  assert.match(svgTag, /\bwidth="1800"/, `${tool.id} SVG intrinsic width stays high density`)
+  assert.match(svgTag, /\bheight="1344"/, `${tool.id} SVG intrinsic height stays high density`)
+  assert.match(svgTag, /\bviewBox="0 0 750 560"/, `${tool.id} SVG keeps the authored 750×560 viewBox`)
+  assert.deepEqual(figurePng.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    `${tool.id} fallback remains a valid PNG`)
+  const figureWidth = figurePng.readUInt32BE(16)
+  const figureHeight = figurePng.readUInt32BE(20)
+  assert.equal(figureWidth, 750, `${tool.id} fallback PNG width matches the original layout size`)
+  assert.equal(figureHeight, 560, `${tool.id} fallback PNG height matches the original layout size`)
+  diagramAssetBytes += figureSvg.length + figurePng.length
   const complete = presentation.completeExplanation
   assert.deepEqual(Object.keys(complete), ['what', 'method', 'inputs', 'sourceSummary', 'limits'],
     `${tool.id} keeps the original completeExplanation object shape`)
@@ -63,42 +98,96 @@ for (const tool of BASIS_TOOLS) {
   assert.ok(allFormulaSegments.length > 0, `${tool.id} keeps marked formula spans in the formula presentation`)
   assert.equal(new Set(allFormulaSegments.map((segment) => segment.id)).size, allFormulaSegments.length,
     `${tool.id} formula IDs are unique across the visible article`)
+  for (const segment of allFormulaSegments) {
+    assert.equal(segment.displayText.replace(/\u200b/g, ''), segment.text,
+      `${tool.id} ${segment.id} display break opportunities preserve the exact formula`)
+  }
 }
+assert(diagramAssetBytes <= 148 * 1024,
+  `six high-density SVGs and their compatibility PNGs stay within 148 KiB (${diagramAssetBytes} B)`)
 
 for (const field of ['what', 'method', 'inputs', 'sourceSummary', 'limits']) {
   assert.ok(wxml.includes(`data-basis-field="${field}"`), `full explanation exposes ${field} for field-level DOM checks`)
 }
-assert.ok(wxml.includes('class="basis-formula-scroll" scroll-x="true"'), 'formula blocks use horizontal scrolling')
+assert.ok(wxml.includes('class="basis-equation-box basis-copy-flow"'), 'quick formula rows remain grouped in the equation panel')
 assert.ok(wxml.includes('data-basis-formula-id="{{segment.id}}"'), 'formula spans expose stable IDs for visual checks')
-assert.ok(wxss.includes('.basis-formula-text{') && /font-size:15px/.test(wxss), 'formula type stays at least 15px')
-assert.ok(/white-space:nowrap/.test(wxss), 'formula text cannot wrap')
-assert.ok(wxss.includes('.basis-full-copy{color:var(--theme-text);font-size:15px;line-height:1.7'),
-  'full explanation body copy keeps readable primary text styling')
-assert.ok(wxss.includes('.basis-full-reference-copy{color:var(--theme-text-secondary)}')
+assert.ok(wxml.includes('aria-label="{{segment.text}}"') && wxml.includes('{{segment.displayText}}'),
+  'formula display uses only a soft-break copy while its accessible label keeps the source text')
+const formulaTextStyle = styleDeclarations(wxss, '.basis-formula-text')
+assert.equal(formulaTextStyle['font-size'], '15px', 'formula type stays at least 15px')
+assert.match(formulaTextStyle['white-space'] || '', /^(normal|pre-wrap)$/)
+assert.notEqual(formulaTextStyle['min-width'], 'max-content',
+  'formula display can use its authored soft-break opportunities within the panel width')
+const formulaFontRules = [...wxss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  .filter(([, selector]) => selector.split(',').some((part) => ['.basis-formula-text', '.basis-equation-row'].includes(part.trim())))
+  .map(([, , declarations]) => /font-size:\s*([\d.]+)px/.exec(declarations))
+  .filter(Boolean)
+assert(formulaFontRules.every(([, size]) => Number(size) >= 15), 'formula typography never drops below 15px at narrow widths')
+const fullCopyStyle = styleDeclarations(wxss, '.basis-full-copy')
+assert.equal(fullCopyStyle.color, 'var(--theme-text)', 'full explanation body copy uses primary text color')
+assert.equal(fullCopyStyle['font-size'], '15px', 'full explanation body copy remains readable at 15px')
+assert.equal(fullCopyStyle['line-height'], '1.7', 'full explanation body copy keeps readable line spacing')
+assert.ok(styleDeclarations(wxss, '.basis-full-reference-copy').color === 'var(--theme-text-secondary)'
   && wxml.includes('basis-full-reference-copy" data-basis-field="sourceSummary"'),
   'the complete source summary keeps secondary text styling')
-assert.ok(wxss.includes('.basis-full-label{margin-bottom:7px;color:var(--theme-accent-text)'),
+assert.equal(styleDeclarations(wxss, '.basis-full-label').color, 'var(--theme-accent-text)',
   'full explanation subheads have a visible accent color hierarchy')
-assert.ok(wxss.includes('.basis-reference-copy{color:var(--theme-text-secondary);font-size:15px;line-height:1.7'),
-  'sources and limits use readable secondary styling')
-assert.ok(wxss.includes('.basis-formula-text{display:inline-block;min-width:max-content;color:var(--theme-accent-text)'),
-  'formula text has a distinct accent hierarchy')
-const formulaScrollRule = wxss.match(/\.basis-formula-scroll\{([^}]+)\}/)?.[1] || ''
-assert.ok(/min-height:48px/.test(formulaScrollRule) && /padding:12px 0/.test(formulaScrollRule),
-  'formula rows keep a readable minimum height with vertical-only spacing')
-const compactFormulaRule = wxss.match(/\.basis-formula-scroll-compact\{([^}]+)\}/)?.[1] || ''
-assert.ok(/min-height:44px/.test(compactFormulaRule) && /padding:10px 0/.test(compactFormulaRule),
-  'compact formula rows keep a 44px minimum and vertical-only spacing')
-assert.ok(!/(?:background|border|border-left|border-radius)\s*:/.test(formulaScrollRule),
-  'formula rows stay text-like without a fill, colored rule, or rounded frame')
-assert.ok(!/(?:background|border|border-left|border-radius)\s*:/.test(compactFormulaRule),
-  'compact formula rows also stay free of box styling')
-assert.ok(wxml.includes('长公式可左右滑动阅读'), 'the formula section explains horizontal scrolling once')
-assert.ok(wxml.includes('class="disclosure-motion {{showFullExplanation ? \'disclosure-motion-open\' : \'\'}}"'),
-  'the existing permanent disclosure wrapper remains in place')
-assert.ok(wxml.includes('aria-hidden="{{!showFullExplanation}}"'), 'collapsed full explanation remains hidden from accessibility navigation')
-assert.ok(wxml.includes('aria-expanded="{{showFullExplanation}}"') && wxml.includes('aria-controls="basis-full-content"'),
-  'the expansion control keeps its accessibility relationship')
+const referenceStyle = styleDeclarations(wxss, '.basis-reference-copy')
+assert.equal(referenceStyle.color, 'var(--theme-text-secondary)', 'sources and limits use secondary text color')
+assert.equal(referenceStyle['font-size'], '15px', 'sources and limits use readable 15px text')
+assert.equal(referenceStyle['line-height'], '1.7', 'sources and limits keep readable line spacing')
+const equationBoxStyle = styleDeclarations(wxss, '.basis-equation-box')
+assert.match(equationBoxStyle.border || '', /var\(--theme-divider\)/)
+assert.equal(equationBoxStyle.background, 'var(--theme-surface)', 'formula rows keep a visible surface hierarchy')
+for (const tab of ['quick', 'figure', 'full']) {
+  const tabMarkup = wxml.split(/\r?\n/).find((line) => line.includes(`data-reading-tab="${tab}"`)) || ''
+  const panelMarkup = wxml.split(/\r?\n/).find((line) => line.includes(`data-reading-panel="${tab}"`)) || ''
+  assert.ok(tabMarkup.includes(`id="basis-tab-${tab}"`) && tabMarkup.includes('role="tab"')
+    && tabMarkup.includes(`aria-selected="{{activeTab == '${tab}'}}"`),
+    `${tab} reading tab keeps its active accessibility state`)
+  assert.ok(panelMarkup.includes(`id="basis-panel-${tab}"`) && panelMarkup.includes('role="tabpanel"')
+    && panelMarkup.includes(`wx:if="{{activeTab == '${tab}'}}"`)
+    && panelMarkup.includes(`aria-labelledby="basis-tab-${tab}"`),
+  `${tab} panel is mounted only while selected and remains labelled by its tab`)
+}
+assert.ok(!wxml.includes('disclosure-motion') && !wxml.includes('toggleFullExplanation'),
+  'the complete explanation is selected as a reading mode rather than a disclosure')
+assert.ok(wxml.includes('class="basis-detail-tabs"') && wxml.includes('class="basis-detail-panel'),
+  'reading modes keep dedicated tab and panel containers')
+assert.ok(wxml.includes('bindtap="openFigureZoom"') && wxml.includes('点击图片全屏查看 · 双指缩放 · 拖动查看'),
+  'the illustration opens a fullscreen image with native pinch and drag gestures')
+const figureImageButtonStart = wxml.indexOf('class="basis-figure-image-button"')
+const figureCaptionStart = wxml.indexOf('class="basis-figure-caption"')
+assert.ok(figureImageButtonStart >= 0 && figureCaptionStart > figureImageButtonStart
+  && !wxml.slice(figureImageButtonStart, figureCaptionStart).includes('basis-figure-caption'))
+assert.equal(styleDeclarations(wxss, '.basis-figure-caption').width, '100%',
+  'the normal figure caption uses the full reading panel width')
+assert.ok(/<page-container\b[^>]*id="basis-figure-viewer"[^>]*show="\{\{figureZoomOpen\}\}"/.test(wxml)
+  && wxml.includes('bindafterenter="onFigureViewerAfterEnter"')
+  && wxml.includes('bindbeforeleave="onFigureViewerBeforeLeave"'),
+  'the in-page viewer measures after entering and returns cleanly on native dismissal')
+assert.ok(/<view\b[^>]*id="basis-zoom-stage"[^>]*class="basis-zoom-stage"/.test(wxml)
+  && wxml.includes('bindtouchstart="onFigureViewerTouchStart"')
+  && wxml.includes('bindtouchmove="onFigureViewerTouchMove"')
+  && wxml.includes('bindtouchcancel="onFigureViewerTouchCancel"'),
+  'the ordinary viewer stage records gestures without consuming native movable events')
+assert.ok(/<movable-area\b[^>]*class="basis-zoom-area"[^>]*style="width:\{\{figureZoomFrame\.areaWidth\}\}px;height:\{\{figureZoomFrame\.areaHeight\}\}px;"[^>]*scale-area/.test(wxml)
+  && /<movable-view\b[^>]*class="basis-zoom-content"[^>]*direction="all"[^>]*scale=/.test(wxml)
+  && wxml.includes('scale-min="1"') && wxml.includes('scale-max="4"')
+  && wxml.includes('width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;')
+  && wxml.includes('bindtap="onFigureViewerTap"')
+  && wxml.includes('aria-label="{{presentation.figure.alt}}；单击关闭，双指缩放并拖动查看"'),
+  'the image and native movable-view use explicit measured sizes and tap-to-close accessibility')
+assert.ok(!/id="basis-zoom-(close|scale|reset)"/.test(wxml)
+  && !wxml.includes('basis-zoom-header') && !wxml.includes('basis-zoom-footer')
+  && !wxml.includes('basis-zoom-caption')
+  && !detailJs.includes('zoomFigure') && !detailJs.includes('resetFigureZoom'),
+  'the fullscreen view contains only the image, without buttons, title, or repeated caption')
+assert.ok(!wxml.includes('bindscale=') && !detailJs.includes('onFigureZoomScale'),
+  'pinch gestures do not dispatch high-frequency state updates')
+assert.ok(wxml.includes('binderror="onFigureImageError"') && wxml.includes('src="{{figureSrc}}"')
+  && wxml.includes('bindtap="retryFigureImage"'),
+  'the SVG and PNG fallback share decode-error handling and the failed image can be retried')
 assert.ok(wxml.includes('bindtap="openTool"'), 'the open-tool navigation action remains')
 
-console.log('Basis detail editorial layout checks passed (six tools, exact source reconstruction, formula IDs/scroll styles, disclosure, and navigation).')
+console.log('Basis detail editorial layout checks passed (six tools, source reconstruction, SVG/PNG fallback assets, reading tabs, formula styles, and navigation).')
