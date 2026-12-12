@@ -8,6 +8,7 @@ const Module = require('node:module')
 
 const root = path.resolve(__dirname, '..')
 const adapterPath = require.resolve('../pages/records/report-snapshot-adapter')
+const reportModulesPath = require.resolve('../pages/common/report-modules')
 const adapter = require(adapterPath)
 
 function modulePath(relativePath) {
@@ -18,10 +19,10 @@ const rendererPaths = [
   'pages/limiter/limiter-report.js',
   'pages/spl/spl-report.js',
   'pages/cable/cable-report.js',
-  'pages/camera/camera-report.js',
-  'pages/led-screen/report.js',
-  'pages/gain-structure/gain-report.js',
-  'pages/dmx-layout/layout-renderer.js',
+  'pages/common/camera-report.js',
+  'pages/common/led-report.js',
+  'pages/common/gain-report.js',
+  'pages/common/layout-renderer.js',
 ]
 
 rendererPaths.forEach((relativePath) => {
@@ -73,7 +74,7 @@ const measureContext = {
 const load = Module._load
 let interceptedLoads = 0
 Module._load = function (request, parent, isMain) {
-  if (parent && parent.filename === adapterPath && request === '../limiter/limiter-report') {
+  if (parent && parent.filename === reportModulesPath && request === '../limiter/limiter-report') {
     interceptedLoads += 1
     throw new Error('fixture: limiter renderer failed to load')
   }
@@ -116,8 +117,8 @@ const unrelatedPaths = [
   'utils/dmx-address.js',
   'utils/led-screen.js',
   'utils/spl.js',
-  'pages/camera/preview-renderer.js',
-  'pages/dmx-layout/layout-model.js',
+  'pages/common/preview-renderer.js',
+  'pages/common/layout-model.js',
 ]
 unrelatedPaths.forEach((relativePath) => {
   assert.equal(require.cache[modulePath(relativePath)], undefined,

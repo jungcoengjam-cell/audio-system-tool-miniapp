@@ -10,7 +10,7 @@ markToolLoadStage('/pages/dmx-address/dmx-address', 'module')
 } catch (error) {}
 
 const { DMX_UNIVERSE_SIZE, MAX_GROUPS } = require('../../utils/dmx-address')
-const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
+const { printPerformanceSummary, startMeasurement, beginToolLoadProbe, cancelToolLoadProbe } = require('../../utils/performance')
 const { dmxFixtures, stageLightingProductIndex } = require('../../data/stage-lighting')
 const {
 FIXTURE_DETAIL_PAGE_SIZE,
@@ -24,7 +24,8 @@ const { createFixtureCatalog } = require('./fixture-catalog')
 const { createFixturePickerMethods } = require('./fixture-picker')
 const { createDmxAddressResultReportUiMethods } = require('./result-report-ui')
 const records = require('../../utils/records')
-const lightingWorkspace = require('../dmx-layout/lighting-workspace')
+const lightingWorkspace = require('../common/lighting-workspace')
+const { fixtureFingerprint } = lightingWorkspace
 const {
 getLightingViewportMetrics,
 getFixtureSearchScrollMetrics,
@@ -107,15 +108,6 @@ keys: [...checkedFixtureKeys],
 }
 function makeStableId(prefix) {
 return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-}
-function fixtureFingerprint(fixture) {
-return JSON.stringify([
-String(fixture.fixtureModel || ''),
-Number(fixture.channelCount) || 0,
-String(fixture.universeLabel || ''),
-Number(fixture.startAddress) || 0,
-Number(fixture.endAddress) || 0,
-])
 }
 function endAddressText(fixture) {
 return `${fixture.universeLabel}${String(fixture.endAddress).padStart(3, '0')}`
@@ -417,6 +409,7 @@ vibrate('light')
 this.setData({ activeWorkspace: workspace })
 },
 onShow() {
+cancelToolLoadProbe?.('灯具编址')
 nativeImagePreview.onShow(this)
 this._pageVisible = true
 this.resumeDeleteUndoExpiry()
@@ -2233,28 +2226,35 @@ this._fixtureProgressTimer = null
 writeFixtureProgress(this._fixtureProgressSignature, this._checkedFixtureKeys)
 },
 openFixtureLayout() {
-if (!this.prepareToLeavePage()) return
+this.navigateToFixtureLayout(false)
+},
+navigateToFixtureLayout(openExport) {
+const route = '/pages/dmx-layout/dmx-layout'
+beginToolLoadProbe?.(route, '灯具编址')
+if (!this.prepareToLeavePage()) {
+cancelToolLoadProbe?.('灯具编址')
+return
+}
 if (!this._calculationResult?.valid) {
+cancelToolLoadProbe?.('灯具编址')
 wx.showToast({ title: '请先完成有效编址', icon: 'none' })
 return
 }
 this.flushFixtureProgressWrite()
-wx.navigateTo({ url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this._contextId)}` })
+wx.navigateTo({
+url: `${route}?lightingContextId=${encodeURIComponent(this._contextId)}${openExport ? '&openExport=1' : ''}`,
+fail: () => {
+cancelToolLoadProbe?.('灯具编址')
+wx.showToast({ title: '打开失败，请重试', icon: 'none' })
+},
+})
 },
 onHeaderBack() {
 if (!this.prepareToLeavePage()) return
 wx.navigateBack({ delta: 1, fail: () => wx.switchTab({ url: '/pages/index/index' }) })
 },
 onOpenCombinedExport() {
-if (!this.prepareToLeavePage()) return
-if (!this._calculationResult?.valid) {
-wx.showToast({ title: '请先完成有效编址', icon: 'none' })
-return
-}
-this.flushFixtureProgressWrite()
-wx.navigateTo({
-url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this._contextId)}&openExport=1`,
-})
+this.navigateToFixtureLayout(true)
 },
 clearVisibleFixtureSelections() {
 if (!this._calculationResult?.valid) return

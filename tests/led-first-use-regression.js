@@ -198,7 +198,7 @@ function checkRatioFallbackAndDiagramGeometry() {
     fillText: (text, x, y) => drawCalls.push({ text: String(text), x, y }),
     measureText: (text) => ({ width: String(text).length * 9 }),
   }, { get: (target, key) => key in target ? target[key] : () => {} })
-  const report = require('../pages/led-screen/report')
+  const report = require('../pages/common/led-report')
   const payload = report.buildLedScreenReportPayload(fallbackPage.getOutputState())
   const layout = report.buildLedScreenReportLayout(context, payload)
   report.drawLedScreenReport(context, payload, layout)

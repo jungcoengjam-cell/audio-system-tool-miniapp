@@ -1,4 +1,5 @@
 // Project save flow for the spl calculator page.
+const { createProjectSave, captureProjectResult, matchesProjectResult } = require('../common/project-save')
 
 function createSplProjectData() {
   return {
@@ -31,26 +32,11 @@ function createSplProjectData() {
 }
 
 function createSplProjectMethods(runtime = {}) {
-  const { addRecordToProject, createProject, getProjectRecordView, getRecordById, getRecordByPayload, getWorkspaceSnapshot, vibrate, formatProjectSavedAt, SHEET_TRANSITION_DURATION, wx, setTimeout } = runtime
+  const { addRecordToProject, createProject, getProjectRecordView, vibrate, formatProjectSavedAt, SHEET_TRANSITION_DURATION, wx, setTimeout } = runtime
+  const { projectListMethods, readProjectSnapshot, getProjectRecordMetadataState, getProjectKeyboardHeight, getProjectKeyboardField } = createProjectSave(runtime)
   const PROJECT_CONFIG_NAME_LIMIT = 60
 
   const PROJECT_CONFIG_NOTE_LIMIT = 200
-
-  function getProjectKeyboardHeight(event) {
-    const eventHeight = Number(event?.size?.windowHeight)
-    if (Number.isFinite(eventHeight) && eventHeight > 0) return eventHeight
-    try {
-      const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
-      const height = Number(info?.windowHeight)
-      return Number.isFinite(height) && height > 0 ? height : 0
-    } catch (error) {
-      return 0
-    }
-  }
-
-  function getProjectKeyboardField(event) {
-    return event?.currentTarget?.dataset?.projectField || event?.target?.dataset?.projectField || ''
-  }
 
   function getProjectEventNumber(event, key) {
     const raw = event?.currentTarget?.dataset?.[key] ?? event?.target?.dataset?.[key]
@@ -67,30 +53,6 @@ function createSplProjectMethods(runtime = {}) {
     return !page._isUnloaded && page.data?.projectSheetVisible
       && !page.data.projectSheetClosing
       && page.data.projectStep === step && isCurrentProjectKeyboardEvent(page, event)
-  }
-
-  function getProjectRecordMetadataState(payload, projectId, recordId) {
-    const record = (recordId && getRecordById(recordId)) || getRecordByPayload(payload)
-    const linked = Boolean(record?.projectIds?.includes(projectId))
-    const view = linked ? getProjectRecordView(record, projectId) : null
-    const metadata = linked && record?.projectMetadata
-      && typeof record.projectMetadata === 'object' && !Array.isArray(record.projectMetadata)
-      ? record.projectMetadata[projectId]
-      : null
-    return {
-      record,
-      linked,
-      hasProjectMetadata: Boolean(view?.hasProjectMetadata),
-      name: view?.hasProjectMetadata ? String(view.title || '') : String(payload?.title || ''),
-      note: view?.hasProjectMetadata ? String(view.projectNote || '') : '',
-      token: JSON.stringify({
-        recordId: record?.id || '',
-        linked,
-        metadata: metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-          ? { name: metadata.name, note: metadata.note, savedAt: metadata.savedAt }
-          : null,
-      }),
-    }
   }
 
   return {
@@ -113,11 +75,7 @@ function createSplProjectMethods(runtime = {}) {
       vibrate('light')
       this.invalidateProjectSave({ updateView: false })
       this._projectRevision = (this._projectRevision || 0) + 1
-      this._projectSnapshotForSave = {
-        payload: JSON.parse(JSON.stringify(payload)),
-        signature: JSON.stringify(payload),
-        revision: this._inputRevision || 0,
-      }
+      this._projectSnapshotForSave = captureProjectResult(payload, this._inputRevision)
       this._projectConfigNameEdited = false
       this._projectConfigNoteEdited = false
       const lastTarget = this._lastProjectTarget
@@ -165,57 +123,11 @@ function createSplProjectMethods(runtime = {}) {
       this._projectCloseRevision = (this._projectCloseRevision || 0) + 1
     },
 
-    refreshProjects() {
-      let snapshot
-      try { snapshot = getWorkspaceSnapshot({ forceRefresh: true }) } catch (error) { snapshot = null }
-      this._projectSnapshot = snapshot
-      if (!snapshot || snapshot.ok === false) {
-        this.setData({
-          projectLoadState: 'error',
-          projectError: '项目列表读取失败，请重试。',
-          projectItems: [],
-        })
-        return false
-      }
-      this.updateProjectList(snapshot.projects || [])
-      this.setData({ projectLoadState: 'ready', projectError: '' })
-      return true
-    },
-
-    updateProjectList(projects = this._projectSnapshot?.projects || []) {
-      const keyword = String(this.data.projectSearch || '').trim().toLocaleLowerCase()
-      const projectItems = projects
-        .filter((item) => !keyword || item.name.toLocaleLowerCase().includes(keyword))
-        .map(({ id, name }) => ({ id, name }))
-      this.setData({ projectItems })
-    },
+    ...projectListMethods,
 
     onProjectSearch(event) {
       if (!isCurrentProjectInputEvent(this, event, 'select')) return false
-      this.invalidateProjectSave()
-      const projectSearch = String(event?.detail?.value || '')
-      const keyword = projectSearch.trim().toLocaleLowerCase()
-      const projects = this._projectSnapshot?.projects || []
-      const projectItems = projects
-        .filter((item) => !keyword || item.name.toLocaleLowerCase().includes(keyword))
-        .map(({ id, name }) => ({ id, name }))
-      const targetIsVisible = !this.data.projectTargetId
-        || projectItems.some((item) => item.id === this.data.projectTargetId)
-      if (!targetIsVisible) this._lastProjectTarget = null
-      this.setData({
-        projectSearch,
-        projectItems,
-        projectSaveError: targetIsVisible ? '' : '搜索结果已更改，请重新选择可见项目。',
-        ...(!targetIsVisible ? { projectTargetId: '', projectTargetName: '' } : {}),
-      })
-    },
-
-    chooseProject(event) {
-      if (!this.data.projectSheetVisible || this.data.projectStep !== 'select') return false
-      const id = event?.currentTarget?.dataset?.id
-      const isVisible = this.data.projectItems.some((item) => item.id === id)
-      const project = isVisible ? this._projectSnapshot?.projects?.find((item) => item.id === id) : null
-      return project ? this.setProjectTarget(project) : false
+      return projectListMethods.onProjectSearch.call(this, event)
     },
 
     setProjectTarget(project) {
@@ -279,8 +191,7 @@ function createSplProjectMethods(runtime = {}) {
         this.setData({ projectNameError: !name ? '请输入项目名称。' : '项目名称最多 30 个字符。' })
         return false
       }
-      let snapshot
-      try { snapshot = getWorkspaceSnapshot({ forceRefresh: true }) } catch (error) { snapshot = null }
+      const snapshot = readProjectSnapshot()
       if (!snapshot || snapshot.ok === false) {
         this.setData({ projectNameError: '读取项目列表失败，请重试后创建。' })
         return false
@@ -291,8 +202,7 @@ function createSplProjectMethods(runtime = {}) {
         this.setData({ projectNameError: '项目创建失败，请检查本地存储后重试。' })
         return false
       }
-      let refreshed
-      try { refreshed = getWorkspaceSnapshot({ forceRefresh: true }) } catch (error) { refreshed = null }
+      const refreshed = readProjectSnapshot()
       if (!refreshed || refreshed.ok === false) {
         this._projectSnapshot = refreshed
         this.setData({
@@ -386,7 +296,7 @@ function createSplProjectMethods(runtime = {}) {
           || this.data.projectTargetId !== targetId || this.data.projectTargetName !== targetName
           || this.data.projectConfigName !== nameDraft || this.data.projectConfigNote !== noteDraft
           || this._inputRevision !== frozen.revision) return false
-        try { return JSON.stringify(this.getRecordPayload()) === frozen.signature } catch (error) { return false }
+        return matchesProjectResult(this, frozen)
       }
       const releaseOwned = () => {
         if (!isOwned()) return false
@@ -399,8 +309,7 @@ function createSplProjectMethods(runtime = {}) {
         return false
       }
       const readFreshState = () => {
-        let snapshot
-        try { snapshot = getWorkspaceSnapshot({ forceRefresh: true }) } catch (error) { snapshot = null }
+        const snapshot = readProjectSnapshot()
         if (!snapshot || snapshot.ok === false) return { ok: false, message: '读取项目状态失败，请重试。' }
         this._projectSnapshot = snapshot
         const projects = snapshot.projects || []

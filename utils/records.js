@@ -789,13 +789,22 @@ function createProject(name) {
   return writeValue(PROJECTS_KEY, [project, ...projects]) ? project : null
 }
 
-function updateProject(projectId, changes = {}) {
+function updateProject(projectId, changes = {}, onFailure) {
+  const fail = (message) => {
+    onFailure?.(message)
+    return null
+  }
+  storageValueCache.delete(PROJECTS_KEY)
+  storageReadFailures.delete(PROJECTS_KEY)
   const projects = getProjects()
+  if (storageMigrationError || storageReadFailures.has(PROJECTS_KEY)) return fail('项目读取失败，请重试')
   const current = projects.find((project) => project.id === projectId)
-  if (!current) return null
+  if (!current) return fail('项目不存在或已删除')
 
   const name = normalizeText(changes.name === undefined ? current.name : changes.name, 30)
-  if (!name || projects.some((project) => project.id !== projectId && project.name === name)) return null
+  if (!name || projects.some((project) => project.id !== projectId && project.name === name)) {
+    return fail('项目名称为空或已存在')
+  }
 
   const requestedDate = changes.projectDate === undefined ? current.projectDate : changes.projectDate
   const projectDate = /^\d{4}-\d{2}-\d{2}$/.test(String(requestedDate || ''))
@@ -829,7 +838,7 @@ function updateProject(projectId, changes = {}) {
   }
   return writeValue(PROJECTS_KEY, projects.map((project) => (
     project.id === projectId ? updated : project
-  ))) ? updated : null
+  ))) ? updated : fail('项目保存失败，请重试')
 }
 
 function deleteProject(projectId) {

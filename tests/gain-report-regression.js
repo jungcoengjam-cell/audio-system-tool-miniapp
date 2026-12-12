@@ -35,7 +35,7 @@ const {
   calculateResultReportHeight,
   drawResultReport,
   getCanonicalResultNature,
-} = require('../pages/gain-structure/gain-report')
+} = require('../pages/common/gain-report')
 
 function makePage(preferences) {
   storedPreferences = { ...preferences }

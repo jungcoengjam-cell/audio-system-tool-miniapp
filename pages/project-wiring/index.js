@@ -13,6 +13,7 @@ const {
   emptySchedule,
 } = require('../../utils/project-wiring')
 const { buildScheduleSummary } = require('./schedule-summary')
+const { countProjectLines } = require('../common/wiring-display')
 const {
   createProject,
   getProjectWiring,
@@ -542,8 +543,7 @@ const pageDefinition = {
       const projectPickerProjects = projects.filter((project) => project && project.id && project.name).map((project) => ({
         id: String(project.id),
         name: String(project.name),
-        lineCount: Array.isArray(project.wiringSchedule && project.wiringSchedule.lines)
-          ? project.wiringSchedule.lines.length : 0,
+        lineCount: countProjectLines(project),
       }))
       this.setData({ projectPickerLoading: false, projectPickerProjects, projectPickerError: '' })
     }

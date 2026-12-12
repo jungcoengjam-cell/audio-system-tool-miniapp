@@ -1,11 +1,11 @@
-const { createStageGeometry, layoutFixturePoint } = require('../dmx-layout/layout-model')
+const { createStageGeometry, layoutFixturePoint } = require('../common/layout-model')
 const {
   renderStageDiagram,
   wrapExportText,
   estimateExportTextWidth,
   getCanvasTheme,
   LAYOUT_GROUP_COLORS,
-} = require('../dmx-layout/layout-renderer')
+} = require('../common/report-modules').lighting()
 
 function stageScreenPoint(point, view = {}) {
   const scale = Number.isFinite(view.s) && view.s > 0 ? view.s : 1

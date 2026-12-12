@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = path.resolve(__dirname, '../../..')
-const gain = require(path.join(root, 'utils/gain-structure'))
+const gain = require(path.join(root, 'pages/gain-structure/calculation'))
 const limiter = require(path.join(root, 'utils/limiter'))
 const spl = require(path.join(root, 'utils/spl'))
 const camera = require(path.join(root, 'utils/camera-fov'))

@@ -8,13 +8,25 @@
     "pages/projects/recovery",
     "pages/limiter/limiter",
     "pages/spl/spl",
-    "pages/cable/cable",
-    "pages/camera/camera",
-    "pages/led-screen/led-screen",
-    "pages/gain-structure/gain-structure",
-    "pages/dmx-layout/dmx-layout"
+    "pages/cable/cable"
   ],
   "subPackages": [
+    {
+      "root": "pages/camera",
+      "pages": ["camera"]
+    },
+    {
+      "root": "pages/led-screen",
+      "pages": ["led-screen"]
+    },
+    {
+      "root": "pages/dmx-layout",
+      "pages": ["dmx-layout"]
+    },
+    {
+      "root": "pages/gain-structure",
+      "pages": ["gain-structure"]
+    },
     {
       "root": "pages/dmx-address",
       "pages": [
@@ -70,7 +82,10 @@
       "packages": [
         "pages/audio-wiring",
         "pages/project-wiring",
-        "pages/dmx-address"
+        "pages/dmx-address",
+        "pages/camera",
+        "pages/led-screen",
+        "pages/gain-structure"
       ]
     },
     "pages/projects/projects": {
@@ -78,6 +93,14 @@
       "packages": [
         "pages/records"
       ]
+    },
+    "pages/dmx-address/dmx-address": {
+      "network": "wifi",
+      "packages": ["pages/dmx-layout"]
+    },
+    "pages/records/project": {
+      "network": "wifi",
+      "packages": ["pages/dmx-layout"]
     }
   },
   "window": {

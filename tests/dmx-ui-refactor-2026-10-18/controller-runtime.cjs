@@ -20,8 +20,8 @@ function clone(value, seen = new Map()) {
 }
 
 const root = path.resolve(__dirname, '../..')
-const workspace = require('../../pages/dmx-layout/lighting-workspace')
-const model = require('../../pages/dmx-layout/layout-model')
+const workspace = require('../../pages/common/lighting-workspace')
+const model = require('../../pages/common/layout-model')
 const { stageLightingProductIndex } = require('../../data/stage-lighting')
 
 function createRuntime(options = {}) {

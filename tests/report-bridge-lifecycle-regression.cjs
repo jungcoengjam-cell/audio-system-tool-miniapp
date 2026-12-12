@@ -47,8 +47,8 @@ function createBridgeFixture(kind, version) {
     './wiring-photos': wiringPhotos,
   }
   const requireForBridge = (request) => {
-    if (request === '../../utils/report-bridge-lifecycle') {
-      const helperPath = path.join(root, 'utils/report-bridge-lifecycle.js')
+    if (request === '../../utils/report-page-lifecycle') {
+      const helperPath = path.join(root, 'utils/report-page-lifecycle.js')
       const helperSource = fs.readFileSync(helperPath, 'utf8')
       return evaluateCommonJs(context, helperPath, helperSource, () => ({}))
     }
@@ -305,7 +305,7 @@ function createRecordFixture(version) {
     },
   }
   const mocks = {
-    '../../utils/report-bridge-lifecycle': require('../utils/report-bridge-lifecycle'),
+    '../../utils/report-page-lifecycle': require('../utils/report-page-lifecycle'),
     '../../utils/report-canvas': { drawAndExportReport() {} },
     '../../utils/report-drawing': { getExportDimensions() { return {} } },
     '../../utils/haptics': { vibrate() {} },
@@ -379,7 +379,7 @@ assert.deepEqual(recordCurrent.selectionSections, [
   },
   {
     key: 'wiring', title: '接线记录', selectedCount: 1,
-    items: [{ id: 'wire-1', type: 'wiring', checked: true }],
+    totalCount: 1,
     groups: [{
       id: 'wire-1', title: '调音台 → 处理器', spec: '平衡线', selectedCount: 1,
       rows: [{
@@ -438,6 +438,11 @@ if (process.argv.includes('--compare-before')) {
   assert.equal(currentCalls, 1, 'the refactor should reuse the same section build within the selection update')
   assert.deepEqual(current.bridges, before.bridges,
     'bridge event traces and state must match the start-manifest source snapshot')
+  const beforeWiring = beforeRecordsOutput.selectionSections.find((section) => section.key === 'wiring')
+  assert.deepEqual(beforeWiring.items, beforeWiring.groups.flatMap((group) =>
+    group.rows.map(({ id, checked }) => ({ id, type: 'wiring', checked }))))
+  beforeWiring.totalCount = beforeWiring.items.length
+  delete beforeWiring.items
   assert.deepEqual(currentRecordsOutput, beforeRecordsOutput,
     'selection output and selection semantics must match the start-manifest source snapshot')
   console.log('Report bridge lifecycle regression passed (before/current traces match; unused selection section build removed).')

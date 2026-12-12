@@ -61,6 +61,7 @@ Page({
       if (this._toolNavigationPending !== attempt) return
       this._toolNavigationPending = null
       probe('beginToolLoadProbe', '')
+      wx.showToast({ title: '打开失败，请重试', icon: 'none' })
     }
     try { wx.navigateTo({ url: route, fail }) } catch (error) { fail() }
   },

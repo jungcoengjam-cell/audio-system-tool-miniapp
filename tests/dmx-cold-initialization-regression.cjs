@@ -55,7 +55,7 @@ function makePreferences(startAddressText = '1', fixtureCount = '4') {
 }
 
 function seedWorkspace(preferences) {
-  const workspace = require(path.join(repoRoot, 'pages/dmx-layout/lighting-workspace.js'))
+  const workspace = require(path.join(repoRoot, 'pages/common/lighting-workspace.js'))
   const loaded = workspace.readLightingWorkspace()
   assert.equal(loaded.ok, true, `seed workspace read failed: ${loaded.error}`)
   const scheme = workspace.createLightingScheme(preferences)

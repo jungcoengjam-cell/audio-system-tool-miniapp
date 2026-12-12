@@ -8,7 +8,7 @@ const {
   dbuToVoltage,
   resolveStageValue,
   voltageToDbu,
-} = require('../../utils/gain-structure')
+} = require('../../pages/gain-structure/calculation')
 const { amplifiers, speakers } = require('../../data/equipment')
 const { amplifierInputStages } = require('../../data/amplifier-input-stages')
 
@@ -318,7 +318,7 @@ module.exports = ({ test, assert, close, finiteTree }) => {
     close(voltageToDbu(1), 20 * Math.log10(1 / 0.775))
     close(dbuToVoltage(20 * Math.log10(1 / 0.775)), 1)
     close(dbuToVoltage(8.2), 0.775 * (10 ** (8.2 / 20)))
-  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §1–2; utils/gain-structure.js voltageToDbu/dbuToVoltage' })
+  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §1–2; pages/gain-structure/calculation.js voltageToDbu/dbuToVoltage' })
 
   test('gain structure matches the independent DSP alignment arithmetic', () => {
     const result = calculateGainStructure({
@@ -331,17 +331,17 @@ module.exports = ({ test, assert, close, finiteTree }) => {
     close(result.naturalFullPowerDbfs, -18.4)
     close(result.alignedFullPowerDbfs, -6)
     finiteTree(result)
-  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §1–5; utils/gain-structure.js calculateGainStructure' })
+  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §1–5; pages/gain-structure/calculation.js calculateGainStructure' })
 
   test('gain structure rejects zero input voltage rather than returning a valid infinite result', () => {
     const result = calculateGainStructure({ inputStage: { controlType: 'inputSensitivity', unit: 'V', options: [0], defaultValue: 0 } })
     assert.equal(result.valid, false)
-  }, { classification: 'implementation bug', basis: 'utils/gain-structure.js resolveFullPowerInput requires a positive physical voltage', issue: 'AUDIO-GAIN-ZERO-VOLTAGE' })
+  }, { classification: 'implementation bug', basis: 'pages/gain-structure/calculation.js resolveFullPowerInput requires a positive physical voltage', issue: 'AUDIO-GAIN-ZERO-VOLTAGE' })
 
   test('gain structure rejects negative input voltage rather than returning a valid NaN result', () => {
     const result = calculateGainStructure({ inputStage: { controlType: 'inputSensitivity', unit: 'V', options: [-1], defaultValue: -1 } })
     assert.equal(result.valid, false)
-  }, { classification: 'implementation bug', basis: 'utils/gain-structure.js resolveFullPowerInput requires a positive physical voltage', issue: 'AUDIO-GAIN-NEGATIVE-VOLTAGE' })
+  }, { classification: 'implementation bug', basis: 'pages/gain-structure/calculation.js resolveFullPowerInput requires a positive physical voltage', issue: 'AUDIO-GAIN-NEGATIVE-VOLTAGE' })
 
   test('gain structure rejects nonpositive or nonfinite converted sensitivity voltage but accepts valid negative dBu', () => {
     for (const dbu of [-10000, NaN, Infinity, -Infinity]) {
@@ -357,7 +357,7 @@ module.exports = ({ test, assert, close, finiteTree }) => {
       finiteTree(result)
       if (dbu === -6) close(result.recommendedAttenuationDb, 18.4)
     }
-  }, { classification: 'implementation bug', basis: 'utils/gain-structure.js inputSensitivity must validate converted physical voltage; dBu-to-voltage uses 0.775*10^(dBu/20)' })
+  }, { classification: 'implementation bug', basis: 'pages/gain-structure/calculation.js inputSensitivity must validate converted physical voltage; dBu-to-voltage uses 0.775*10^(dBu/20)' })
 
   test('voltage-gain amplifier back-calculates rated input from independent output voltage', () => {
     const result = calculateGainStructure({
@@ -372,7 +372,7 @@ module.exports = ({ test, assert, close, finiteTree }) => {
     close(result.fullPowerInputVoltage, 2)
     close(result.fullPowerInputDbu, 8.23)
     finiteTree(result)
-  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §2.2; utils/gain-structure.js resolveFullPowerInput' })
+  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §2.2; pages/gain-structure/calculation.js resolveFullPowerInput' })
 
   test('gain alignment applies the 0.05 dB deadband on each side', () => {
     const run = (fullPowerInputDbu) => calculateGainStructure({
@@ -383,7 +383,7 @@ module.exports = ({ test, assert, close, finiteTree }) => {
     assert.equal(run(12.351).alignmentMode, 'direct') // 0.049 dB above threshold.
     assert.equal(run(12.449).alignmentMode, 'direct') // 0.049 dB below threshold.
     assert.equal(run(12.451).alignmentMode, 'insufficientDrive') // 0.051 dB below threshold.
-  }, { classification: 'implementation bug', basis: 'utils/gain-structure.js ALIGNMENT_TOLERANCE_DB' })
+  }, { classification: 'implementation bug', basis: 'pages/gain-structure/calculation.js ALIGNMENT_TOLERANCE_DB' })
 
   test('gain structure validates stage choices and digital input boundaries', () => {
     assert.equal(resolveStageValue({ options: [1, 2] }, undefined).valid, false)
@@ -392,7 +392,7 @@ module.exports = ({ test, assert, close, finiteTree }) => {
       assert.equal(calculateGainStructure({ inputStage: { controlType: 'inputSensitivity', unit: 'V', options: [1], defaultValue: 1 }, targetPeakDbfs }).valid, false)
     }
     assert.equal(calculateGainStructure({ inputStage: { controlType: 'inputSensitivity', unit: 'V', options: [1], defaultValue: 1 }, programHeadroomDb: 0 }).valid, false)
-  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §3–5; utils/gain-structure.js resolveStageValue/calculateGainStructure' })
+  }, { classification: 'implementation bug', basis: 'docs/gain-structure-calculation.md §3–5; pages/gain-structure/calculation.js resolveStageValue/calculateGainStructure' })
 
   test('unknown limiter enum values currently follow the documented code fallback paths', () => {
     const unknownMode = calculateLimiter({ amplifier: referenceAmplifier, speaker: referenceSpeaker, count: 1, wiring: 'parallel', mode: 'unknown', sensitivityVoltage: 0.775 })

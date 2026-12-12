@@ -52,9 +52,11 @@ function withVibrationSpy(body) {
     global.wx.vibrateShort = originalVibrateShort
   }
 }
-function placementRow(page, fixtureId) {
-  return (page.data.placementGroups || []).flatMap(group => group.fixtures || [])
+function placedOnCurrentTarget(page, fixtureId) {
+  const row = (page.data.placementGroups || []).flatMap(group => group.fixtures || [])
     .find(fixture => fixture.id === String(fixtureId))
+  assert(row, `Missing placement chip ${fixtureId}`)
+  return row.placed && !row.placedElsewhere
 }
 function assertSelectedRodPreview(page, selectedFixture, rodId, expectedFixtureIds) {
   assert.equal(page.data.selectedRodId, rodId, 'The preview belongs to the active rod')
@@ -64,7 +66,7 @@ function assertSelectedRodPreview(page, selectedFixture, rodId, expectedFixtureI
     'The rod preview contains the expected fixture identities')
   assert.equal(page.data.currentRodSelectedAddress, selectedFixture.addressText,
     'The selected address is visible in the current rod summary')
-  assert.equal(placementRow(page, selectedFixture.stableId)?.placedOnSelectedTarget, true,
+  assert.equal(placedOnCurrentTarget(page, selectedFixture.stableId), true,
     'The selected fixture row reflects its active-target preview state')
 }
 
@@ -89,7 +91,6 @@ test('placement search filters the cached priority and remaining groups without 
     const unchangedOverview = JSON.stringify({
       layout: page.data.layout,
       previewItems: page.data.previewItems,
-      selectedRodOverview: page.data.selectedRodOverview,
       groundPreviewItems: page.data.groundPreviewItems,
     })
 
@@ -108,7 +109,6 @@ test('placement search filters the cached priority and remaining groups without 
     assert.equal(JSON.stringify({
       layout: page.data.layout,
       previewItems: page.data.previewItems,
-      selectedRodOverview: page.data.selectedRodOverview,
       groundPreviewItems: page.data.groundPreviewItems,
     }), unchangedOverview, 'Filtering does not resend or mutate layout and overview state')
     assert.equal(search(remainingAddress).length, 0, 'Repeating the exact search text skips setData')
@@ -138,8 +138,8 @@ test('placement search filters the cached priority and remaining groups without 
       'The placement update refreshes cached list state without a redundant filter patch')
     const placedRow = page.data.placementGroups.flatMap(group => group.fixtures)
       .find(fixture => fixture.id === page._fixtures[1].stableId)
-    assert.equal(placedRow.placedOnSelectedRod, true, 'The refreshed search row reports its new placement state')
-    assert.equal(placedRow.priorityOnOpen, false, 'Placement does not reorder a fixture within the open panel session')
+    assert.equal(placedRow.placed && !placedRow.placedElsewhere, true, 'The refreshed search row reports its new placement state')
+    assert.equal(page.data.placementGroups[0].renderId.startsWith('remaining:'), true, 'Placement does not reorder a fixture within the open panel session')
 
     const positionsBeforeArrange = clone(page._layout.positionsById)
     page.applySettingsLayout(clone(page._layout), new Set(), true)
@@ -148,7 +148,7 @@ test('placement search filters the cached priority and remaining groups without 
     assert.deepEqual(page._layout.positionsById, positionsBeforeArrange, 'Undo restores the saved arrangement')
     const undoSearchRows = page.data.placementGroups.flatMap(group => group.fixtures)
     assert.deepEqual(undoSearchRows.map(fixture => fixture.addressText), [remainingAddress], 'Undo keeps the current placement filter')
-    assert.equal(undoSearchRows[0].placedOnSelectedRod, true, 'Undo refreshes cached row placement state')
+    assert.equal(undoSearchRows[0].placed && !undoSearchRows[0].placedElsewhere, true, 'Undo refreshes cached row placement state')
     const patchesBeforeSameAfterUndo = page._qaPatches.length
     page.onPlacementFilterInput(runtime.event({}, { value: remainingAddress }))
     assert.equal(page._qaPatches.length, patchesBeforeSameAfterUndo, 'The same raw query remains a no-op after undo refresh')
@@ -246,7 +246,7 @@ test('the first fixture tap previews the selected rod and address before one pla
 
     assert.equal(page.data.selectedRodCount, 0)
     assert.deepEqual(page.data.previewItems, [])
-    assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+    assert.equal(placedOnCurrentTarget(page, fixture.stableId), false)
 
     withControlledClock(clock => withVibrationSpy(vibrationTypes => {
       page.onPanelFixtureTap(runtime.event({ fixtureId: fixture.stableId }))
@@ -304,7 +304,7 @@ test('a same-address double tap verifies without a transient placement or withdr
           assert.equal(page.data.selectedRodCount, 0, 'A single tap immediately previews withdrawing the current-rod fixture')
           assert.deepEqual(page.data.previewItems, [])
           assert.equal(page.data.currentRodSelectedAddress, '')
-          assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+          assert.equal(placedOnCurrentTarget(page, fixture.stableId), false)
         } else {
           assertSelectedRodPreview(page, fixture, rodId, [fixture.stableId])
         }
@@ -331,7 +331,7 @@ test('a same-address double tap verifies without a transient placement or withdr
         assert.equal(page.data.selectedRodCount, 0, 'Unplaced address verification leaves the rod preview empty')
         assert.deepEqual(page.data.previewItems, [])
         assert.equal(page.data.currentRodSelectedAddress, '')
-        assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+        assert.equal(placedOnCurrentTarget(page, fixture.stableId), false)
       }
     } finally { runtime.dispose() }
   }
@@ -400,7 +400,7 @@ test('different address taps commit in order and switching rods settles against 
     assert.deepEqual(page.data.previewItems, [], 'The new rod preview does not retain the old rod placement')
     assert.equal(page.data.selectedRodCount, 0)
     assert.equal(page.data.currentRodSelectedAddress, '')
-    assert.equal(placementRow(page, switchedFixture.stableId).placedOnSelectedTarget, false)
+    assert.equal(placedOnCurrentTarget(page, switchedFixture.stableId), false)
     assert.deepEqual(currentScheme(runtime, page._contextId).layout, page._layout,
       'Switching rods leaves local and persisted placement state consistent')
   } finally { runtime.dispose() }
@@ -472,7 +472,7 @@ test('a failed current-rod withdrawal uses the withdrawal-specific save message'
       assert.equal(page.data.selectedRodCount, 0, 'A single tap immediately previews withdrawal')
       assert.deepEqual(page.data.previewItems, [])
       assert.equal(page.data.currentRodSelectedAddress, '')
-      assert.equal(placementRow(page, fixture.stableId).placedOnSelectedTarget, false)
+      assert.equal(placedOnCurrentTarget(page, fixture.stableId), false)
       assert.deepEqual(page._layout, localBefore, 'The pending withdrawal leaves the committed layout unchanged')
       assert.deepEqual(currentScheme(runtime, page._contextId).layout, savedBefore,
         'The pending withdrawal leaves storage unchanged')

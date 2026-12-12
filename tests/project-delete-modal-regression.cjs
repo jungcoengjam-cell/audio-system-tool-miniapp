@@ -15,7 +15,7 @@ const storageKeys = {
   active: 'audioTool.activeProject.v1',
 }
 const recordsPath = require.resolve('../utils/records')
-const lightingPath = require.resolve('../pages/dmx-layout/lighting-workspace')
+const lightingPath = require.resolve('../pages/common/lighting-workspace')
 const clone = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
 
 function loadProjectPage(records, lightingWorkspace) {
@@ -34,7 +34,7 @@ function loadProjectPage(records, lightingWorkspace) {
     '../../utils/haptics': { vibrate() {} },
     '../../utils/records': records,
     '../../utils/result-record-context': { openProjectDraft() {}, openRecordEditor() { return true } },
-    '../dmx-layout/lighting-workspace': lightingWorkspace,
+    '../common/lighting-workspace': lightingWorkspace,
   }
   global.Page = (page) => { definition = page }
   Module._load = function loadMockedPageDependency(request, parent, isMain) {
@@ -160,7 +160,7 @@ function createWorld() {
     delete require.cache[recordsPath]
     delete require.cache[lightingPath]
     const records = require('../utils/records')
-    const lightingWorkspace = require('../pages/dmx-layout/lighting-workspace')
+    const lightingWorkspace = require('../pages/common/lighting-workspace')
     const project = records.createProject('删除回归项目')
     assert(project, 'real records module creates project')
     const otherProject = records.createProject('保留的其他项目')

@@ -127,8 +127,8 @@ global.wx = {
 global.getApp = () => ({ globalData: { theme: 'light' } })
 
 const { createDmxLayoutPage } = require('../../pages/dmx-layout/page-factory')
-const { saveLightingScheme } = require('../../pages/dmx-layout/lighting-workspace')
-const { pointOnRod } = require('../../pages/dmx-layout/layout-model')
+const { saveLightingScheme } = require('../../pages/common/lighting-workspace')
+const { pointOnRod } = require('../../pages/common/layout-model')
 const sourceRoot = path.resolve(__dirname, '../..')
 const appConfig = JSON.parse(fs.readFileSync(path.join(sourceRoot, 'app.json'), 'utf8'))
 const registeredPages = [...(appConfig.pages || []), ...(appConfig.subPackages || []).flatMap(pkg => (pkg.pages || []).map(page => path.posix.join(pkg.root, page)))]

@@ -30,7 +30,7 @@ const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-i
 const {
   REPORT_CANVAS_ID, REPORT_WIDTH, buildResultReportPayload, getExportDimensions,
 } = require('../../utils/result-report')
-const { calculateResultReportHeight, drawResultReport } = require('./limiter-report')
+const { calculateResultReportHeight, drawResultReport } = require('../common/report-modules').limiter()
 
 const PREFERENCE_KEY = 'audioTool.limiter.preferences'
 const SELECTOR_BATCH_SIZE = 60

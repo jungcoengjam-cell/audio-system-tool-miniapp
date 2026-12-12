@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
-const model = require('../../pages/dmx-layout/layout-model')
-const renderer = require('../../pages/dmx-layout/layout-renderer')
+const model = require('../../pages/common/layout-model')
+const renderer = require('../../pages/common/layout-renderer')
 
 function renderLabels({ width, depth, scale = 1, view } = {}) {
   const layout = {

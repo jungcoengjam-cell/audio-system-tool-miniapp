@@ -17,7 +17,7 @@
   <block wx:elif="{{mode === 'select'}}">
     <scroll-view class="report-selection-scroll" scroll-y enhanced show-scrollbar="{{false}}">
       <view class="report-project-card">
-        <view class="report-project-name">{{project.name}}</view>
+        <view class="report-project-name">{{projectName}}</view>
         <view wx:if="{{totalCount}}" class="report-select-all" aria-role="checkbox"
           aria-label="全选报告内容，已选 {{selectedCount}} 项，共 {{totalCount}} 项"
           aria-checked="{{allSelected ? 'true' : selectedCount ? 'mixed' : 'false'}}"
@@ -64,7 +64,7 @@
       <view wx:for="{{selectionSections}}" wx:key="key" class="report-section">
         <view class="report-section-heading">
           <view class="report-section-title">{{item.title}}</view>
-          <view wx:if="{{item.groups}}" class="report-section-count">已选 {{item.selectedCount}} / {{item.items.length}} 条</view>
+          <view wx:if="{{item.groups}}" class="report-section-count">已选 {{item.selectedCount}} / {{item.totalCount}} 条</view>
           <view wx:else class="report-section-count">{{item.items.length}} 项</view>
         </view>
         <block wx:if="{{item.groups}}">

@@ -6,6 +6,8 @@ const storage = new Map()
 const writes = []
 const routes = []
 const toasts = []
+let navigation
+let retryDialog
 let failRead = false
 let failWrite = false
 let page
@@ -43,7 +45,8 @@ global.wx = {
     storage.set(key, value)
   },
   setNavigationBarTitle() {},
-  navigateTo(options) { routes.push(options.url) },
+  navigateTo(options) { navigation = options; routes.push(options.url) },
+  showModal(options) { retryDialog = options },
   showToast(options) { toasts.push(options.title) },
 }
 
@@ -153,6 +156,16 @@ try {
   assert.equal(saved.startAddressText, originalPreferences.startAddressText)
   assert.equal(saved.allocationMode, originalPreferences.allocationMode)
   assert.equal(saved.unrelatedPreference, originalPreferences.unrelatedPreference)
+  for (let retry = 1; retry <= 2; retry++) {
+    navigation.fail()
+    assert.equal(retryDialog.title, '打开失败')
+    assert.match(retryDialog.content, /已导入并保存/)
+    retryDialog.success({ confirm: true })
+    assert.equal(routes.length, retry + 1)
+    assert.equal(routes.at(-1), routes[0])
+    assert.equal(writes.length, 1, 'retrying navigation must not repeat the import')
+    assert.equal(storage.get(DMX_PREFERENCES_KEY).groups.length, 2)
+  }
 
   reset()
   openPanel()

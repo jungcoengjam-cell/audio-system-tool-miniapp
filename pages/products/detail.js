@@ -14,6 +14,20 @@ const CALCULATOR_PATHS = {
   dmxAddress: '/pages/dmx-address/dmx-address',
 }
 
+function openSavedCalculator(url, savedMessage) {
+  wx.navigateTo({
+    url,
+    fail: () => wx.showModal({
+      title: '打开失败',
+      content: savedMessage,
+      confirmText: '重新打开',
+      success: ({ confirm }) => {
+        if (confirm) openSavedCalculator(url, savedMessage)
+      },
+    }),
+  })
+}
+
 function projectRows(rows, fields) {
   return Array.isArray(rows)
     ? rows.map((row) => fields.reduce((result, field) => {
@@ -149,7 +163,7 @@ Page({
   navigateToPendingDmxImport() {
     if (!this._dmxImportNavigatePending || !this._dmxImportPageVisible || this._dmxImportUnloaded) return false
     this._dmxImportNavigatePending = false
-    wx.navigateTo({ url: `${CALCULATOR_PATHS.dmxAddress}?lightingCatalogImport=1` })
+    openSavedCalculator(`${CALCULATOR_PATHS.dmxAddress}?lightingCatalogImport=1`, '灯具已导入并保存。重新打开不会重复添加灯具。')
     return true
   },
 
@@ -186,7 +200,7 @@ Page({
       return
     }
 
-    wx.navigateTo({ url: CALCULATOR_PATHS[moduleKey] })
+    openSavedCalculator(CALCULATOR_PATHS[moduleKey], '计算设置已保存，可以重新打开计算工具。')
   },
 
   openDmxProductImport(product = this._productDetail) {
@@ -342,7 +356,10 @@ Page({
   openDmxChannelGuide() {
     const product = this._productDetail
     if (!product || product.type !== 'lighting' || !product.dmxChannelGuide) return
-    wx.navigateTo({ url: `/pages/dmx-address/channel-guide?model=${encodeURIComponent(product.model)}` })
+    wx.navigateTo({
+      url: `/pages/dmx-address/channel-guide?model=${encodeURIComponent(product.model)}`,
+      fail: () => wx.showToast({ title: '打开失败，请重试', icon: 'none' }),
+    })
   },
 
 })

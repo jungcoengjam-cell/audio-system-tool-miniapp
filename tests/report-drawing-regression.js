@@ -50,7 +50,7 @@ function context({ captureTextBounds = false } = {}) {
 
 const drawing = require('../utils/report-drawing')
 const result = loadPrivate('utils/result-report.js', ['drawWrappedText'])
-const led = require('../pages/led-screen/report')
+const led = require('../pages/common/led-report')
 
 const roundedStroke = context()
 drawing.strokeRoundedRect(roundedStroke.ctx, 44, 42, 662, 144, 22, '#c5e5de')
@@ -233,7 +233,7 @@ assert.deepStrictEqual(Object.keys(require('../utils/result-report')).sort(), [
   'REPORT_CANVAS_ID', 'REPORT_WIDTH', 'buildResultReportPayload', 'calculateResultReportHeight',
   'drawResultReport', 'getExportDimensions',
 ])
-assert.deepStrictEqual(Object.keys(require('../pages/led-screen/report')).sort(), [
+assert.deepStrictEqual(Object.keys(require('../pages/common/led-report')).sort(), [
   'REPORT_CANVAS_ID', 'REPORT_HEIGHT', 'REPORT_WIDTH', 'buildLedScreenReportLayout', 'buildLedScreenReportPayload',
   'drawLedScreenReport', 'wrapMeasuredText',
 ])

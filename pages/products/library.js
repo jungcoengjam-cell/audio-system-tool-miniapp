@@ -1,4 +1,5 @@
-const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
+const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require('../../utils/performance')
+markToolLoadStage?.('/pages/products/library', 'module')
 const { vibrate } = require('../../utils/haptics')
 const finishLibraryModuleLoad = startMeasurement('产品资料库/脚本加载')
 const { PRODUCT_COUNTS } = require('../../data/app-meta')
@@ -71,12 +72,17 @@ Page({
   },
 
   onLoad(options = {}) {
+    markToolLoadStage?.('/pages/products/library', 'onLoad')
     const finishInitialization = startMeasurement('产品资料库/初始化总耗时')
     const typeIndex = options.type === 'lighting'
       ? 3
       : options.type === 'camera' ? 2 : options.type === 'speaker' ? 1 : 0
     this._skipNextShowRefresh = true
     this.refresh(true, true, { typeIndex }, (details) => finishInitialization(details))
+  },
+
+  onReady() {
+    markToolLoadStage?.('/pages/products/library', 'onReady')
   },
 
   onShow() {

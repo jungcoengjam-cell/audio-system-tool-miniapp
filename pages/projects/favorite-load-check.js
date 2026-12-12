@@ -5,11 +5,9 @@ const { amplifiers, speakers } = require('../../data/equipment')
 const { cameras } = require('../../data/cameras')
 const { amplifierInputStages } = require('../../data/amplifier-input-stages')
 const { getHorizontalCameraViews } = require('../../utils/camera-fov')
+const { isPlainObject } = require('../../utils/operation-inputs')
 
 const selectableSpeakers = speakers.filter((item) => !item.calculationDisabled)
-const ledAspectRatios = new Set(['16:9', '4:3', '21:9', '16:10', '32:9'])
-const ledUnits = new Set(['module', 'cabinetStandard', 'cabinetPremiumA'])
-const ledPitches = new Set(['recommended', 1.25, 1.53, 1.86, 2])
 // Stable endpoint IDs are mirrored here to avoid loading the audio-wiring subpackage from the main package.
 const audioWiringOutputIds = new Set([
   'xlrBalanced', 'trsBalanced', 'terminalBalanced', 'stereo35', 'rcaMono', 'tsMono', 'stereo635',
@@ -17,12 +15,6 @@ const audioWiringOutputIds = new Set([
 const audioWiringInputIds = new Set([
   'xlrBalanced', 'trsBalanced', 'terminalBalanced', 'rcaStereo', 'tsStereo', 'rcaMono', 'tsMono', 'stereo635', 'stereo35',
 ])
-
-function isPlainObject(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
-  const prototype = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
 
 function checkFavoriteLoad(favorite) {
   const metadata = getModuleMetadata(favorite?.module)
@@ -68,9 +60,13 @@ function checkFavoriteLoad(favorite) {
     || !['indoor', 'outdoor'].includes(preferences.environment))) {
     return { canLoad: false, reason: '线材参数版本或选项无法识别，已阻止静默套用默认值。' }
   }
-  if (favorite.module === 'ledScreen' && (!ledAspectRatios.has(preferences.aspectRatio)
-    || !ledUnits.has(preferences.unitKey) || !ledPitches.has(preferences.pitch))) {
-    return { canLoad: false, reason: 'LED 参数中存在当前版本无法识别的比例、拼装单元或点间距。' }
+  if (favorite.module === 'ledScreen') {
+    const { LED_ASPECT_RATIOS, LED_UNIT_SPECS, LED_PIXEL_PITCHES } = require('../../utils/led-screen')
+    if (!LED_ASPECT_RATIOS.some(({ key }) => key === preferences.aspectRatio)
+      || !Object.keys(LED_UNIT_SPECS).includes(preferences.unitKey)
+      || (preferences.pitch !== 'recommended' && !LED_PIXEL_PITCHES.includes(preferences.pitch))) {
+      return { canLoad: false, reason: 'LED 参数中存在当前版本无法识别的比例、拼装单元或点间距。' }
+    }
   }
   if (favorite.module === 'audioWiring') {
     const outputKnown = audioWiringOutputIds.has(preferences.outputId)

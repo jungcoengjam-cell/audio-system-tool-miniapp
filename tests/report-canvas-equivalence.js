@@ -10,7 +10,7 @@ const BASELINE = path.join(ROOT, 'docs/recovery/package-structure-2026-09-30/bef
 const storage = new Map()
 const isolatedModules = [
   'utils/performance.js',
-  'pages/led-screen/report.js',
+  'pages/common/led-report.js',
   'utils/result-report.js',
 ].map((relativePath) => path.join(ROOT, relativePath))
 const originalModuleEntries = new Map(isolatedModules.map((filename) => [filename, require.cache[filename]]))
@@ -127,7 +127,7 @@ function setup(kind, baseline, trace, queues, fault) {
   }
   performance.printPerformanceSummary = () => {}
 
-  const drawingPath = kind === 'led' ? 'pages/led-screen/report.js' : 'utils/result-report.js'
+  const drawingPath = kind === 'led' ? 'pages/common/led-report.js' : 'utils/result-report.js'
   const drawingFile = path.join(ROOT, drawingPath)
   delete require.cache[drawingFile]
   if (fault === 'draw-throws') {
@@ -655,7 +655,7 @@ function assertLedCurrentSemanticContract(outcome, fault, current) {
   }, `led/${key}: 报告修订、待处理签名或已提交签名偏离生命周期合同`)
   assert.equal(current.thrown, expected.thrown, `led/${key}: 同步错误传播结果变化`)
 
-  const report = require('../pages/led-screen/report')
+  const report = require('../pages/common/led-report')
   const payload = report.buildLedScreenReportPayload(current.state.data)
   assert.deepEqual(payload, EXPECTED_CURRENT_LED_PAYLOAD,
     `led/${key}: 生成报告的输入或结果数据偏离固定 synthetic payload`)

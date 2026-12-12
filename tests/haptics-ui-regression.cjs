@@ -281,15 +281,14 @@ async function testReportCompletionAndSharedHelpers() {
       buildReportPayload() {},
       getProjectReportSections: () => [{ items: [{ id: 'item-a' }] }],
       getReportSourceFingerprint() {},
-      loadProjectReportSource() {},
+      loadProjectReportSource() { return { ok: true, project: { name: '测试' } } },
       summarizeSelection() { return {} },
     },
     'pages/records/report-pdf-export.js': {
       buildReportPdfFile: () => new Promise((resolve, reject) => { finishBuild = { resolve, reject } }),
     },
   })
-  report.reportSource = {}
-  report.data.selectedItemIds = ['item-a']
+  report.onLoad({ id: 'test' })
   report.updateSelection = (ids) => { report.data.selectedItemIds = ids }
   report.toggleReportItem(event({ id: 'item-a' }))
   assert.equal(vibrations.at(-1), 'light', '报告条目勾选变化反馈')

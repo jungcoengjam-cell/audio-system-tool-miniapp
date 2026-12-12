@@ -1,4 +1,5 @@
-const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
+const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require('../../utils/performance')
+markToolLoadStage?.('/pages/led-screen/led-screen', 'module')
 const resultActionMethods = require('../common/result-actions')
 const finishLedScreenModuleLoad = startMeasurement('LED大屏/脚本加载')
 const { calculateLedScreenPlan, LED_PIXEL_PITCHES, LED_UNIT_SPECS, PREFERRED_RATIO_ERROR } = require('../../utils/led-screen')
@@ -29,7 +30,7 @@ const {
   buildLedScreenReportLayout,
   buildLedScreenReportPayload,
   drawLedScreenReport,
-} = require('./report')
+} = require('../common/report-modules').ledScreen()
 const { createLedProjectData, createLedProjectMethods } = require('./led-project')
 const measure = require('../common/result-card-placeholder')
 const getUnitSpec = (key) => LED_UNIT_SPECS[key] || null
@@ -419,6 +420,7 @@ Page({
   },
 
   onLoad(options = {}) {
+    markToolLoadStage?.('/pages/led-screen/led-screen', 'onLoad')
     attachResultEditor(this, 'ledScreen', options)
     this._pageVisible = false
     this._ledReportPreviewCloseTimer = null
@@ -471,7 +473,10 @@ Page({
     }
   },
 
-  onReady() { measure(this) },
+  onReady() {
+    markToolLoadStage?.('/pages/led-screen/led-screen', 'onReady')
+    measure(this)
+  },
 
   onResize() { measure(this) },
 

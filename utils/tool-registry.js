@@ -42,7 +42,7 @@ const TOOLS = Object.freeze([
       inputs: 'DSP 峰值：dBFS；输入级：V、dBu 或 dB；功放额定功率：W；负载：Ω；节目动态余量：dB。中间电压：V RMS。',
       sourceSummary: '功放输入级档位及功率点取各型号说明书；0 dBFS = +18.4 dBu 是本项目用户设备实测标定。默认目标峰值 −6 dBFS、节目动态余量 12 dB 是可调整的初始建议，不是行业固定值。',
       limits: '只建立电子电平关系，不控制设备，也不替代现场电压、削波和噪声测量。只用说明书明确列出的负载功率点，不做插值；未知功放档位需现场确认。',
-      sourceFiles: ['utils/gain-structure.js · calculateGainStructure', 'data/amplifier-input-stages.js', 'docs/gain-structure-calculation.md', 'docs/calculation.md'],
+      sourceFiles: ['pages/gain-structure/calculation.js · calculateGainStructure', 'data/amplifier-input-stages.js', 'docs/gain-structure-calculation.md', 'docs/calculation.md'],
     },
   },
   {

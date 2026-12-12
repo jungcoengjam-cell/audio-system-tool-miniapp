@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createRuntime, clone, stageLightingProductIndex } = require('./controller-runtime.cjs')
-const workspace = require('../../pages/dmx-layout/lighting-workspace')
+const workspace = require('../../pages/common/lighting-workspace')
 const { createDmxLayoutPage } = require('../../pages/dmx-layout/page-factory')
 let runtime
 let storage
@@ -149,7 +149,7 @@ test('overlapping ground lamp wins canvas hit testing; rod lamp stays selectable
   const rod = page._layout.internalRods[0]
   const geometry = page.getGeometry()
   const rodPosition = { rodId: rod.id, t: .5 }
-  const point = require('../../pages/dmx-layout/layout-model').layoutFixturePoint(geometry, geometry.rods.find(item => item.id === rod.id), rodPosition)
+  const point = require('../../pages/common/layout-model').layoutFixturePoint(geometry, geometry.rods.find(item => item.id === rod.id), rodPosition)
   const groundPosition = {
     kind: 'ground',
     x: (point.x - geometry.stage.left) / geometry.stage.width,
@@ -225,7 +225,7 @@ test('address sort spaces one selected rod in horizontal and vertical screen ord
     const axis = Math.abs(actualRod.x2 - actualRod.x1) >= Math.abs(actualRod.y2 - actualRod.y1) ? 'x' : 'y'
     const coordinates = [first, second, third].map(fixture => {
       const position = page._layout.positionsById[fixture.stableId]
-      return require('../../pages/dmx-layout/layout-model').layoutFixturePoint(geometry, actualRod, position)[axis]
+      return require('../../pages/common/layout-model').layoutFixturePoint(geometry, actualRod, position)[axis]
     })
     assert(coordinates[0] < coordinates[1] && coordinates[1] < coordinates[2],
       direction === 'left' ? 'vertical rods sort top-to-bottom' : 'horizontal rods sort left-to-right')
@@ -284,7 +284,7 @@ test('address and layout marks sync both ways; ground export is classified and d
   const groundPosition = clone(page._layout.positionsById[fixture.stableId])
   assert.equal(groundPosition.kind, 'ground')
 
-  const renderer = require('../../pages/dmx-layout/layout-renderer')
+  const renderer = require('../../pages/common/layout-renderer')
   const snapshot = page.buildExportSnapshot()
   const exportPages = renderer.buildLightingExportPages(snapshot, { includeFixtureLegend: true })
   assert.equal(exportPages.length, 1)

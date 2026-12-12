@@ -22,7 +22,7 @@ const {
   buildReportImageTasks,
   splitTaskIntoSegments,
 } = require('./report-snapshot-adapter')
-const { CANCEL } = require('../../utils/report-bridge-lifecycle')
+const { CANCEL } = require('../../utils/report-page-lifecycle')
 const BRIDGE_RETURN_SETTLE_MS = 500
 const CANVAS_ID = 'projectReportExportCanvas'
 const PDF_CANVAS_ID = 'projectReportPdfCanvas'
@@ -82,7 +82,7 @@ function asSelectionSections(sections, selectedIds = [], extraErrors = {}) {
       return {
         key, title, groups,
         selectedCount: groups.reduce((sum, group) => sum + group.selectedCount, 0),
-        items: items.map(({ id, type }) => ({ id, type, checked: selected.has(id) })),
+        totalCount: items.length,
       }
     }
     return {
@@ -113,7 +113,7 @@ function attachmentAvailability(sections, selectedIds = []) {
 
 Page({
   data: {
-    project: null,
+    projectName: '',
     selectionSections: [],
     collapsedWiring: {},
     selectedItemIds: [],
@@ -215,6 +215,7 @@ Page({
     const source = loadProjectReportSource(this.projectId)
     if (!source.ok) {
       this.reportSource = null
+      this._sections = []
       this._sourceFingerprint = ''
       this.reportSignature = ''
       this._reportPages = []
@@ -229,6 +230,7 @@ Page({
     }
     this.reportSource = source
     const sections = getProjectReportSections(source)
+    this._sections = sections
     const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
     const defaultDetailIds = sections.flatMap((section) => section.items)
       .filter((item) => item.type === 'wiring' || item.type === 'lighting')
@@ -247,7 +249,7 @@ Page({
     this._reportPages = []
     this.setData({
       ...emptyReportPageState(),
-      project: source.project,
+      projectName: source.project.name,
       selectionSections: asSelectionSections(sections, selectedIds),
       selectedItemIds: selectedIds,
       includeWiringDetails,
@@ -275,10 +277,35 @@ Page({
 
   stopEvent() {},
 
-  updateSelection(selectedIds, sections) {
+  updateSelection(selectedIds) {
     this.invalidateReportPdf()
-    const currentSections = sections || getProjectReportSections(this.reportSource)
-    const availability = attachmentAvailability(currentSections, selectedIds)
+    const availability = attachmentAvailability(this._sections, selectedIds)
+    const selected = new Set(selectedIds)
+    const changes = {}
+    this.data.selectionSections.forEach((section, index) => {
+      const path = `selectionSections[${index}]`
+      const updateRow = (row, rowPath) => {
+        const checked = selected.has(row.id)
+        if (row.checked !== checked) changes[`${rowPath}.checked`] = checked
+        if (row.imageError) changes[`${rowPath}.imageError`] = ''
+        return checked
+      }
+      if (!section.groups) {
+        section.items.forEach((row, i) => updateRow(row, `${path}.items[${i}]`))
+        return
+      }
+      let total = 0
+      section.groups.forEach((group, i) => {
+        const groupPath = `${path}.groups[${i}]`
+        let count = 0
+        group.rows.forEach((row, j) => {
+          if (updateRow(row, `${groupPath}.rows[${j}]`)) count++
+        })
+        if (count !== group.selectedCount) changes[`${groupPath}.selectedCount`] = count
+        total += count
+      })
+      if (total !== section.selectedCount) changes[`${path}.selectedCount`] = total
+    })
     this.reportSignature = ''
     this._reportPages = []
     this.setData({
@@ -287,8 +314,8 @@ Page({
       includeWiringDetails: availability.canIncludeWiringDetails && this.data.includeWiringDetails,
       includeDmxDetails: availability.canIncludeDmxDetails && this.data.includeDmxDetails,
       ...availability,
-      selectionSections: asSelectionSections(currentSections, selectedIds),
-      ...summarizeSelection(currentSections, selectedIds),
+      ...changes,
+      ...summarizeSelection(this._sections, selectedIds),
       pageStatus: '',
     })
   },
@@ -335,8 +362,7 @@ Page({
 
   toggleReportItems(ids) {
     if (!this.reportSource) return
-    const sections = getProjectReportSections(this.reportSource)
-    const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
+    const allIds = this._sections.flatMap((section) => section.items.map((item) => item.id))
     if (!allIds.includes(ids[0])) return
     const selected = new Set(this.data.selectedItemIds)
     const remove = ids.every((id) => selected.has(id))
@@ -344,15 +370,14 @@ Page({
       if (remove) selected.delete(id)
       else selected.add(id)
     }
-    this.updateSelection(allIds.filter((itemId) => selected.has(itemId)), sections)
+    this.updateSelection(allIds.filter((itemId) => selected.has(itemId)))
     vibrate('light')
   },
 
   toggleAllReportItems() {
     if (!this.reportSource) return
-    const sections = getProjectReportSections(this.reportSource)
-    const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
-    this.updateSelection(this.data.allSelected ? [] : allIds, sections)
+    const allIds = this._sections.flatMap((section) => section.items.map((item) => item.id))
+    this.updateSelection(this.data.allSelected ? [] : allIds)
     if (allIds.length) vibrate('light')
   },
 
@@ -386,7 +411,7 @@ Page({
     }
 
     const selected = new Set(selectedIds)
-    const sections = getProjectReportSections(this.reportSource)
+    const sections = this._sections
     const selectedItems = sections.flatMap((section) => section.items)
       .filter((item) => selected.has(item.id))
     const measureContext = this.createReportMeasureContext()
@@ -409,7 +434,7 @@ Page({
     if (Object.keys(imagePlan.lightingOverviewSnapshotsById || {}).length) {
       options.lightingOverviewSnapshotsById = imagePlan.lightingOverviewSnapshotsById
     }
-    const payload = buildReportPayload(this.reportSource, selectedIds, lightingDiagrams, options)
+    const payload = buildReportPayload(this.reportSource, selectedIds, lightingDiagrams, options, sections)
     if (payload?.error) {
       this.setData({ mode: 'select', isGenerating: false, pageStatus: payload.error })
       wx.showToast({ title: '灯位内容暂不可用于报告', icon: 'none' })
@@ -450,6 +475,7 @@ Page({
     if (!refreshed.ok) {
       this.invalidateReportPdf()
       this.reportSource = null
+      this._sections = []
       this._sourceFingerprint = ''
       this.reportSignature = ''
       this._reportPages = []
@@ -472,6 +498,7 @@ Page({
     const fingerprint = getReportSourceFingerprint(refreshed)
     const sourceChanged = fingerprint !== this._sourceFingerprint
     this.reportSource = refreshed
+    this._sections = sections
     this._sourceFingerprint = fingerprint
     if (sourceChanged || selectionChanged) {
       this.invalidateReportPdf()
@@ -481,7 +508,7 @@ Page({
         ...emptyReportPageState(),
         mode: 'select',
         pageError: '',
-        project: refreshed.project,
+        projectName: refreshed.project.name,
         selectionSections: asSelectionSections(sections, selectedIds),
         selectedItemIds: selectedIds,
         includeWiringDetails,
@@ -865,7 +892,7 @@ Page({
     const errors = details.errors && typeof details.errors === 'object' ? details.errors : {}
     if (Object.keys(errors).length && this.reportSource) {
       this.setData({ selectionSections: asSelectionSections(
-        getProjectReportSections(this.reportSource), this.data.selectedItemIds, errors,
+        this._sections, this.data.selectedItemIds, errors,
       ) })
     }
     this.setData({
@@ -1118,7 +1145,7 @@ Page({
     const revision = (this._pdfRevision || 0) + 1
     this._pdfRevision = revision
     const outputPath = `${wx.env.USER_DATA_PATH}/${makeReportPdfFileName(
-      this.data.project?.name,
+      this.data.projectName,
       Date.now(),
       `${revision}-${Math.random().toString(36).slice(2, 8)}`,
     )}`

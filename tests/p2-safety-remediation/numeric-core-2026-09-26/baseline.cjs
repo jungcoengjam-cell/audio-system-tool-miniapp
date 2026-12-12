@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = path.resolve(__dirname, '../../..')
-const gain = require(path.join(root, 'utils/gain-structure'))
+const gain = require(path.join(root, 'pages/gain-structure/calculation'))
 const limiter = require(path.join(root, 'utils/limiter'))
 const spl = require(path.join(root, 'utils/spl'))
 const camera = require(path.join(root, 'utils/camera-fov'))
@@ -35,7 +35,7 @@ const cases = {
 }
 const serialized = JSON.stringify(cases, null, 2) + '\n'
 const productionFiles = [
-  'utils/gain-structure.js', 'utils/limiter.js', 'utils/spl.js', 'utils/camera-fov.js',
+  'pages/gain-structure/calculation.js', 'utils/limiter.js', 'utils/spl.js', 'utils/camera-fov.js',
 ]
 const baseline = {
   createdAt: new Date().toISOString(),

@@ -1,6 +1,6 @@
 const assert = require('assert')
 const { calculateDmxAddressPlan } = require('../utils/dmx-address')
-const model = require('../pages/dmx-layout/layout-model')
+const model = require('../pages/common/layout-model')
 function close(actual, expected) {
 assert(Math.abs(actual - expected) < 1e-9, `${actual} !== ${expected}`)
 }
@@ -143,7 +143,7 @@ sample.plan.fixtures.forEach((fixture) => {
 const key = model.posKey(fixture)
 assert.deepStrictEqual(roundTrip[key], sample.automatic[key])
 })
-const { resolveSavedLayout } = require('../pages/dmx-layout/layout-storage')
+const { resolveSavedLayout } = require('../pages/common/layout-storage')
 const mixedGroups = [12, 16, 7, 6].map((fixtureCount, index) => ({ name: `组${index + 1}`, channelCount: 1, fixtureCount }))
 const mixedPlan = calculateDmxAddressPlan({ startAddress: 1, groups: mixedGroups })
 assert(!mixedPlan.error)

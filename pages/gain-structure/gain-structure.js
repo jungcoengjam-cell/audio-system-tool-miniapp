@@ -1,10 +1,11 @@
+const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require('../../utils/performance')
+markToolLoadStage?.('/pages/gain-structure/gain-structure', 'module')
 const { createGainProjectData, createGainProjectMethods } = require('./gain-project')
 const resultActionMethods = require('../common/result-actions')
-const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishGainModuleLoad = startMeasurement('增益架构/脚本加载')
 const { amplifiers } = require('../../data/equipment')
 const { amplifierInputStages } = require('../../data/amplifier-input-stages')
-const { calculateGainStructure, voltageToDbu } = require('../../utils/gain-structure')
+const { calculateGainStructure, voltageToDbu } = require('./calculation')
 const { readPreferences, removePreferences, writePreferences } = require('../../utils/preferences')
 const { vibrate } = require('../../utils/haptics')
 const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-image-actions')
@@ -48,7 +49,7 @@ const {
   calculateResultReportHeight,
   drawResultReport,
   getCanonicalResultNature,
-} = require('./gain-report')
+} = require('../common/report-modules').gainStructure()
 
 const DEFAULT_AMPLIFIER_MODEL = 'TC-X2200B'
 const PREFERENCE_KEY = 'audioTool.gainStructure.preferences'
@@ -422,6 +423,7 @@ Page({
   },
 
   onLoad(options = {}) {
+    markToolLoadStage?.('/pages/gain-structure/gain-structure', 'onLoad')
     attachResultEditor(this, 'gainStructure', options)
     const finishInitialization = startMeasurement('增益架构/初始化总耗时')
     this._pageVisible = false
@@ -485,6 +487,10 @@ Page({
       }
       finishInitialization({ valid: Boolean(result?.valid), hasSavedDraft })
     })
+  },
+
+  onReady() {
+    markToolLoadStage?.('/pages/gain-structure/gain-structure', 'onReady')
   },
 
   onShow() {

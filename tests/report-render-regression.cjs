@@ -4,7 +4,7 @@ const {
   buildLedScreenReportLayout,
   buildLedScreenReportPayload,
   drawLedScreenReport,
-} = require('../pages/led-screen/report')
+} = require('../pages/common/led-report')
 
 function createState(unitKey) {
   const result = calculateLedScreenPlan({

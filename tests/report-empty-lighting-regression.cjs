@@ -7,7 +7,7 @@ const {
 } = require('../pages/records/report-model')
 const { buildLightingTask } = require('../pages/records/report-snapshot-adapter')
 const { drawReportPage } = require('../pages/records/report-renderer')
-const { calculateScheme, WORKSPACE_KEY } = require('../pages/dmx-layout/lighting-workspace')
+const { calculateScheme, WORKSPACE_KEY } = require('../pages/common/lighting-workspace')
 
 const projectId = 'report-empty-lighting-a'
 const otherProjectId = 'report-empty-lighting-b'

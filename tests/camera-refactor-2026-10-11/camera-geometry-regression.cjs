@@ -10,8 +10,8 @@ const {
   resolveLibraryFov,
   resolveLibraryOptics,
 } = require('../../utils/camera-fov')
-const { buildCameraScene, fitCameraScene } = require('../../pages/camera/camera-scene')
-const { adaptCanvas2dContext, drawPreviewAtSize } = require('../../pages/camera/preview-renderer')
+const { buildCameraScene, fitCameraScene } = require('../../pages/common/camera-scene')
+const { adaptCanvas2dContext, drawPreviewAtSize } = require('../../pages/common/preview-renderer')
 
 const DEG = Math.PI / 180
 const close = (actual, expected, label, tolerance = 1e-7) => {

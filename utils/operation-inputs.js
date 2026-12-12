@@ -202,4 +202,4 @@ function disposeOperation(page) {
   return true
 }
 
-module.exports = { createOperationMethods, prepareOperation, captureOperationResult, isOperationResultCurrent, invalidateOperation, disposeOperation }
+module.exports = { isPlainObject: record, createOperationMethods, prepareOperation, captureOperationResult, isOperationResultCurrent, invalidateOperation, disposeOperation }

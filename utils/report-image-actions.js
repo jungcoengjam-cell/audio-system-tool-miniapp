@@ -15,30 +15,11 @@ function accessLocalImage(path, onSuccess, onFailure) {
   }
 }
 
-function getCurrentPage() {
-  if (typeof getCurrentPages !== 'function') return { supported: false, page: null }
-  try {
-    const pages = getCurrentPages()
-    return {
-      supported: true,
-      page: Array.isArray(pages) && pages.length ? pages[pages.length - 1] : null,
-    }
-  } catch (error) {
-    return { supported: true, page: null }
-  }
-}
-
 function isPageContextCurrent(page) {
   if (!page || page._pageVisible === false || page._pageAlive === false
     || page._isUnloaded || page._cameraUnloaded || page._ledUnloaded
     || page._alive === false || page._visible === false) return false
-  if (typeof getCurrentPages !== 'function') return false
-  try {
-    const pages = getCurrentPages()
-    return Array.isArray(pages) && pages.length > 0 && pages[pages.length - 1] === page
-  } catch (error) {
-    return false
-  }
+  return require('./report-page-lifecycle').getCurrentPage() === page
 }
 
 function previewGeneratedImage(imagePath) {
@@ -65,11 +46,11 @@ function shareGeneratedImage(imagePath) {
 
 function saveGeneratedImage(imagePath, options = {}) {
   if (!imagePath || typeof wx.saveImageToPhotosAlbum !== 'function') return false
-  const pageContext = getCurrentPage()
+  const page = require('./report-page-lifecycle').getCurrentPage()
   const isCurrent = () => {
     try {
       if (typeof options.isCurrent === 'function' && !options.isCurrent()) return false
-      return pageContext.supported && isPageContextCurrent(pageContext.page)
+      return isPageContextCurrent(page)
     } catch (error) {
       return false
     }

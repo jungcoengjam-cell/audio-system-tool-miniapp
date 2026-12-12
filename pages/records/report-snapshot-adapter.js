@@ -1,3 +1,5 @@
+const reportModules = require('../common/report-modules')
+
 const REPORT_WIDTH = 750
 const REPORT_MAX_CANVAS_HEIGHT = 3600
 const REPORT_SEGMENT_HEIGHT = 3600
@@ -87,8 +89,8 @@ function buildGenericTasks(record, measureContext) {
   if (!hasNativeMeasureContext(measureContext)) {
     return fail('当前环境无法测量原生结果文字，未生成可能裁切的图片。')
   }
-  const renderer = record.module === 'limiter' ? require('../limiter/limiter-report')
-    : record.module === 'gainStructure' ? require('../gain-structure/gain-report') : null
+  const renderer = record.module === 'limiter' ? reportModules.limiter()
+    : record.module === 'gainStructure' ? reportModules.gainStructure() : null
   const pages = splitResultReportRecord(record, GENERIC_PAGE_LINES, measureContext)
   if (!pages.length || pages.some((page) => !buildResultReportPayload(page))) return fail('保存结果为空，无法生成工具图片。')
   const tasks = []
@@ -223,7 +225,7 @@ function splitResultReportRecord(record, pageSize = MAX_RESULT_LINES, measureCon
 function buildSplTask(record, measureContext) {
   const { speakers } = require('../../data/equipment')
   const { calculateSpeakerSpl } = require('../../utils/spl')
-  const splReport = require('../spl/spl-report')
+  const splReport = reportModules.spl()
   if (!hasNativeMeasureContext(measureContext)) return fail('当前环境无法测量声压级结果文字，未生成可能裁切的图片。')
   const issue = validPreferences(record, ['speakerModel', 'speakerCount', 'distanceText', 'summationMode'])
   if (issue) return fail(issue)
@@ -262,7 +264,7 @@ function buildSplTask(record, measureContext) {
 
 function buildCableTask(record, measureContext) {
   const { calculateConstantVoltageCable, calculateProfessionalSpeakerCable } = require('../../utils/cable')
-  const cableReport = require('../cable/cable-report')
+  const cableReport = reportModules.cable()
   if (!hasNativeMeasureContext(measureContext)) return fail('当前环境无法测量线材结果文字，未生成可能裁切的图片。')
   const required = ['mode', 'environment', 'constantPowerText', 'constantDistanceText', 'professionalPowerText', 'professionalDistanceText']
   const issue = validPreferences(record, required)
@@ -337,7 +339,7 @@ function decorateLedResult(result, prefs) {
 
 function buildLedTask(record, measureContext) {
   const { calculateLedScreenPlan, LED_UNIT_SPECS, LED_PIXEL_PITCHES } = require('../../utils/led-screen')
-  const ledReport = require('../led-screen/report')
+  const ledReport = reportModules.ledScreen()
   if (!hasNativeMeasureContext(measureContext)) return fail('当前环境无法测量 LED 结果文字，未生成可能裁切的图片。')
   const required = ['wallWidthText', 'wallHeightText', 'topReserveText', 'bottomReserveText', 'frameWidthText', 'viewingDistanceText', 'aspectRatio', 'unitKey', 'pitch']
   const issue = validPreferences(record, required)
@@ -386,174 +388,6 @@ function buildLedTask(record, measureContext) {
   }, { height })] }
 }
 
-function formatCameraNumber(value) {
-  return Number(value).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')
-}
-
-function buildCameraCalculationProcess(result) {
-  if (result.framingVersion === 2) {
-    return {
-      rows: [
-        { title: '确定真实目标边界', formula: '场地纵深保持输入值，投影目标各角点到相机取景截面',
-          substitution: `宽 ${result.widthMeters} m，${result.sceneMode === 'ground' ? `纵深 ${result.depthMeters} m` : `高 ${result.heightMeters} m`}`,
-          value: '使用镜头中心与俯仰基底' },
-        { title: '加入取景余量', formula: '投影包络总宽、总高分别 × (1 + 余量)，两侧均分',
-          substitution: `1 + ${result.marginPercent}%`, value: `每侧 ${result.marginPercent / 2}%` },
-        { title: '求解前沿退距', formula: result.horizontalOnly ? '扩张后的水平投影包络不超过镜头水平视场角'
-          : '扩张后的水平、垂直投影包络同时位于镜头视场角内',
-          substitution: `水平 ${result.horizontalFov}°${result.horizontalOnly ? '；垂直未校核' : `，垂直 ${result.verticalFov}°`}`,
-          value: `${result.primaryDistanceMeters} m` },
-      ],
-      conclusion: result.horizontalOnly ? `仅水平参考 ${result.primaryDistanceMeters} m，垂直覆盖未校核。`
-        : `相机坐标下双轴包络校核通过，理论最小前沿退距 ${result.primaryDistanceMeters} m；场地纵深未增加。`,
-      visual: { horizontalBarPercent: 100, verticalBarPercent: result.horizontalOnly ? 0 : 100,
-        limitingDistanceMeters: formatCameraNumber(result.calculationDistanceMeters), limitingAxisLabel: result.distanceConstraintText,
-        hasDepthMargin: false, depthMarginMeters: 0 },
-    }
-  }
-  const rows = [
-    { title: '加入构图余量', formula: '有效宽度 = 原宽度 × (1 + 余量)',
-      substitution: `${result.widthMeters} × (1 + ${result.marginPercent}%)`, value: `${result.effectiveWidthMeters} m` },
-    { title: '计算水平最低距离', formula: 'Dₕ = 有效宽度 ÷ [2 × tan(水平视场角 ÷ 2)]',
-      substitution: `${result.effectiveWidthMeters} ÷ [2 × tan(${result.horizontalFov}° ÷ 2)]`,
-      value: `${result.horizontalMinimumDistanceMeters} m` },
-  ]
-  if (!result.horizontalOnly) rows.push({
-    title: '满足水平约束后校核垂直距离', formula: '从水平最低距离起求解：垂直包络角 ≤ 镜头垂直视场角',
-    substitution: result.sceneMode === 'ground'
-      ? `镜头高 ${result.cameraHeightMeters} m，有效高度 0–${result.effectiveSubjectHeightMeters} m，有效纵深 ${result.effectiveDepthMeters} m，垂直角 ${result.verticalFov}°`
-      : `镜头高 ${result.cameraHeightMeters} m，有效上下边界 ${result.effectiveBottomHeightMeters}–${result.effectiveTopHeightMeters} m，垂直角 ${result.verticalFov}°`,
-    value: `${formatCameraNumber(result.calculationDistanceMeters)} m`,
-  })
-  const limitingDistance = result.horizontalOnly ? result.horizontalMinimumDistanceMeters : result.calculationDistanceMeters
-  rows.push(result.sceneMode === 'ground'
-    ? { title: '换算到实际区域前沿', formula: `${result.horizontalOnly ? 'Dₕ' : '满足水平约束的距离'} + 纵深方向构图余量`,
-      substitution: `${formatCameraNumber(limitingDistance)} + ${result.depthMarginMeters}`, value: `${result.primaryDistanceMeters} m` }
-    : { title: '确定最终最低距离', formula: result.horizontalOnly ? 'D = Dₕ' : '当前模型下双轴覆盖通过的理论最小距离',
-      substitution: result.horizontalOnly ? `${result.horizontalMinimumDistanceMeters}` : formatCameraNumber(limitingDistance),
-      value: `${result.primaryDistanceMeters} m` })
-  const barMaximum = Math.max(limitingDistance, 0.01)
-  return {
-    rows,
-    conclusion: result.horizontalOnly
-      ? `当前只能确认水平方向至少需要 ${result.primaryDistanceMeters} m；垂直覆盖仍需说明书参数或样机画面确认。`
-      : `当前独立水平/垂直视场角模型下，理论最小距离为 ${result.primaryDistanceMeters} m；两轴校核通过。`,
-    visual: {
-      horizontalBarPercent: Math.max(12, Math.round(result.horizontalMinimumDistanceMeters / barMaximum * 100)),
-      verticalBarPercent: result.horizontalOnly ? 0 : Math.max(12, Math.round(result.verticalMinimumDistanceMeters / barMaximum * 100)),
-      limitingDistanceMeters: formatCameraNumber(limitingDistance),
-      limitingAxisLabel: result.horizontalOnly ? '仅水平约束' : result.distanceConstraintText,
-      hasDepthMargin: result.sceneMode === 'ground' && result.depthMarginMeters > 0,
-      depthMarginMeters: result.depthMarginMeters || 0,
-    },
-  }
-}
-
-function buildCameraResultText(result) {
-  const sceneRows = result.sceneMode === 'ground'
-    ? [
-      `拍摄区域：宽 ${result.widthMeters} m × 纵深 ${result.depthMeters} m；人物最高 ${result.subjectHeightMeters} m`,
-      `摄像机距区域前沿：${result.cameraSetbackMeters} m`,
-      `摄像机距区域中心：${result.distanceToCenterMeters} m`,
-    ]
-    : [
-      `目标平面：宽 ${result.widthMeters} m × 高 ${result.heightMeters} m；底边离地 ${result.bottomHeightMeters} m`,
-      `摄像机距目标平面：${result.distanceMeters} m`,
-      result.horizontalOnly
-        ? `${result.framingVersion === 2 ? '镜头法向截面水平宽度' : '理论水平画面宽度'}：${result.frameWidthMeters} m；垂直范围未校核`
-        : `${result.framingVersion === 2 ? '镜头法向取景截面' : '理论画面范围'}：宽 ${result.frameWidthMeters} m × 高 ${result.frameHeightMeters} m`,
-    ]
-  return [
-    `摄像机安装反算｜${result.sceneLabel}`,
-    `结果性质：${result.horizontalOnly ? '仅水平覆盖预估，非完整安装距离' : '当前模型双轴校核通过的理论最小距离'}`,
-    `摄像机：${result.displayModel}｜${result.displayView}｜${result.endpointLabel}`,
-    `镜头端点说明：${result.endpointExplanation}`,
-    ...sceneRows,
-    `${result.heightDisplayLabel}：${result.cameraHeightMeters} m（${result.heightBasis}）`,
-    `安装结构：${result.mountLabel}`,
-    `取景方式：${result.mountGuidanceText}`,
-    `构图余量：${result.marginPercent}%`,
-    `镜头视场角：水平 ${result.horizontalFov}°｜垂直 ${result.horizontalOnly ? '说明书未提供' : `${result.verticalFov}°`}`,
-    `目标最低所需视场角：水平 ${result.requiredHorizontalFov}°${result.horizontalOnly ? '｜垂直未校核' : `｜垂直 ${result.requiredVerticalFov}°`}`,
-    `距离判定：${result.distanceConstraintText}`,
-    '计算过程：',
-    ...result.calculationRows.map((row, index) => `${index + 1}. ${row.title}：${row.formula}；代入 ${row.substitution}；结果 ${row.value}`),
-    `计算结论：${result.calculationConclusion}`,
-    `资料来源：${result.sourceText}`,
-    `注：${result.horizontalOnly ? '当前仅校核水平覆盖；' : result.framingVersion === 2 ? '使用理想镜头的相机坐标包络；' : '独立水平/垂直视场角二维校核；'}未计遮挡和镜头畸变，最终安装应通过样机画面复核。`,
-  ].join('\n')
-}
-
-function decorateCameraResult(result, camera, prefs) {
-  const { getCameraMountLabel, getCameraMountType } = require('../../utils/camera-fov')
-  const view = camera.views[prefs.viewIndex]
-  const mountType = getCameraMountType(camera, prefs.viewIndex)
-  result.displayModel = camera.model
-  result.displayView = view.label
-  result.sourceText = `${camera.source}｜参数页 ${camera.sourcePages}`
-  result.sourceNote = [camera.note, result.horizontalOnly
-    ? '本结果仅使用说明书水平视场角，不推算垂直角，不能作为完整安装距离。' : ''].filter(Boolean).join(' ')
-  result.endpointLabel = result.endpointLabel
-  result.mountType = mountType
-  result.mountLabel = getCameraMountLabel(camera, prefs.viewIndex)
-  if (!result.mountLabel) return false
-  result.requiresInitialAim = mountType !== 'ptz'
-  result.heightSummary = `${result.horizontalOnly ? '参考' : '建议'}镜头中心高 ${result.cameraHeightMeters} m`
-  result.distanceMeaning = result.horizontalOnly ? '水平拍全目标宽度所需最低距离（非完整安装距离）' : '当前模型下理论最小距离'
-  const isWide = Number(view.hTele) > 0
-  Object.assign(result, {
-    heightMode: prefs.heightMode,
-    heightDisplayLabel: prefs.heightMode === 'fixed'
-      ? (result.horizontalOnly ? '已有镜头中心高度 · 仅水平参考' : '已有镜头中心高度')
-      : (result.horizontalOnly ? '建议镜头中心高度 · 仅水平参考' : '建议镜头中心高度'),
-    heightBasisDisplay: prefs.heightMode === 'fixed' ? '沿用已填写高度'
-      : prefs.sceneMode === 'ground' ? '最高点 + 0.5 m，且不低于 1.5 m' : '与目标中心等高',
-    distanceStartLabel: '镜头中心',
-    distanceEndLabel: prefs.sceneMode === 'ground' ? '拍摄区前沿' : '目标平面',
-    distanceReferenceText: prefs.sceneMode === 'ground' ? '镜头中心至拍摄区实际前沿（水平）' : '镜头中心至目标平面（水平）',
-    resultNatureText: result.horizontalOnly
-      ? '仅为水平方向参考距离；垂直覆盖尚未校核。'
-      : result.framingVersion === 2
-        ? '按理想镜头模型在相机坐标下校核目标各角点及取景余量的理论最小距离；未计遮挡和镜头畸变。'
-        : '按独立水平与垂直视场角模型估算的理论最小距离；该二维校核不等于真实三维视锥逐方向验证，且未计遮挡。',
-    opticsIntegrityText: result.horizontalOnly
-      ? `厂家水平角 ${formatCameraNumber(result.horizontalFov)}°；垂直角未提供`
-      : `厂家水平角 ${formatCameraNumber(result.horizontalFov)}° / 垂直角 ${formatCameraNumber(result.verticalFov)}°；参数完整`,
-    isWideEndpoint: isWide,
-    ...(prefs.sceneMode === 'ground' ? {} : {
-      targetTopHeightDisplay: formatCameraNumber(Number(result.bottomHeightMeters) + Number(result.heightMeters)),
-    }),
-  })
-  if (mountType === 'ptz') {
-    result.requiresInitialAim = false
-    result.aimValue = '现场可调'
-    result.aimLabel = '机械云台水平与俯仰'
-    result.mountGuidanceText = '机械云台可在现场调整水平与俯仰；示意角度不作为固定安装要求。'
-  } else if (mountType === 'unspecified') {
-    result.requiresInitialAim = false
-    result.aimValue = '待现场确认'
-    result.aimLabel = '安装方式待确认'
-    result.mountGuidanceText = '安装结构待现场确认；暂不判断是否可转向或需要固定初始角度。'
-  } else {
-    result.requiresInitialAim = true
-    result.aimValue = result.aimText
-    result.aimLabel = '固定安装初始俯仰角参考'
-    result.mountGuidanceText = mountType === 'eptz'
-      ? `电子云台为固定安装，初始俯仰参考 ${result.aimText}；安装时需现场调整本体朝向并用实际画面复核，电子裁切不能替代物理转向。`
-      : `固定式/枪机初始俯仰参考 ${result.aimText}；安装时需现场调整本体朝向并用实际画面复核。`
-  }
-  result.endpointExplanation = result.horizontalOnly
-    ? '说明书缺少垂直视场角；当前只能确认水平方向能否拍全，无法确认目标上下边界是否入画。'
-    : isWide
-      ? '安装点位统一按广角端计算，确保能够拍全目标区域；长焦端参数仅在产品资料库中保留，用于查阅特写能力。'
-      : '该结果按资料库中的当前固定或广角端视场角计算。'
-  const process = buildCameraCalculationProcess(result)
-  result.calculationRows = process.rows
-  result.calculationConclusion = process.conclusion
-  result.calculationVisual = process.visual
-  return true
-}
-
 function buildCameraTask(record, measureContext) {
   const { cameras } = require('../../data/cameras')
   const {
@@ -564,10 +398,10 @@ function buildCameraTask(record, measureContext) {
     getHorizontalCameraViews,
     resolveLibraryOptics,
   } = require('../../utils/camera-fov')
-  const cameraReport = require('../camera/camera-report')
+  const cameraReport = reportModules.camera()
   if (!hasNativeMeasureContext(measureContext)) return fail('当前环境无法测量摄像机结果文字，未生成可能裁切的图片。')
   const required = [
-    'cameraCalculationVersion', 'sourceMode', 'cameraModel', 'viewIndex', 'viewLabel',
+    'sourceMode', 'cameraModel', 'viewIndex', 'viewLabel',
     'sceneMode', 'heightMode', 'marginPercent', 'groundWidthText', 'groundDepthText',
     'subjectHeightText', 'planeWidthText', 'planeHeightText', 'planeBottomHeightText',
     'fixedCameraHeightText',
@@ -575,10 +409,15 @@ function buildCameraTask(record, measureContext) {
   const issue = validPreferences(record, required)
   if (issue) return fail(issue)
   const prefs = record.preferences
-  if (![1, 2].includes(prefs.cameraCalculationVersion)) return fail(`历史摄像机计算版本“${prefs.cameraCalculationVersion}”无法识别，未替换为其他版本。`)
+  // 未版本化的项目快照沿用版本 1，显式未知版本不能降级。
+  const version = hasOwn(prefs, 'cameraCalculationVersion') ? prefs.cameraCalculationVersion : 1
+  if (![1, 2].includes(version)) return fail(`历史摄像机计算版本“${version}”无法识别，未替换为其他版本。`)
   if (prefs.sourceMode !== 'library') return fail('此历史记录使用手动/自定义摄像机参数；报告不以资料库型号替代。')
+  const marginPercent = number(prefs.marginPercent)
   if (!['ground', 'plane'].includes(prefs.sceneMode) || !['auto', 'fixed'].includes(prefs.heightMode)
-    || ![0, 5, 10, 15, 20].includes(Number(prefs.marginPercent))) return fail('历史摄像机场景、高度方式或构图余量无法识别。')
+    || ![0, 5, 10, 15, 20].includes(marginPercent)) return fail('历史摄像机场景、高度方式或构图余量无法识别。')
+  if (required.some(key => (key.endsWith('Text') || key === 'marginPercent')
+    && !['string', 'number'].includes(typeof prefs[key]))) return fail('历史摄像机输入格式损坏，未生成替代图。')
   const catalog = cameras.find((item) => item.model === prefs.cameraModel)
   if (!catalog) return fail(`历史摄像机型号“${prefs.cameraModel || '未保存'}”无法识别，未使用默认型号替代。`)
   const camera = {
@@ -595,12 +434,11 @@ function buildCameraTask(record, measureContext) {
   if (view.label !== prefs.viewLabel) return fail('历史摄像机视角标签与产品资料不一致，未使用其他视角替代。')
   const fov = resolveLibraryOptics(camera, prefs.viewIndex, 'wide')
   if (!fov) return fail('历史摄像机视角缺少可重建的厂家视场角数据。')
-  const version = prefs.cameraCalculationVersion
   const baseOptions = {
     calculationVersion: version,
     heightMode: prefs.heightMode,
     cameraHeightMeters: number(prefs.fixedCameraHeightText),
-    marginRatio: Number(prefs.marginPercent) / 100,
+    marginRatio: marginPercent / 100,
   }
   const groundOptions = {
     ...baseOptions,
@@ -621,15 +459,34 @@ function buildCameraTask(record, measureContext) {
       ? calculateGroundAreaPlacement(fov, options)
       : calculateVerticalPlanePlacement(fov, options)
   if (!result) return fail('保存的摄像机参数无法按历史版本重建。')
-  if (!decorateCameraResult(result, camera, prefs)) return fail('历史摄像机安装结构无法识别。')
-  const expected = buildCameraResultText(result)
-  if (expected !== record.resultText) return fail('摄像机历史结果与保存的计算结果不一致，未生成替代图。')
-  const payload = cameraReport.buildCameraReportPayload(result)
+  const { decorateCameraResult, buildCameraResultText } = reportModules.cameraResult()
+  const current = { ...result }
+  decorateCameraResult(current, camera, fov, prefs)
+  if (!current.mountLabel) return fail('历史摄像机安装结构无法识别。')
+  const legacy = buildCameraResultText(current) !== record.resultText
+  if (legacy) {
+    // 同一公式版本曾使用不同展示精度。只识别完整原文，保留原记录的距离。
+    decorateCameraResult(result, camera, fov, prefs, {
+      statusKind: 'legacy-snapshot',
+      recommendationAllowed: false,
+      distanceMeters: result.primaryDistanceMeters,
+      distanceText: `${result.primaryDistanceMeters} m`,
+    })
+    if (buildCameraResultText(result) !== record.resultText) return fail('摄像机历史结果与保存的计算结果不一致，未生成替代图。')
+    result.presentation.statusText = '旧版展示值，未按当前展示精度校核，请勿据此安装。'
+    result.resultNatureText = '仅展示保存时的历史数值，不形成安装建议。'
+  }
+  const payload = cameraReport.buildCameraReportPayload(legacy ? result : current)
   if (!payload) return fail('摄像机结果图缺少完整的冻结结果数据。')
+  if (legacy || version === 1) {
+    payload.title = '摄像机历史记录'
+    payload.distanceLabel = '历史记录距离'
+    payload.heightLabel = '历史镜头中心高度'
+  }
   const layout = cameraReport.buildCameraReportLayout(measureContext, payload)
   const height = Number(layout?.height)
   if (!Number.isFinite(height) || height < 1) return fail('摄像机原生结果图无法计算完整分页高度。')
-  return { ok: true, tasks: [makeTask('camera', '摄像机安装建议原生结果图', (context) => {
+  return { ok: true, tasks: [makeTask('camera', `${payload.title}原生结果图`, (context) => {
     cameraReport.drawCameraReport(context, payload, layout)
     return { width: REPORT_WIDTH, height: layout.height }
   }, { height })] }
@@ -690,7 +547,7 @@ function adaptLegacyLightingContext(context) {
 }
 
 function hasRenderableLightingLayout(layout) {
-  const { APRON_DIRECTIONS } = require('../dmx-layout/layout-model')
+  const { APRON_DIRECTIONS } = require('../common/layout-model')
   if (!layout || typeof layout !== 'object' || Array.isArray(layout)) return false
   const width = number(layout.stageWidthText)
   const depth = number(layout.stageDepthText)
@@ -716,7 +573,7 @@ function hasRenderableLightingLayout(layout) {
 }
 
 function buildLightingOverviewSnapshot(lighting) {
-  const { createStageGeometry } = require('../dmx-layout/layout-model')
+  const { createStageGeometry } = require('../common/layout-model')
   const {
     getReportLightingOverviewMetrics,
     getReportLightingPositionKey,
@@ -746,8 +603,8 @@ function buildLightingOverviewSnapshot(lighting) {
   let layout = lighting.scheme.layout
   let derivedLegacyPositions = false
   if (layout === null || layout === undefined) {
-    const { createDefaultStageLayout } = require('../dmx-layout/layout-model')
-    const { migrateLegacyLayout } = require('../dmx-layout/layout-storage')
+    const { createDefaultStageLayout } = require('../common/layout-model')
+    const { migrateLegacyLayout } = reportModules.layoutStorage()
     const legacyGroups = Array.isArray(lighting.plan?.groups) ? lighting.plan.groups
       : lighting.scheme.preferences.groups.map((group, index) => ({
         ...group,
@@ -998,7 +855,7 @@ function buildLightingPlacedSummaryRows(fixtures, orderedFixtureIds, groupById, 
 
 function buildLightingOverviewDetailSnapshots(snapshot, missingClusters, geometry, width, height, plotWidth) {
   if (!Array.isArray(missingClusters) || !missingClusters.length) return []
-  const { createStageGeometry } = require('../dmx-layout/layout-model')
+  const { createStageGeometry } = require('../common/layout-model')
   const { planReportLightingOverview } = require('./report-lighting-renderer')
   const fixtureById = new Map((snapshot.fixtures || []).map((fixture) => [
     String(fixture.id || fixture.stableId), fixture,

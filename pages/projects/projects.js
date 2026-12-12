@@ -8,7 +8,8 @@ const {
 } = require('../../utils/records')
 const { vibrate } = require('../../utils/haptics')
 const { activatePrimaryTab } = require('../../utils/primary-navigation')
-const { getLightingContexts } = require('../dmx-layout/lighting-workspace')
+const { countProjectLines } = require('../common/wiring-display')
+const { getLightingContexts } = require('../common/lighting-workspace')
 
 const PROJECT_FILTERS = [
   { key: 'all', label: '全部' },
@@ -22,11 +23,6 @@ function formatTime(timestamp) {
   const date = new Date(timestamp)
   const pad = (value) => String(value).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function projectLines(project) {
-  const lines = project?.wiringSchedule?.lines
-  return Array.isArray(lines) ? lines.length : 0
 }
 
 function filterRows(rows, query, moduleKey) {
@@ -94,7 +90,7 @@ Page({
     })
     const projects = snapshot.projects.map((project) => {
       const context = lightingByProject.get(project.id)
-      const wiringCount = projectLines(project)
+      const wiringCount = countProjectLines(project)
       const lightingCount = context?.hasLighting && Number(context.revision) > 0 ? 1 : 0
       return {
         id: project.id,
@@ -238,7 +234,10 @@ Page({
 
   openProject(event) {
     const projectId = String(event.currentTarget.dataset.id || '')
-    if (projectId) wx.navigateTo({ url: `/pages/records/project?id=${encodeURIComponent(projectId)}` })
+    if (projectId) wx.navigateTo({
+      url: `/pages/records/project?id=${encodeURIComponent(projectId)}`,
+      fail: () => wx.showToast({ title: '打开失败，请重试', icon: 'none' }),
+    })
   },
 
   openFavorite(event) {

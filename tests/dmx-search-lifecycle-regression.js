@@ -225,7 +225,7 @@ try {
   pageHide(revisionPage)
   const targetGroupIndex = revisionPage.data.fixtureSearchGroupIndex
   const targetGroupId = revisionPage.data.groups[targetGroupIndex]._lightingGroupId
-  const workspaceApi = Module.createRequire(pageFile)('../dmx-layout/lighting-workspace')
+  const workspaceApi = Module.createRequire(pageFile)('../common/lighting-workspace')
   const revisionBefore = workspaceApi.readLightingWorkspace(revisionPage._contextId)
   assert(revisionBefore.ok)
   const revisedScheme = clone(revisionBefore.scheme)

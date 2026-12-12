@@ -84,7 +84,8 @@ function createFixtureEnvironment(sourcePath, fixture) {
       if (specifier === '../../utils/records') return records
       if (specifier === '../../utils/haptics') return haptics
       if (specifier === '../../utils/primary-navigation') return require('../utils/primary-navigation')
-      if (specifier === '../dmx-layout/lighting-workspace') return lighting
+      if (specifier === '../common/wiring-display') return require('../pages/common/wiring-display')
+      if (specifier === '../common/lighting-workspace') return lighting
       throw new Error(`unexpected projects page dependency: ${specifier}`)
     },
     module: { exports: {} },

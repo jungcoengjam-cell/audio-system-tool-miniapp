@@ -28,7 +28,7 @@ const {
   togglePageFavorite,
 } = require('../../utils/result-record-actions')
 const { attachResultEditor, captureEditorBaseline, createEditorNavigationMethods, finalizeResultEditor } = require('../../utils/result-record-context')
-const { createCableReportMethods } = require('./cable-report')
+const { createCableReportMethods } = require('../common/report-modules').cable()
 const measure = require('../common/result-card-placeholder')
 
 const PREFERENCE_KEY = 'audioTool.cable.preferences'

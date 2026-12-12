@@ -1,3 +1,5 @@
+const { markToolLoadStage } = require('../../utils/performance')
+markToolLoadStage?.('/pages/dmx-layout/dmx-layout', 'module')
 const { vibrate } = require('../../utils/haptics')
 const { saveGeneratedImage, shareGeneratedImage } = require('../../utils/report-image-actions')
 const nativeImagePreview = require('../native-image-preview')
@@ -10,7 +12,7 @@ const {
   calculateScheme,
   fixtureFingerprint,
   TEMPORARY_CONTEXT_ID,
-} = require('./lighting-workspace')
+} = require('../common/lighting-workspace')
 const {
   createDefaultStageLayout,
   createStageGeometry,
@@ -20,8 +22,8 @@ const {
   layoutFixturePoint,
   zoomViewAt,
   fixtureSort,
-} = require('./layout-model')
-const { migrateLegacyLayout } = require('./layout-storage')
+} = require('../common/layout-model')
+const { migrateLegacyLayout } = require('../common/report-modules').layoutStorage()
 const { getDevicePixelRatio, createCanvas2DAdapter, configureCanvas2DNode } = require('./layout-canvas-adapter')
 const { readLayoutViewportMetrics } = require('./layout-viewport')
 const { createLayoutExportMethods } = require('./layout-export-controller')
@@ -37,7 +39,7 @@ const {
   renderStageDiagram,
   buildLightingExportPages,
   renderLightingExportPage,
-} = require('./layout-renderer')
+} = require('../common/report-modules').lighting()
 
 const CANVAS_ID = 'dmxLayoutCanvas'
 const EXPORT_CANVAS_ID = 'dmxLayoutExportCanvas'
@@ -251,24 +253,29 @@ function makeCanvasLegend(groups, canvasShellHeight) {
   }
 }
 
-function filterPlacementGroups(groups, keyword) {
+function buildPlacementView(groups, keyword) {
   const filter = String(keyword || '').trim().toLocaleLowerCase()
-  if (!filter) return groups
-  const priorityGroups = []
-  const remainingGroups = []
-  ;(groups || []).forEach((group) => {
-    const fixtures = (group.fixtures || []).filter((fixture) => [fixture.addressText, fixture.groupName, fixture.fixtureModel]
+  const visible = []
+  let previousPriority = false
+  groups.forEach((group) => {
+    const fixtures = !filter ? group.fixtures : group.fixtures.filter((fixture) => [fixture.addressText, fixture.groupName, fixture.fixtureModel]
       .some((value) => String(value || '').toLocaleLowerCase().includes(filter))
       || findModelAliasMatches(fixture.fixtureModel, filter).length > 0)
     if (!fixtures.length) return
-    const filteredGroup = { ...group, fixtures }
-    if (fixtures[0].priorityOnOpen) priorityGroups.push(filteredGroup)
-    else remainingGroups.push(filteredGroup)
+    const priority = fixtures[0].priorityOnOpen
+    visible.push({
+      renderId: group.renderId,
+      color: group.color,
+      fixtureDisplayTitle: group.fixtureDisplayTitle,
+      channelCount: group.channelCount,
+      showPriorityDivider: previousPriority && !priority,
+      fixtures: fixtures.map(({ id, addressText, color, placed, placedElsewhere, shortRodName, placedTextColor, checked, accessibleLabel }) => ({
+        id, addressText, color, placed, placedElsewhere, shortRodName, placedTextColor, checked, accessibleLabel,
+      })),
+    })
+    previousPriority = priority
   })
-  remainingGroups.forEach((group, index) => {
-    group.showPriorityDivider = priorityGroups.length > 0 && index === 0
-  })
-  return priorityGroups.concat(remainingGroups)
+  return visible
 }
 
 function pointFromTouch(touch, rect, canvasWidth, canvasHeight) {
@@ -386,7 +393,7 @@ function createDmxLayoutPage(options = {}) {
       selectedRodId: '',
       selectedRodName: '',
       selectedRodCount: 0,
-      selectedRodOverview: [],
+      previewItems: [],
       previewViewportLeft: 0,
       previewViewportWidth: 100,
       previewRangeText: '暂无灯具',
@@ -431,6 +438,7 @@ function createDmxLayoutPage(options = {}) {
     },
 
     onLoad(options = {}) {
+      if (!isLandscape) markToolLoadStage?.('/pages/dmx-layout/dmx-layout', 'onLoad')
       this._alive = true
       this._visible = true
       this._theme = getThemeName() === 'dark' ? 'dark' : 'light'
@@ -505,6 +513,10 @@ function createDmxLayoutPage(options = {}) {
         ...viewport,
       })
       this.loadWorkspace()
+    },
+
+    onReady() {
+      if (!isLandscape) markToolLoadStage?.('/pages/dmx-layout/dmx-layout', 'onReady')
     },
 
     onShow() {
@@ -1111,13 +1123,11 @@ function createDmxLayoutPage(options = {}) {
         .map(([id, position]) => ({ fixture: fixtureById.get(id), position }))
         .filter((entry) => entry.fixture)
         .sort((a, b) => Number(a.position.t) - Number(b.position.t))
-      const previewItems = preview.map(({ fixture, position }, index) => ({
+      const previewItems = preview.map(({ fixture, position }) => ({
         id: String(fixture.stableId),
         addressText: fixture.addressText,
-        groupName: fixture.groupName,
         fixtureType: classifyFixtureVisualType(fixture),
         color: LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length],
-        index: index + 1,
         t: Number(position.t),
         scrollId: 'preview-' + String(fixture.stableId),
       }))
@@ -1125,7 +1135,6 @@ function createDmxLayoutPage(options = {}) {
         const position = layout.positionsById[String(fixture.stableId)]
         return {
           id: String(fixture.stableId), addressText: fixture.addressText,
-          fixtureModel: fixture.fixtureModel || fixture.groupName || '灯具',
           fixtureType: classifyFixtureVisualType(fixture),
           color: LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length],
           xPercent: Math.max(0, Math.min(100, Number(position.x) * 100)),
@@ -1166,19 +1175,16 @@ function createDmxLayoutPage(options = {}) {
           ...group,
           fixtures: priorityFixtures,
           renderId: 'priority:' + String(group.id),
-          showPriorityDivider: false,
         })
         if (remainingFixtures.length) remainingGroups.push({
           ...group,
           fixtures: remainingFixtures,
           renderId: 'remaining:' + String(group.id),
-          showPriorityDivider: false,
         })
       })
-      if (priorityGroups.length && remainingGroups.length) remainingGroups[0].showPriorityDivider = true
       const placementGroups = priorityGroups.concat(remainingGroups)
       this._unfilteredPlacementGroups = this.data.placementVisible ? placementGroups : null
-      const filteredPlacementGroups = filterPlacementGroups(placementGroups, this.data.placementFilterText)
+      const filteredPlacementGroups = buildPlacementView(placementGroups, this.data.placementFilterText)
       const previewStep = Math.max(1, Number(this._previewColumnStep) || 56)
       const previewTrackWidth = Math.max(1, previewItems.length * previewStep + (Number(this._previewTrackPadding) || 28))
       const selectedRodId = String(this._activeRodId || '')
@@ -1210,7 +1216,6 @@ function createDmxLayoutPage(options = {}) {
         selectedRodId: this._activeRodId,
         selectedRodName,
         selectedRodCount: previewItems.length,
-        selectedRodOverview: previewItems,
         previewItems,
         currentRodSelectedAddress,
         placementTargets: [
@@ -1235,10 +1240,9 @@ function createDmxLayoutPage(options = {}) {
     },
 
     applyPlacementFilter(placementFilterText) {
-      const unfilteredGroups = this._unfilteredPlacementGroups || this.data.placementGroups || []
       this.setData({
         placementFilterText: placementFilterText || '',
-        placementGroups: filterPlacementGroups(unfilteredGroups, placementFilterText),
+        placementGroups: buildPlacementView(this._unfilteredPlacementGroups, placementFilterText),
       })
     },
 

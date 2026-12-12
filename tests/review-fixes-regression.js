@@ -93,7 +93,7 @@ function checkDmxDestinationImport(url, detail) {
   assert.deepEqual(options, { lightingCatalogImport: '1' }, 'DMX import route carries the exact destination flag')
 
   const previousPage = global.Page
-  const lightingWorkspace = fresh('../pages/dmx-layout/lighting-workspace')
+  const lightingWorkspace = fresh('../pages/common/lighting-workspace')
   const originalImport = lightingWorkspace.importLegacyLightingPreferences
   let importCount = 0
   let destinationPage

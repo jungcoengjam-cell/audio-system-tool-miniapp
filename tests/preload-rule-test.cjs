@@ -11,6 +11,9 @@ const expectedPackages = [
   'pages/audio-wiring',
   'pages/project-wiring',
   'pages/dmx-address',
+  'pages/camera',
+  'pages/led-screen',
+  'pages/gain-structure',
 ]
 const onDemandPackages = [
   'pages/control-protocol',
@@ -27,8 +30,11 @@ assert.equal(new Set(rule.packages).size, rule.packages.length, 'preload package
 assert.deepEqual([...rule.packages].sort(), [...expectedPackages].sort())
 assert.ok(onDemandPackages.every((root) => !rule.packages.includes(root)),
   'control-protocol and products packages must remain on-demand')
+for (const page of ['pages/dmx-address/dmx-address', 'pages/records/project']) {
+  assert.deepEqual(app.preloadRule[page], { network: 'wifi', packages: ['pages/dmx-layout'] })
+}
 
-for (const root of [...expectedPackages, ...onDemandPackages]) {
+for (const root of [...expectedPackages, ...onDemandPackages, 'pages/dmx-layout']) {
   const subpackage = app.subPackages.find((item) => item.root === root)
   assert.ok(subpackage, `package root must exist in app.json subPackages: ${root}`)
   assert.ok(Array.isArray(subpackage.pages) && subpackage.pages.length > 0, `package must declare pages: ${root}`)

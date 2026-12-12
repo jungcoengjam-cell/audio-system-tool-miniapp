@@ -1,4 +1,4 @@
-const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
+const { printPerformanceSummary, startMeasurement, beginToolLoadProbe, cancelToolLoadProbe } = require('../../utils/performance')
 const { vibrate } = require('../../utils/haptics')
 const {
   MODULES,
@@ -12,7 +12,7 @@ const {
   updateProject,
 } = require('../../utils/records')
 const { openProjectDraft, openRecordEditor } = require('../../utils/result-record-context')
-const { readLightingWorkspace, calculateScheme, saveLightingScheme } = require('../dmx-layout/lighting-workspace')
+const { readLightingWorkspace, calculateScheme, saveLightingScheme } = require('../common/lighting-workspace')
 const { buildProjectContentView, getLightingPlacementSummary } = require('./project-view-model')
 
 const PROJECT_VIEW_FILTERS = [
@@ -26,6 +26,14 @@ const PROJECT_SWIPE_ACTION_WIDTH = 72
 const PROJECT_SWIPE_START_THRESHOLD = 7
 const PROJECT_SWIPE_LOCK_RATIO = 1.3
 const PROJECT_SWIPE_SUPPRESS_MS = 350
+
+function showOpenFailure() {
+  wx.showToast({ title: '打开失败，请重试', icon: 'none' })
+}
+
+function showProjectSaveFailure(title) {
+  wx.showToast({ title, icon: 'none' })
+}
 
 function projectRecordFingerprint(record) {
   if (!record || typeof record !== 'object') return ''
@@ -132,8 +140,8 @@ function resetProjectInteraction(page) {
   closeProjectSwipe(page)
 }
 
-function filterProjectRows(page) {
-  const wiringPendingOnly = page.data.wiringPendingOnly && page.data.project.wiringPendingCount > 0
+function buildProjectRows(page, project = page.data.project) {
+  const wiringPendingOnly = page.data.wiringPendingOnly && project.wiringPendingCount > 0
   const view = buildProjectContentView({
     projectId: page.projectId,
     records: page.rawRecords || [],
@@ -142,8 +150,8 @@ function filterProjectRows(page) {
     wiringSchedule: page._projectWiringSchedule,
     wiringPendingOnly,
     lightingFixtures: page._projectLightingFixtures,
-    hasLightingContext: Boolean(page.data.project && page.data.project.hasLighting),
-    lightingSummaryError: page.data.project?.lightingSummaryError,
+    hasLightingContext: Boolean(project?.hasLighting),
+    lightingSummaryError: project?.lightingSummaryError,
   })
   const recordGroups = groupRecords(decorateRecords(view.visibleRecords)).map((group) => ({
     ...group,
@@ -158,7 +166,7 @@ function filterProjectRows(page) {
       isPlaced: Boolean(position && typeof position === 'object' && position.rodId),
     })
   })
-  page.setData({
+  return {
     recordGroups: view.showCalculations ? recordGroups : [],
     visibleRecordCount: view.visibleRecords.length,
     wiringLines,
@@ -172,7 +180,7 @@ function filterProjectRows(page) {
     showCalculations: view.showCalculations,
     projectSearchEmpty: view.isSearchEmpty,
     projectTypeEmpty: view.isTypeEmpty,
-  })
+  }
 }
 
 function pad(value) {
@@ -344,6 +352,7 @@ Page({
   },
 
   onShow() {
+    cancelToolLoadProbe?.('项目详情')
     this._projectVisible = true
     if (this._skipNextShowRefresh) {
       this._skipNextShowRefresh = false
@@ -429,7 +438,7 @@ Page({
       return
     }
     this._projectWiringSchedule = project.wiringSchedule || {}
-    const lightingState = readLightingWorkspace(project.id)
+    const lightingState = readLightingWorkspace(project.id, projects)
     this._projectLightingScheme = lightingState.ok ? lightingState.scheme : null
     this._projectLightingRevision = lightingState.ok ? Number(lightingState.revision) || 0 : null
     const lightingCalculation = lightingState.ok && lightingState.scheme
@@ -463,6 +472,7 @@ Page({
       wiringSummary,
       wiringRevision: Number(project.wiringSchedule?.revision) || 0,
       lightingRevision: Number(lightingState.revision) || 0,
+      lightingSummaryError,
       lightingScheme: lightingState.ok ? lightingState.scheme : null,
       records: rawRecords.map((record) => {
         const signatureRecord = {
@@ -486,8 +496,6 @@ Page({
     }
     this.projectViewSignature = viewSignature
     const finishBuildView = startMeasurement('项目详情/整理项目记录', { records: rawRecords.length })
-    const records = decorateRecords(rawRecords)
-    const recordGroups = groupRecords(records)
     const normalizedProject = {
       ...projectViewFields,
       venueName: project.venueName || '',
@@ -502,7 +510,7 @@ Page({
       dimensionText: project.roomLengthText && project.roomWidthText && project.roomHeightText
         ? `${project.roomLengthText} × ${project.roomWidthText} × ${project.roomHeightText} m`
         : '未填写',
-      recordCount: records.length,
+      recordCount: rawRecords.length,
       timeText: formatTime(project.updatedAt),
       wiringLineCount: wiringSummary.lineCount,
       wiringPendingCount: wiringSummary.pendingCount,
@@ -514,22 +522,21 @@ Page({
       lightingSummaryError,
     }
     this.rawRecords = rawRecords
-    this._projectWiringSchedule = project.wiringSchedule || {}
-    finishBuildView({ groups: recordGroups.length })
-    const finishViewUpdate = startMeasurement('项目详情/setData视图更新', { records: records.length })
+    const rows = buildProjectRows(this, normalizedProject)
+    finishBuildView({ groups: rows.recordGroups.length })
+    const finishViewUpdate = startMeasurement('项目详情/setData视图更新', { records: rawRecords.length })
     this.setData({
       project: normalizedProject,
-      records: records.map(({ id, module }) => ({ id, module })),
-      recordGroups,
-      moduleProgress: getModuleProgress(records),
+      records: rawRecords.map(({ id, module }) => ({ id, module })),
+      ...rows,
+      moduleProgress: getModuleProgress(rawRecords),
       projectScrollTop: this._projectScrollTop || 0,
       storageHealth: getStorageHealth(),
       ...(this.data.workspaceError ? { workspaceError: '' } : {}),
       missing: false,
     }, () => {
-      filterProjectRows(this)
       finishViewUpdate()
-      finishRefresh({ records: records.length, groups: recordGroups.length })
+      finishRefresh({ records: rawRecords.length, groups: rows.recordGroups.length })
     })
     wx.setNavigationBarTitle({ title: '项目详情' })
   },
@@ -587,7 +594,7 @@ Page({
     if (!this.projectId || !MODULES[moduleKey]) return false
     resetProjectInteraction(this)
     if (moduleKey === 'dmxAddress') {
-      wx.navigateTo({ url: `${MODULES.dmxAddress.path}?lightingProjectId=${encodeURIComponent(this.projectId)}` })
+      wx.navigateTo({ url: `${MODULES.dmxAddress.path}?lightingProjectId=${encodeURIComponent(this.projectId)}`, fail: showOpenFailure })
       return true
     }
     const sessionId = openProjectDraft(moduleKey, this.projectId)
@@ -697,12 +704,8 @@ Page({
     const project = this.data.project
     const projectId = this.projectId
     const name = String(this.data.renameDraft || '').trim().slice(0, 30)
-    if (!project || project.id !== projectId || !name || this.data.workspaceError) return
-    const updated = updateProject(projectId, { name })
-    if (!updated) {
-      wx.showToast({ title: '项目名称为空或已存在', icon: 'none' })
-      return
-    }
+    if (!project || project.id !== projectId || this.data.workspaceError) return
+    if (!updateProject(projectId, { name }, showProjectSaveFailure)) return
     this.closeRenameProject()
     this.refresh({ forceRefresh: true })
     vibrate('medium')
@@ -748,21 +751,28 @@ Page({
     const fixtureId = String(event?.currentTarget?.dataset?.id || '')
     if (fixtureId && consumeProjectSwipeTap(this, 'lighting', fixtureId)) return
     if (this.data.workspaceError || !this.projectId) return
+    beginToolLoadProbe?.('/pages/dmx-layout/dmx-layout', '项目详情')
     resetProjectInteraction(this)
-    wx.navigateTo({ url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this.projectId)}` })
+    wx.navigateTo({
+      url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this.projectId)}`,
+      fail: () => {
+        cancelToolLoadProbe?.('项目详情')
+        showOpenFailure()
+      },
+    })
   },
 
   openProjectLightingAddress() {
     if (this.data.workspaceError || !this.projectId) return
     resetProjectInteraction(this)
     const module = MODULES.dmxAddress
-    wx.navigateTo({ url: `${module.path}?lightingProjectId=${encodeURIComponent(this.projectId)}` })
+    wx.navigateTo({ url: `${module.path}?lightingProjectId=${encodeURIComponent(this.projectId)}`, fail: showOpenFailure })
   },
 
   openProjectReport() {
     if (!this.projectId || this.data.workspaceError) return
     resetProjectInteraction(this)
-    wx.navigateTo({ url: `/pages/records/report?id=${encodeURIComponent(this.projectId)}` })
+    wx.navigateTo({ url: `/pages/records/report?id=${encodeURIComponent(this.projectId)}`, fail: showOpenFailure })
   },
 
   onProjectViewFilterTap(event) {
@@ -770,23 +780,23 @@ Page({
     const changed = PROJECT_VIEW_FILTERS.some((item) => item.key === projectViewFilter)
       && projectViewFilter !== this.data.projectViewFilter
     resetProjectInteraction(this)
-    this.setData({ projectViewFilter, wiringPendingOnly: false }, () => filterProjectRows(this))
+    this.setData({ projectViewFilter, wiringPendingOnly: false }, () => this.setData(buildProjectRows(this)))
     if (changed) vibrate('light')
   },
 
   onProjectSearchInput(event) {
     resetProjectInteraction(this)
-    this.setData({ projectSearchText: event.detail.value || '', collapsedWiring: {} }, () => filterProjectRows(this))
+    this.setData({ projectSearchText: event.detail.value || '', collapsedWiring: {} }, () => this.setData(buildProjectRows(this)))
   },
 
   clearProjectSearch() {
     resetProjectInteraction(this)
-    this.setData({ projectSearchText: '', collapsedWiring: {} }, () => filterProjectRows(this))
+    this.setData({ projectSearchText: '', collapsedWiring: {} }, () => this.setData(buildProjectRows(this)))
   },
 
   toggleWiringPending() {
     resetProjectInteraction(this)
-    this.setData({ wiringPendingOnly: !this.data.wiringPendingOnly, collapsedWiring: {} }, () => filterProjectRows(this))
+    this.setData({ wiringPendingOnly: !this.data.wiringPendingOnly, collapsedWiring: {} }, () => this.setData(buildProjectRows(this)))
     vibrate('light')
   },
 
@@ -1125,16 +1135,13 @@ Page({
     wx.navigateTo({
       url: `/pages/project-wiring/index?id=${encodeURIComponent(this.projectId)}`
         + (lineId ? `&lineId=${encodeURIComponent(lineId)}` : ''),
+      fail: showOpenFailure,
     })
   },
 
   saveProjectDetails() {
     if (this.data.workspaceError) return
-    const updated = updateProject(this.projectId, this.data.projectForm)
-    if (!updated) {
-      wx.showToast({ title: '项目名称为空或已存在', icon: 'none' })
-      return
-    }
+    if (!updateProject(this.projectId, this.data.projectForm, showProjectSaveFailure)) return
     this.setData({ editing: false })
     this.refresh()
     vibrate('medium')

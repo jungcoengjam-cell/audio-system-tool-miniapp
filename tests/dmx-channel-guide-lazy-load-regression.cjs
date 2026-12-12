@@ -108,7 +108,7 @@ let guideBuildCalls = 0
 let profilePartInitializations = 0
 
 try {
-  const workspace = loadFresh('../pages/dmx-layout/lighting-workspace')
+  const workspace = loadFresh('../pages/common/lighting-workspace')
   const initialWorkspace = workspace.readLightingWorkspace('temporary')
   assert.equal(initialWorkspace.ok, true, 'synthetic workspace did not initialize')
   const seedScheme = workspace.createLightingScheme({

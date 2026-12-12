@@ -60,7 +60,7 @@ function createRecordingContext() {
     get(target, name) {
       if (name === 'measureText') {
         return (value) => ({
-          width: require('../pages/dmx-layout/layout-renderer').estimateExportTextWidth(String(value), fontSize()),
+          width: require('../pages/common/layout-renderer').estimateExportTextWidth(String(value), fontSize()),
           actualBoundingBoxAscent: fontSize() * .82,
           actualBoundingBoxDescent: fontSize() * .24,
         })
@@ -74,7 +74,7 @@ function createRecordingContext() {
             y: Number(y),
             fontSize: fontSize(),
             align: state.textAlign,
-            width: require('../pages/dmx-layout/layout-renderer').estimateExportTextWidth(String(value), fontSize()),
+            width: require('../pages/common/layout-renderer').estimateExportTextWidth(String(value), fontSize()),
           })
         }
       }
@@ -256,8 +256,8 @@ function assertBaseDiagramFloor(page, label) {
 }
 
 function runEmptyDiagramHeightCase() {
-  const renderer = require('../pages/dmx-layout/layout-renderer')
-  const model = require('../pages/dmx-layout/layout-model')
+  const renderer = require('../pages/common/layout-renderer')
+  const model = require('../pages/common/layout-model')
   const layout = model.createDefaultStageLayout('12', '8', (kind, index) => kind + '-' + (index + 1))
   const snapshot = { contextLabel: '空场景', layout, fixtures: [] }
   const page = renderer.buildLightingExportPages(snapshot, { width: 1120, height: 1160 })[0]
@@ -309,8 +309,8 @@ async function runCase(label, counts, groupNames = []) {
   const addressWxml = fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8')
   const layoutEntryHandler = findHandlerTag(addressWxml, 'layout-entry')
   assert.strictEqual(typeof addressPage[layoutEntryHandler], 'function', 'WXML route handler is not callable')
-  const workspaceApi = require('../pages/dmx-layout/lighting-workspace')
-  const model = require('../pages/dmx-layout/layout-model')
+  const workspaceApi = require('../pages/common/lighting-workspace')
+  const model = require('../pages/common/layout-model')
   const current = workspaceApi.readLightingWorkspace(workspaceApi.TEMPORARY_CONTEXT_ID)
   assert(current.ok && current.scheme, label + ': imported lighting workspace unavailable')
   const calculated = workspaceApi.calculateScheme(current.scheme)

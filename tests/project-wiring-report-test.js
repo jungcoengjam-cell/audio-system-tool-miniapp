@@ -369,8 +369,10 @@ assert.match(detailController, /wiringCount = Number\(project\.wiringLineCount\)
 assert.match(detailController, /独立收藏不会删除/)
 assert.match(detailController, /deleteProject\(projectId\)/)
 const projectsController = fs.readFileSync(path.join(root, 'pages/projects/projects.js'), 'utf8')
-assert.match(projectsController, /function projectLines\(project\)[\s\S]*?Array\.isArray\(lines\) \? lines\.length : 0/)
-assert.match(projectsController, /const wiringCount = projectLines\(project\)/)
+const { countProjectLines } = require('../pages/common/wiring-display')
+assert.strictEqual(countProjectLines({}), 0)
+assert.strictEqual(countProjectLines({ wiringSchedule: { lines: 'A001' } }), 0)
+assert.match(projectsController, /const wiringCount = countProjectLines\(project\)/)
 assert.match(projectsController, /wiringCount \? `\$\{wiringCount\} 条线路` : ''/)
 
 const mockProject = {
@@ -449,7 +451,7 @@ Module._load = function loadPageDependencies(request, parent, isMain) {
   if (request === '../../utils/records' && parent && parent.filename === currentPageFile) {
     return recordsMock
   }
-  if (request === '../dmx-layout/lighting-workspace' && parent
+  if (request === '../common/lighting-workspace' && parent
     && parent.filename === path.join(root, 'pages/records/project.js')) {
     return { readLightingWorkspace: () => ({ ok: true, scheme: null, revision: 0 }), calculateScheme: () => null }
   }

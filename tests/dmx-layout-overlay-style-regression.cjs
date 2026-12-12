@@ -111,7 +111,7 @@ function verifyStyleMatrix() {
   const expectedCounts = { dark20: 20, active6: 6, landscape7: 7, compact1: 1 }
   const registeredPages = [
     ...app.pages,
-    ...(app.subpackages || []).flatMap((subpackage) => (subpackage.pages || []).map((page) => subpackage.root + '/' + page)),
+    ...(app.subPackages || []).flatMap((subpackage) => (subpackage.pages || []).map((page) => subpackage.root + '/' + page)),
   ]
   assert(registeredPages.includes('pages/dmx-layout/dmx-layout'), 'The current DMX layout page remains registered')
   assert(!registeredPages.includes('pages/dmx-layout-landscape/dmx-layout-landscape'), 'The retired landscape page is not registered')
@@ -379,7 +379,7 @@ function verifyActualPageLifecycleAndMultiFixtureLayout() {
     page.openPlacementPanel()
     assert.equal(page.data.placementVisible, true)
     assert.equal(page._canvasNode, null, 'Opening placement should unmount the stage renderer')
-    const group = page.data.placementGroups.find((item) => item.fixtureModel === page._fixtures[0].fixtureModel)
+    const group = page.data.placementGroups.find((item) => item.fixtures.some(fixture => fixture.id === page._fixtures[0].stableId))
     assert(group && group.fixtures.length === sameModel.length, 'The actual placement page should keep every same-model fixture grouped')
     const rodId = page._layout.internalRods[page._layout.internalRods.length - 1].id
     page.onSelectRod(runtime.event({ rodId }))
@@ -393,8 +393,8 @@ function verifyActualPageLifecycleAndMultiFixtureLayout() {
     assert(placed.every((position) => position && position.rodId === String(rodId)), 'Explicit placement actions should place the chosen fixtures on the selected rod')
     assert.equal(new Set(placed.map((position) => position.t)).size, 3, 'Three fixtures of one model must keep distinct stage positions')
     assert.equal(Object.keys(page._layout.positionsById).length, 3, 'Placement should preserve the other fixture addresses without fictitious positions')
-    const refreshedGroup = page.data.placementGroups.find((item) => item.fixtureModel === page._fixtures[0].fixtureModel)
-    assert(refreshedGroup.fixtures.filter((fixture) => fixture.placedOnSelectedRod).length >= 3,
+    const refreshedGroup = page.data.placementGroups.find((item) => item.fixtures.some(fixture => fixture.id === page._fixtures[0].stableId))
+    assert(refreshedGroup.fixtures.filter((fixture) => fixture.placed && !fixture.placedElsewhere).length >= 3,
       'Rendered placement state should report the actual placed fixtures')
     assert.equal(page.data.selectedFixtureId, sameModel[2].stableId, 'The current selection state should follow the last fixture action')
 

@@ -312,10 +312,21 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
     source = source.replace(marker, replacement)
   }
 
-  // Preserve the original compiler trace after retiring two routes.
+  // Validate the package moves before comparing the unchanged DMX compiler trace.
   if (relativePath === 'app.json') {
-    replaceExactlyOnce('    "pages/dmx-layout/dmx-layout"\n  ]',
-      '    "pages/dmx-layout/dmx-layout",\n    "pages/knowledge/detail",\n    "pages/troubleshoot/index"\n  ]')
+    const app = JSON.parse(source)
+    const moved = ['camera', 'led-screen', 'dmx-layout', 'gain-structure']
+    assert.deepEqual(app.subPackages.splice(0, moved.length),
+      moved.map(name => ({ root: `pages/${name}`, pages: [name] })))
+    assert.deepEqual(app.preloadRule['pages/tools/tools'].packages.splice(-3),
+      ['pages/camera', 'pages/led-screen', 'pages/gain-structure'])
+    for (const page of ['pages/dmx-address/dmx-address', 'pages/records/project']) {
+      assert.deepEqual(app.preloadRule[page], { network: 'wifi', packages: ['pages/dmx-layout'] })
+      delete app.preloadRule[page]
+    }
+    app.pages.push('pages/camera/camera', 'pages/led-screen/led-screen', 'pages/gain-structure/gain-structure')
+    app.pages.push('pages/dmx-layout/dmx-layout', 'pages/knowledge/detail', 'pages/troubleshoot/index')
+    source = JSON.stringify(app, null, 2) + '\n'
   }
 
   if (relativePath === 'pages/dmx-address/dmx-address.wxml') {

@@ -1,5 +1,5 @@
 const { buildScheduleReportPages, drawScheduleReport } = require('./report')
-const { createReportBridgeLifecycle } = require('../../utils/report-bridge-lifecycle')
+const { createReportBridgeLifecycle } = require('../../utils/report-page-lifecycle')
 
 const CANVAS_ID = 'projectWiringReportBridgeCanvas'
 

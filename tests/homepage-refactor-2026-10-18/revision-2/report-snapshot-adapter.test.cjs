@@ -4,11 +4,11 @@ const seed = require('./qa-report-seed.cjs')
 const reportModel = require('../../../pages/records/report-model')
 const adapter = require('../../../pages/records/report-snapshot-adapter')
 const { calculateDmxAddressPlan } = require('../../../utils/dmx-address')
-const { createStageGeometry, layoutFixturePoint } = require('../../../pages/dmx-layout/layout-model')
+const { createStageGeometry, layoutFixturePoint } = require('../../../pages/common/layout-model')
 const {
   buildLightingExportPages,
   getCanvasTheme,
-} = require('../../../pages/dmx-layout/layout-renderer')
+} = require('../../../pages/common/layout-renderer')
 const { getReportLightingOverviewMetrics } = require('../../../pages/records/report-lighting-renderer')
 const { drawReportPage } = require('../../../pages/records/report-renderer')
 

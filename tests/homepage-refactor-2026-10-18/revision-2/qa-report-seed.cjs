@@ -1,5 +1,5 @@
 const base = require('../qa-seed-report.cjs')
-const { createDefaultStageLayout } = require('../../../pages/dmx-layout/layout-model')
+const { createDefaultStageLayout } = require('../../../pages/common/layout-model')
 
 const projectId = base.projectId
 const otherProjectId = base.otherProjectId

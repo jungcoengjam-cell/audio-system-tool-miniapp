@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
-const model = require('../../pages/dmx-layout/layout-model')
-const renderer = require('../../pages/dmx-layout/layout-renderer')
+const model = require('../../pages/common/layout-model')
+const renderer = require('../../pages/common/layout-renderer')
 
 const palette = ['#5856d6', '#007aff', '#00a878', '#d97706', '#c24182', '#4759c9']
 assert.deepEqual(renderer.GROUP_COLORS, palette)

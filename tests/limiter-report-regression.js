@@ -178,7 +178,7 @@ const {
   calculateResultReportHeight,
   drawResultReport,
 } = require('../pages/limiter/limiter-report')
-const gainReport = require('../pages/gain-structure/gain-report')
+const gainReport = require('../pages/common/gain-report')
 
 function renderPayload(payload) {
   const before = clone(payload)

@@ -85,7 +85,7 @@ function validStableId(value) {
 
 function readLightingProjectContext(projectId, options = {}) {
   const getStorage = options.getStorage || ((key) => wx.getStorageSync(key))
-  const calculateScheme = options.calculateScheme || require('../dmx-layout/lighting-workspace').calculateScheme
+  const calculateScheme = options.calculateScheme || require('../common/lighting-workspace').calculateScheme
   let envelope
   try {
     envelope = getStorage(LIGHTING_WORKSPACE_KEY)
@@ -999,9 +999,9 @@ function includeLongProjectName(lines, project) {
   return [{ text: `项目名称：${name}`, style: 'project-name-overflow', keepWithNext: true }, ...lines]
 }
 
-function buildReportPayload(source, selectedIds, lightingDiagrams = [], options = {}) {
+function buildReportPayload(source, selectedIds, lightingDiagrams = [], options = {}, preparedSections) {
   if (!source?.ok || !Array.isArray(selectedIds)) return null
-  const sections = getProjectReportSections(source)
+  const sections = preparedSections || getProjectReportSections(source)
   const selected = new Set(selectedIds)
   const items = sections.flatMap((section) => section.items).filter((item) => selected.has(item.id))
   if (!items.length) return null

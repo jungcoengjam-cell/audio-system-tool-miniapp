@@ -1,6 +1,17 @@
-// Keep project detail and the wiring workspace on the same device names and identities.
-const { DEVICE_OPTIONS } = require('../../utils/project-wiring')
-const deviceLabels = new Map(DEVICE_OPTIONS.map(({ id, label }) => [id, label]))
+function countProjectLines(project) {
+  const lines = project?.wiringSchedule?.lines
+  return Array.isArray(lines) ? lines.length : 0
+}
+
+// Load the device catalog only when displaying a device.
+let deviceLabels
+function deviceLabel(type) {
+  if (!deviceLabels) {
+    const { DEVICE_OPTIONS } = require('../../utils/project-wiring')
+    deviceLabels = new Map(DEVICE_OPTIONS.map(({ id, label }) => [id, label]))
+  }
+  return deviceLabels.get(type) || '自定义'
+}
 
 function projectDeviceNames(sourceDevices) {
   const projected = new Map()
@@ -11,7 +22,7 @@ function projectDeviceNames(sourceDevices) {
   })
 
   byType.forEach((devices, type) => {
-    const typeLabel = deviceLabels.get(type) || '\u81ea\u5b9a\u4e49'
+    const typeLabel = deviceLabel(type)
     const legacy = devices.filter((device) => !Object.prototype.hasOwnProperty.call(device, 'autoName'))
     const legacyNumbered = legacy.map((device) => {
       const suffix = device.name.startsWith(typeLabel) ? device.name.slice(typeLabel.length) : ''
@@ -68,7 +79,7 @@ function buildWiringDevices(sourceDevices, lines) {
     ...nameProjection.get(device.id),
     legacy: false,
     key: `device:${device.id}`,
-    typeLabel: deviceLabels.get(device.type) || '自定义',
+    typeLabel: deviceLabel(device.type),
     lineCount: 0,
     sourceLineCount: 0,
   }))
@@ -101,4 +112,4 @@ function buildWiringDevices(sourceDevices, lines) {
   return { devices, deviceMap }
 }
 
-module.exports = { buildWiringDevices, deviceIdentityKey, endpointKey }
+module.exports = { countProjectLines, buildWiringDevices, deviceIdentityKey, endpointKey }

@@ -2,9 +2,9 @@
 
 微信小程序项目，用于音频系统常用参数计算。
 
-当前源码版本为 `6.0.7`（发布候选，待上传）。本次更新范围和验证情况见[版本记录](CHANGELOG.md#607)。
+源码已定版为 `6.0.8`，上次确认上传的正式版仍为 `6.0.7`。详见[版本记录](CHANGELOG.md#608)。
 
-当前架构、阶段复审问题和下一轮重构顺序见[2026-11-03 架构复审](docs/architecture-review-2026-11-03.md)。该记录基于当前工作区；历史验收不自动覆盖后续改动。
+当前页面与分包以 [app.json](app.json) 为准，6.0.8 的分阶段改动和验证范围见[版本记录](CHANGELOG.md#608)。[2026-11-03 架构复审](docs/architecture-review-2026-11-03.md)记录了当时的架构与问题。
 
 2026-10-24 后续的项目布线生命周期与 DMX 结构整理记录了各自的验证范围；该阶段没有进行微信真机验证。请分别查看[布线生命周期 QA](docs/qa/project-wiring-lifecycle-2026-10-24.md)、[DMX 结构 QA](docs/qa/remaining-dmx-structure-2026-10-24.md)和[测试入口与文档同步 QA](docs/qa/remaining-tests-docs-2026-10-24.md)。当时记录的真机验证仅对应其验收的 `6.0.0` 候选快照。
 
@@ -157,15 +157,16 @@ audio-system-tool-miniapp/
 │   ├── limiter/            # 限幅器计算页面
 │   ├── spl/                # 声压级估算页面
 │   ├── cable/              # 线材选型页面
-│   ├── dmx-address/        # DMX 灯具连续编址页面
-│   ├── led-screen/         # LED 大屏尺寸预估页面
+│   ├── common/             # 工具和项目报告共用的绘图、灯光工作区及线路展示模块
+│   ├── dmx-address/        # DMX 灯具连续编址分包
+│   ├── led-screen/         # LED 大屏尺寸预估分包
 │   ├── products/           # 产品资料库分包，含 data 与 utils
 │   ├── audio-wiring/       # 接线助手分包
 │   ├── project-wiring/     # 通道与线缆分包
 │   ├── control-protocol/   # 控制协议分包
-│   ├── dmx-layout/         # 灯位图与灯光工作区
-│   ├── camera/             # 摄像机视场角与安装计算
-│   ├── gain-structure/     # 系统增益结构
+│   ├── dmx-layout/         # 灯位图分包
+│   ├── camera/             # 摄像机视场角与安装计算分包
+│   ├── gain-structure/     # 系统增益结构分包，含 calculation.js
 │   └── records/            # 项目详情与本地图片/PDF报告
 ├── utils/
 │   ├── limiter.js          # 限幅器计算逻辑
@@ -176,6 +177,7 @@ audio-system-tool-miniapp/
 │   ├── record-storage.js   # 本地存储读写与缓存
 │   └── record-migration.js # 存储迁移与恢复编排
 ├── tests/
+│   ├── quick-check.cjs     # 日常源码与重点流程检查
 │   └── release-check.js    # 发布前自动回归与数据检查
 ├── CHANGELOG.md            # 版本记录
 └── VERSION                 # 当前版本号
@@ -188,9 +190,15 @@ audio-system-tool-miniapp/
 3. 项目目录选择本文件夹。
 4. AppID 可先使用测试号，正式发布前再替换为公司小程序 AppID。
 
-## 发布前自检
+## 开发与发布前自检
 
-在项目目录运行：
+日常开发可在项目目录运行快速检查。它跳过 `.git` 和 `project.config.json` 中的打包忽略项，检查生产 JS 语法、静态依赖、跨包同步引用、循环依赖和注册页面文件，并运行摄像机、项目详情与报告、灯位图、灯具资料导入、项目保存、分包跳转和开发计时专项回归。
+
+```text
+node tests/quick-check.cjs
+```
+
+发布前仍须运行完整检查，覆盖工作区 JS 语法（含历史样本）、包体预算、产品数据、计算基准和完整回归清单。
 
 ```text
 node tests/release-check.js

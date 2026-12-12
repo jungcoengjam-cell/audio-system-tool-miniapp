@@ -1,7 +1,7 @@
 const { getWiringModel, getFixedWiringSelections, buildWiringText } = require('./wiring-model')
 const { drawWiringReport, getReportHeight } = require('./wiring-renderer')
 const { loadReportSolderPhotos } = require('./wiring-photos')
-const { createReportBridgeLifecycle } = require('../../utils/report-bridge-lifecycle')
+const { createReportBridgeLifecycle } = require('../../utils/report-page-lifecycle')
 
 const CANVAS_ID = 'audioWiringReportBridgeCanvas'
 const WIDTH = 720

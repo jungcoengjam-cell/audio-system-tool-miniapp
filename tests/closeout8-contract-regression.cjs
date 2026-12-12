@@ -293,7 +293,7 @@ const layoutWxml = read('pages/dmx-layout/dmx-layout.wxml')
 const layoutWxss = read('pages/dmx-layout/dmx-layout.wxss')
 const layoutFactory = read('pages/dmx-layout/page-factory.js')
 const layoutInteractions = read('pages/dmx-layout/layout-interactions.js')
-const layoutRenderer = read('pages/dmx-layout/layout-renderer.js')
+const layoutRenderer = read('pages/common/layout-renderer.js')
 const archivedLayoutRenderer = read('tests/homepage-refactor-2026-10-18/native-after/pages/dmx-layout/layout-renderer.js')
 
 function devicePickerSelectedCategoryRole(theme) {

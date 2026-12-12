@@ -149,7 +149,8 @@ function createPageControllerChecks(context) {
       && nativeImagePreviewSource.includes('if (onFailure) onFailure()')
       && splJs.includes('wx.showShareImageMenu({')
       && splJs.includes('saveGeneratedImage(this.data.resultReportImagePath)')
-      && splJs.includes("require('./spl-report')")
+      && splJs.includes("require('../common/report-modules').spl()")
+      && require('../pages/common/report-modules').spl() === require('../pages/spl/spl-report')
       && splReport.includes('function drawSplReport(')
       && splReport.includes('function calculateSplReportHeight('),
     'SPL 本地结果图片预览缺少生成、缓存校验、整图布局、原图、转发、保存或本地 renderer')
@@ -806,7 +807,7 @@ function createPageControllerChecks(context) {
     assert.strictEqual(gainPage.data.result.valid, true)
     assert.strictEqual(gainPage.data.result.calculationBasis, 'ratedPowerAndVoltageGain')
 
-    const lightingWorkspace = require('../pages/dmx-layout/lighting-workspace')
+    const lightingWorkspace = require('../pages/common/lighting-workspace')
     const { createGroup, buildPreferences } = require('../pages/dmx-address/group-input')
     const dmxWorkspaceBeforeLoad = lightingWorkspace.readLightingWorkspace()
     assert.strictEqual(dmxWorkspaceBeforeLoad.ok, true, 'DMX canonical fixture workspace could not be read')
@@ -1063,10 +1064,14 @@ function createPageControllerChecks(context) {
     assert.strictEqual(layoutUrl.pathname, '/pages/dmx-layout/dmx-layout')
     assert.deepStrictEqual(Array.from(layoutUrl.searchParams.entries()), [['lightingContextId', dmxPage._contextId]])
 
-    const dmxLayoutRouteConfig = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
+    const appConfig = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
+    const registeredAppRoutes = new Set([
+      ...appConfig.pages,
+      ...(appConfig.subPackages || []).flatMap((pack) => pack.pages.map((page) => `${pack.root}/${page}`)),
+    ])
     const dmxLayoutPageConfig = JSON.parse(fs.readFileSync(path.join(root, 'pages/dmx-layout/dmx-layout.json'), 'utf8'))
-    assert(dmxLayoutRouteConfig.pages.includes('pages/dmx-layout/dmx-layout')
-      && !dmxLayoutRouteConfig.pages.includes('pages/dmx-layout-landscape/dmx-layout-landscape'),
+    assert(registeredAppRoutes.has('pages/dmx-layout/dmx-layout')
+      && !registeredAppRoutes.has('pages/dmx-layout-landscape/dmx-layout-landscape'),
     '灯位图正式应用路由应保持竖屏页面，横屏兼容文件不得注册')
     assert.strictEqual(dmxLayoutPageConfig.pageOrientation, 'portrait', '正式灯位图路由应固定竖屏')
     assert(!dmxLayoutWxml.includes('openLandscapeLayout') && !dmxLayoutWxml.includes('layout-orientation-button'),
@@ -1838,7 +1843,7 @@ function createPageControllerChecks(context) {
       && /\.rod-inline-error\{[^}]*background:rgba\(220,55,55,\.1\)[^}]*color:#a5231d/.test(dmxLayoutWxss)
       && /\.layout-page\.dark-mode \.rod-inline-error\{color:#ff8b83\}/.test(dmxLayoutWxss),
     '逐杆错误须绑定到各杆、定位首错且保持明暗主题可读')
-    const { getMarkerTextColor, GROUP_COLORS, CANVAS_THEMES } = require('../pages/dmx-layout/layout-renderer')
+    const { getMarkerTextColor, GROUP_COLORS, CANVAS_THEMES } = require('../pages/common/layout-renderer')
     const contrast = (hex, text) => { const rgb=[0,2,4].map(i=>parseInt(hex.slice(i+1,i+3),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4); const l=rgb.reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0); const t=text==='#000000'?0:1; const a=Math.max(l,t),b=Math.min(l,t); return (a+.05)/(b+.05) }
     GROUP_COLORS.forEach((color) => assert(contrast(color, getMarkerTextColor(color)) >= 4.5, `地址标记文字对比度不足 ${color}`))
     const hexContrast = (a, b) => { const lum = (hex) => { const rgb=[0,2,4].map(i=>parseInt(hex.slice(i+1,i+3),16)/255).map(v=>v<=.03928?v/12.92:((v+.055)/1.055)**2.4); return rgb.reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0) }; const x=lum(a),y=lum(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05) }
@@ -2675,7 +2680,6 @@ function createPageControllerChecks(context) {
     assert(!storedRecords.some((record) => record.id === limiterFavorite.id || record.favorite === true),
       '独立收藏快照不得伪装成项目计算记录')
 
-    const appConfig = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
     assert.deepStrictEqual(
       appConfig.tabBar.list.map((item) => item.pagePath),
       ['pages/tools/tools', 'pages/projects/projects', 'pages/index/index'],
@@ -2845,10 +2849,6 @@ function createPageControllerChecks(context) {
     assert.deepStrictEqual(toolsPage.data.tools, [], '显示偏好读取前不应闪现已隐藏工具')
     toolsPage.onShow()
     assert.deepStrictEqual(toolsPage.data.tools.map(({ id }) => id), toolRegistry.getTools().map(({ id }) => id))
-    const registeredAppRoutes = new Set([
-      ...appConfig.pages,
-      ...(appConfig.subPackages || []).flatMap((pack) => pack.pages.map((page) => `${pack.root}/${page}`)),
-    ])
     toolRegistry.getTools().forEach((tool) => {
       const route = tool.path.replace(/^\//, '').split('?')[0]
       assert(registeredAppRoutes.has(route), `${tool.id} 工具入口必须指向已注册路由：${tool.path}`)
@@ -3615,9 +3615,11 @@ function createPageControllerChecks(context) {
     assertWxmlHandlers(reportPage, 'pages/records/report.wxml')
     reportPage.onLoad({ id: project.id })
     assert.strictEqual(reportPage.projectId, project.id)
-    const reportItemIds = reportPage.data.selectionSections.flatMap((section) => section.items.map((item) => item.id))
-    const reportRecordIds = reportPage.data.selectionSections
-      .flatMap((section) => section.items.filter((item) => item.type === 'calculation').map((item) => item.id))
+    const reportItems = reportPage.data.selectionSections.flatMap((section) => section.key === 'wiring'
+      ? section.groups.flatMap((group) => group.rows)
+      : section.items)
+    const reportItemIds = reportItems.map((item) => item.id)
+    const reportRecordIds = reportItems.filter((item) => item.type === 'calculation').map((item) => item.id)
       .map((id) => id.slice('record:'.length)).sort()
     assert.deepStrictEqual(reportRecordIds, projectRecordIds,
       '报告候选应按稳定计算记录 ID 完整覆盖项目记录')

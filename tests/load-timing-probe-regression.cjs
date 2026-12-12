@@ -87,6 +87,10 @@ function loadRoute(harness, route, pageRoute = route, { module = true } = {}) {
 
 function testEntryRoutes() {
   const entries = [
+    ['/pages/camera/camera', '摄像机'],
+    ['/pages/gain-structure/gain-structure', '增益架构'],
+    ['/pages/led-screen/led-screen', 'LED 大屏'],
+    ['/pages/products/library', '产品资料库'],
     ['/pages/audio-wiring/index', '接线助手'],
     ['/pages/project-wiring/index', '通道与线缆'],
     ['/pages/dmx-address/dmx-address', '灯具编址'],
@@ -294,7 +298,7 @@ function testToolsTapBinding() {
         if (!(request in dependencies)) throw new Error('optional module unavailable')
         return dependencies[request]
       },
-      wx: { navigateTo },
+      wx: { navigateTo, showToast({ title }) { assert.equal(title, '打开失败，请重试') } },
     }, { filename: 'pages/tools/tools.js' })
     return Object.create(page)
   }

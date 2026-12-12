@@ -1,4 +1,5 @@
 // Project save flow for the gain calculator page.
+const { createProjectSave, captureProjectResult, matchesProjectResult } = require('../common/project-save')
 
 function createGainProjectData() {
   return {
@@ -31,45 +32,8 @@ function createGainProjectData() {
 }
 
 function createGainProjectMethods(runtime = {}) {
-  const { addRecordToProject, createProject, getProjectRecordView, getRecordById, getRecordByPayload, getWorkspaceSnapshot, vibrate, formatProjectSavedAt, wx } = runtime
-  function getProjectKeyboardHeight(event) {
-    const eventHeight = Number(event?.size?.windowHeight)
-    if (Number.isFinite(eventHeight) && eventHeight > 0) return eventHeight
-    try {
-      const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync()
-      const height = Number(info?.windowHeight)
-      return Number.isFinite(height) && height > 0 ? height : 0
-    } catch (error) {
-      return 0
-    }
-  }
-
-  function getProjectKeyboardField(event) {
-    return (event?.currentTarget?.dataset?.projectField
-      || event?.target?.dataset?.projectField || '')
-  }
-
-  function getProjectRecordMetadataState(payload, projectId, recordId) {
-    const record = (recordId && getRecordById(recordId)) || getRecordByPayload(payload)
-    const linked = Boolean(record?.projectIds?.includes(projectId))
-    const metadata = linked && record?.projectMetadata
-      && typeof record.projectMetadata === 'object' && !Array.isArray(record.projectMetadata)
-      ? record.projectMetadata[projectId]
-      : null
-    const view = linked ? getProjectRecordView(record, projectId) : null
-    const hasProjectMetadata = Boolean(view?.hasProjectMetadata)
-    const name = hasProjectMetadata ? view.title : String(payload?.title || '')
-    const note = hasProjectMetadata ? String(view.projectNote || '') : ''
-    const token = JSON.stringify({
-      recordId: record?.id || '',
-      linked,
-      metadata: metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? { name: metadata.name, note: metadata.note, savedAt: metadata.savedAt }
-        : null,
-    })
-    return { record, linked, hasProjectMetadata, name, note, token }
-  }
-
+  const { addRecordToProject, createProject, vibrate, formatProjectSavedAt, wx } = runtime
+  const { projectListMethods, readProjectSnapshot, getProjectRecordMetadataState, getProjectKeyboardHeight, getProjectKeyboardField } = createProjectSave(runtime)
   function getProjectKeyboardEpisode(event) {
     const raw = event?.currentTarget?.dataset?.projectEpisode
       ?? event?.target?.dataset?.projectEpisode
@@ -96,11 +60,7 @@ function createGainProjectMethods(runtime = {}) {
       vibrate('light')
       this.openPageContainerOverlay('project')
       this.invalidateProjectSave({ updateView: false })
-      this._projectSnapshotForSave = {
-        payload: JSON.parse(JSON.stringify(record)),
-        signature: JSON.stringify(record),
-        revision: this._inputRevision || 0,
-      }
+      this._projectSnapshotForSave = captureProjectResult(record, this._inputRevision)
       this._projectConfigNameEdited = false
       this._projectConfigNoteEdited = false
       const lastTarget = this._lastProjectTarget
@@ -141,62 +101,7 @@ function createGainProjectMethods(runtime = {}) {
       return true
     },
 
-    refreshProjects() {
-      let snapshot
-      try {
-        snapshot = getWorkspaceSnapshot({ forceRefresh: true })
-      } catch (error) {
-        snapshot = null
-      }
-      this._projectSnapshot = snapshot
-      if (!snapshot || snapshot.ok === false) {
-        this.setData({
-          projectLoadState: 'error',
-          projectError: '项目列表读取失败，请重试。',
-          projectItems: [],
-        })
-        return false
-      }
-      this.updateProjectList(snapshot.projects || [])
-      this.setData({ projectLoadState: 'ready', projectError: '' })
-      return true
-    },
-
-    updateProjectList(projects = this._projectSnapshot?.projects || []) {
-      const keyword = String(this.data.projectSearch || '').trim().toLocaleLowerCase()
-      const projectItems = projects
-        .filter((item) => !keyword || item.name.toLocaleLowerCase().includes(keyword))
-        .map(({ id, name }) => ({ id, name }))
-      this.setData({ projectItems })
-    },
-
-    onProjectSearch(event) {
-      this.invalidateProjectSave()
-      const projectSearch = String(event?.detail?.value || '')
-      const keyword = projectSearch.trim().toLocaleLowerCase()
-      const projects = this._projectSnapshot?.projects || []
-      const projectItems = projects
-        .filter((item) => !keyword || item.name.toLocaleLowerCase().includes(keyword))
-        .map(({ id, name }) => ({ id, name }))
-      const targetIsVisible = !this.data.projectTargetId
-        || projectItems.some((item) => item.id === this.data.projectTargetId)
-      if (!targetIsVisible) this._lastProjectTarget = null
-      this.setData({
-        projectSearch,
-        projectItems,
-        projectSaveError: targetIsVisible ? '' : '搜索结果已更改，请重新选择可见项目。',
-        ...(!targetIsVisible ? { projectTargetId: '', projectTargetName: '' } : {}),
-      })
-    },
-
-    chooseProject(event) {
-      if (!this.data.projectSheetVisible || this.data.projectStep !== 'select') return false
-      const id = event?.currentTarget?.dataset?.id
-      const isVisible = this.data.projectItems.some((item) => item.id === id)
-      const project = isVisible ? this._projectSnapshot?.projects?.find((item) => item.id === id) : null
-      if (!project) return false
-      return this.setProjectTarget(project)
-    },
+    ...projectListMethods,
 
     setProjectTarget(project) {
       if (!project || !project.id || !project.name || !this._projectSnapshotForSave) return false
@@ -263,12 +168,7 @@ function createGainProjectMethods(runtime = {}) {
         this.setData({ projectNameError: !name ? '请输入项目名称。' : '项目名称最多 30 个字符。' })
         return false
       }
-      let snapshot
-      try {
-        snapshot = getWorkspaceSnapshot({ forceRefresh: true })
-      } catch (error) {
-        snapshot = null
-      }
+      const snapshot = readProjectSnapshot()
       if (!snapshot || snapshot.ok === false) {
         this.setData({ projectNameError: '读取项目列表失败，请重试后创建。' })
         return false
@@ -279,12 +179,7 @@ function createGainProjectMethods(runtime = {}) {
         this.setData({ projectNameError: '项目创建失败，请检查本地存储后重试。' })
         return false
       }
-      let refreshed
-      try {
-        refreshed = getWorkspaceSnapshot({ forceRefresh: true })
-      } catch (error) {
-        refreshed = null
-      }
+      const refreshed = readProjectSnapshot()
       if (!refreshed || refreshed.ok === false) {
         this._projectSnapshot = refreshed
         this.setData({
@@ -384,11 +279,7 @@ function createGainProjectMethods(runtime = {}) {
           || this.data.projectConfigName !== nameDraft
           || this.data.projectConfigNote !== noteDraft
           || this._inputRevision !== frozen.revision) return false
-        try {
-          return JSON.stringify(this.getRecordPayload()) === frozen.signature
-        } catch (error) {
-          return false
-        }
+        return matchesProjectResult(this, frozen)
       }
       const releaseOwned = () => {
         if (!isOwned()) return false
@@ -405,12 +296,7 @@ function createGainProjectMethods(runtime = {}) {
         return false
       }
       const readFreshSaveState = () => {
-        let snapshot
-        try {
-          snapshot = getWorkspaceSnapshot({ forceRefresh: true })
-        } catch (error) {
-          snapshot = null
-        }
+        const snapshot = readProjectSnapshot()
         if (!snapshot || snapshot.ok === false) {
           return { ok: false, message: '读取项目状态失败，请重试。' }
         }

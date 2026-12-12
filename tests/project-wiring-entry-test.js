@@ -147,7 +147,7 @@ const projectsDefinition = loadPage('pages/projects/projects.js', {
     startMeasurement: () => () => null,
   },
   '../../utils/records': recordsApi,
-  '../dmx-layout/lighting-workspace': { getLightingContexts: () => ({ ok: true, rows: [] }) },
+  '../common/lighting-workspace': { getLightingContexts: () => ({ ok: true, rows: [] }) },
 })
 const previousWx = global.wx
 global.wx = {
@@ -286,7 +286,7 @@ try {
       openProjectDraft() { detailEffects.draft += 1; return 'draft-session' },
       openRecordEditor() { detailEffects.recordEditor += 1; return true },
     },
-    '../dmx-layout/lighting-workspace': {
+    '../common/lighting-workspace': {
       readLightingWorkspace: () => ({ ok: true, scheme: { fixtures: [] }, revision: 1 }),
       calculateScheme: () => ({ ok: true, valid: true, result: { fixtures: [] } }),
     },
@@ -577,7 +577,7 @@ function runProjectDetailSwipeDeletionRegression() {
         openProjectDraft() {},
         openRecordEditor(record) { openedRecords.push(record.id); return true },
       },
-      '../dmx-layout/lighting-workspace': {
+      '../common/lighting-workspace': {
         readLightingWorkspace() { return { ok: true, exists: false, scheme: null, revision: 0 } },
         calculateScheme() { return null },
       },
@@ -1023,7 +1023,7 @@ function runProjectDetailLightingSwipeRegression() {
   }
   const previousWx = global.wx
   const recordsModulePath = require.resolve('../utils/records')
-  const lightingModulePath = require.resolve('../pages/dmx-layout/lighting-workspace')
+  const lightingModulePath = require.resolve('../pages/common/lighting-workspace')
   const previousRecordsModule = require.cache[recordsModulePath]
   const previousLightingModule = require.cache[lightingModulePath]
   const storage = new Map()
@@ -1097,7 +1097,7 @@ function runProjectDetailLightingSwipeRegression() {
     delete require.cache[recordsModulePath]
     delete require.cache[lightingModulePath]
     actualRecords = require('../utils/records')
-    lightingWorkspace = require('../pages/dmx-layout/lighting-workspace')
+    lightingWorkspace = require('../pages/common/lighting-workspace')
 
     function seedLighting(projectId, prefix) {
       const initial = lightingWorkspace.readLightingWorkspace(projectId)

@@ -9,8 +9,8 @@ const {
   createDefaultStageLayout,
   createStageGeometry,
   layoutFixturePoint,
-} = require('../../pages/dmx-layout/layout-model')
-const { migrateLegacyLayout } = require('../../pages/dmx-layout/layout-storage')
+} = require('../../pages/common/layout-model')
+const { migrateLegacyLayout } = require('../../pages/common/layout-storage')
 
 const groups = [
   { id: 'group-a', stableId: 'group-a', name: '摇头灯', channelCount: 8, fixtureCount: 8 },
@@ -79,7 +79,7 @@ for (const schemeId of ['top', 'top-front', 'full']) {
   for (const frontIndex of [0, 1]) {
     for (const preserveUnplaced of [false, true]) {
       const { saved, fixtures } = makeInputs(schemeId, frontIndex, preserveUnplaced)
-      const resolved = require('../../pages/dmx-layout/layout-storage').resolveSavedLayout(saved, fixtures, groups)
+      const resolved = require('../../pages/common/layout-storage').resolveSavedLayout(saved, fixtures, groups)
       const migrated = migrateLegacyLayout(saved, fixtures, groups)
       const again = migrateLegacyLayout(saved, fixtures, groups)
       assert.equal(migrated.migrated, true)

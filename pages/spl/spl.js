@@ -27,7 +27,7 @@ const {
   calculateSplReportHeight,
   drawSplReport,
   getExportDimensions,
-} = require('./spl-report')
+} = require('../common/report-modules').spl()
 const { drawAndExportReport } = require('../../utils/report-canvas')
 const {
   buildCatalogCategories,

@@ -1,5 +1,15 @@
 const CANCEL = 'cancel-report'
 
+function getCurrentPage() {
+  if (typeof getCurrentPages !== 'function') return null
+  try {
+    const pages = getCurrentPages()
+    return Array.isArray(pages) && pages.length ? pages[pages.length - 1] : null
+  } catch (error) {
+    return null
+  }
+}
+
 function createReportBridgeLifecycle({ bridge, cancelMessage }) {
   return {
     onLoad(options = {}) {
@@ -55,4 +65,4 @@ function createReportBridgeLifecycle({ bridge, cancelMessage }) {
   }
 }
 
-module.exports = { createReportBridgeLifecycle, CANCEL }
+module.exports = { getCurrentPage, createReportBridgeLifecycle, CANCEL }

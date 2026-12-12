@@ -2,7 +2,7 @@ const { printPerformanceSummary, startMeasurement } = require('../../utils/perfo
 const finishGainModuleLoad = startMeasurement('增益架构/脚本加载')
 const { amplifiers } = require('../../data/equipment')
 const { amplifierInputStages } = require('../../data/amplifier-input-stages')
-const { calculateGainStructure, voltageToDbu } = require('../../utils/gain-structure')
+const { calculateGainStructure, voltageToDbu } = require('../../pages/gain-structure/calculation')
 const { readPreferences, writePreferences } = require('../../utils/preferences')
 const { vibrate } = require('../../utils/haptics')
 const {

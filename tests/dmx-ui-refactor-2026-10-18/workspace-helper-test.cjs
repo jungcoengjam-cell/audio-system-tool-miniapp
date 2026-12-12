@@ -2,7 +2,7 @@ const assert = require('assert')
 const path = require('path')
 const Module = require('module')
 
-const helperPath = path.resolve(__dirname, '../../pages/dmx-layout/lighting-workspace.js')
+const helperPath = path.resolve(__dirname, '../../pages/common/lighting-workspace.js')
 const storage = new Map()
 const failures = { get: null, set: null, remove: null }
 let projects = []

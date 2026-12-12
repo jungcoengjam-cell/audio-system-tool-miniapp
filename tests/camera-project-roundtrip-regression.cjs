@@ -1,0 +1,182 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const { test } = require('node:test')
+const { createDelayedEnvironment } = require('./p2-safety-remediation/minimal/delayed-environment.cjs')
+const { createProject, addRecordToProject, saveProjectWiring } = require('../utils/records')
+const { getProjectReportSections, loadProjectReportSource } = require('../pages/records/report-model')
+const { buildReportImageTasks } = require('../pages/records/report-snapshot-adapter')
+
+for (const preferences of [
+  { sceneMode: 'ground', heightMode: 'auto' },
+  { sceneMode: 'ground', heightMode: 'fixed' },
+  { sceneMode: 'plane', heightMode: 'auto' },
+  { sceneMode: 'plane', heightMode: 'fixed' },
+  { cameraModel: 'TS-0650JSM', viewIndex: 1 },
+  { heightMode: 'fixed', groundWidthText: '1.629', groundDepthText: '9.591', subjectHeightText: '1.697', fixedCameraHeightText: '8.258' },
+  { cameraCalculationVersion: 1 },
+]) {
+  test(JSON.stringify(preferences), async () => {
+    const env = createDelayedEnvironment()
+    env.storage.set('audioTool.camera.preferences', { cameraModel: 'TV-6124HK', ...preferences })
+    const tool = env.loadPage('pages/camera/camera.js')
+    tool.onLoad()
+    env.flushNextTicks()
+    const payload = tool.getRecordPayload()
+    const { presentation } = tool.data.result
+    for (const [key, value] of Object.entries(preferences)) {
+      if (key === 'cameraCalculationVersion') assert.ok(!(key in payload.preferences))
+      else assert.equal(payload.preferences[key], value)
+    }
+    if (preferences.viewIndex) assert.equal(presentation.statusKind, 'horizontal-reference')
+    if (preferences.fixedCameraHeightText) assert.equal(presentation.statusKind, 'display-unverified')
+    const { id } = createProject('摄像机与线路')
+    addRecordToProject(payload, id)
+    assert.ok(saveProjectWiring(id, {
+      type: 'upsert',
+      line: { fromDevice: '调音台', fromPort: '1', toPort: '2', buildType: 'finished', cableType: 'balanced', status: 'pending' },
+    }, 0).ok)
+    const texts = []
+    const createCanvas = env.wx.createCanvasContext
+    env.wx.createCanvasContext = () => {
+      const canvas = createCanvas()
+      canvas.fillText = (value) => texts.push(String(value))
+      return canvas
+    }
+    const report = env.loadPage('pages/records/report.js')
+    report.onLoad({ id })
+    env.flushNextTicks()
+    const items = getProjectReportSections(report.reportSource).flatMap(section => section.items)
+    const item = items.find(entry => entry.record?.module === 'camera')
+    assert.equal(item.record.resultText, payload.resultText)
+    const before = structuredClone(env.storage)
+    assert.ok(items.some(entry => entry.type === 'wiring'))
+    report.updateSelection(items.map(entry => entry.id))
+    env.flushNextTicks()
+    report.generateReport()
+    env.flushNextTicks()
+    let imageId = 0
+    while (env.pending.draws.length || env.pending.canvases.length) {
+      if (env.pending.draws.length) env.finishDraw(0)
+      else env.finishCanvas(0, `wxfile://preview-${++imageId}.png`)
+      env.flushNextTicks()
+    }
+    assert.equal(report.data.mode, 'preview', report.data.pageStatus)
+    assert.deepEqual(env.storage, before)
+    assert.ok(report._buildingPayload.pages.some(page => page.lines.some(line => line.style === 'wiring-table-row')))
+    for (const value of [presentation.distanceText, presentation.heightDisplayText, presentation.aimValue, presentation.statusText]) {
+      assert.ok(texts.join('').includes(value), value)
+    }
+    if (preferences.sceneMode === 'ground' && preferences.heightMode === 'auto') {
+      await checkMixedProjectPdf(env.wx, report)
+    }
+    const altered = structuredClone(item)
+    altered.record.resultText += '!'
+    assert.equal(buildReportImageTasks(altered, '', createCanvas()).ok, false)
+    altered.record.resultText = payload.resultText
+    altered.record.preferences.cameraCalculationVersion = 999
+    assert.equal(buildReportImageTasks(altered, '', createCanvas()).ok, false)
+    if (payload.preferences.cameraCalculationVersion === 2) {
+      delete altered.record.preferences.cameraCalculationVersion
+      assert.equal(buildReportImageTasks(altered, '', createCanvas()).ok, false)
+    }
+  })
+}
+
+async function checkMixedProjectPdf(wx, report) {
+  // 模拟微信 Canvas 2D 和文件系统，使用页面自己的 JPEG 转换流程与 PDF 写入器。
+  const files = new Map()
+  const canvas = {
+    getContext: wx.createCanvasContext,
+    createImage: () => ({ set src(path) { this.onload() } }),
+  }
+  let jpegCount = 0
+  wx.env = { USER_DATA_PATH: '/user' }
+  wx.getImageInfo = ({ src, success }) => success(report._reportPages.find(page => page.path === src))
+  wx.createSelectorQuery = () => ({
+    in() { return this }, select() { return this }, fields() { return this },
+    exec(callback) { callback([{ node: canvas }]) },
+  })
+  wx.canvasToTempFilePath = ({ fileType, success }) => {
+    assert.equal(fileType, 'jpg')
+    const tempFilePath = `/tmp/page-${++jpegCount}.jpg`
+    files.set(tempFilePath, Uint8Array.of(0xff, 0xd8, jpegCount, 0xff, 0xd9).buffer)
+    success({ tempFilePath })
+  }
+  wx.getFileSystemManager = () => ({
+    getFileInfo({ filePath, success }) { success({ size: files.get(filePath).byteLength }) },
+    readFile({ filePath, success }) { success({ data: files.get(filePath) }) },
+    writeFile({ filePath, data, success }) { files.set(filePath, data); success() },
+    unlink({ filePath, success }) { files.delete(filePath); success() },
+  })
+  const { pageCount } = report.data
+  report.generateReportPdf()
+  await report._pdfPromise
+  const { reportPdfPath, pdfStatusText } = report.data
+  assert.match(reportPdfPath, /^\/user\/摄像机与线路-项目报告-.+\.pdf$/, pdfStatusText)
+  assert.deepEqual([...files.keys()], [reportPdfPath])
+  assert.equal(jpegCount, pageCount)
+  const pdf = Buffer.from(files.get(reportPdfPath)).toString('latin1')
+  assert.ok(pdf.startsWith('%PDF-1.4\n'))
+  assert.equal(Number(pdf.match(/\/Type \/Pages \/Count (\d+)/)[1]), pageCount)
+  assert.equal(pdf.match(/\/Type \/Page /g).length, pageCount)
+  const xref = Number(pdf.match(/startxref\n(\d+)\n%%EOF\n$/)[1])
+  assert.equal(pdf.slice(xref, xref + 4), 'xref')
+}
+
+for (const [path, key, preferences] of [
+  ['spl', 'spl', { speakerModel: 'TS-803C', distanceText: '4', speakerCount: 1, summationMode: 'distributed' }],
+  ['cable', 'cable', { mode: 'constant', environment: 'indoor', constantPowerText: '100', constantDistanceText: '100' }],
+  ['led-screen', 'ledScreen', {}],
+]) {
+  test(`${key} 新记录保存后可生成项目报告图片任务`, () => {
+    const env = createDelayedEnvironment()
+    env.storage.set(`audioTool.${key}.preferences`, preferences)
+    const tool = env.loadPage(`pages/${path}/${path}.js`)
+    tool.onLoad({})
+    env.flushNextTicks()
+    const payload = tool.getRecordPayload()
+    assert.equal(payload.module, key)
+    const { id } = createProject('工具报告')
+    addRecordToProject(payload, id)
+    const item = getProjectReportSections(loadProjectReportSource(id)).flatMap(section => section.items)
+      .find(entry => entry.record?.module === key)
+    assert.equal(item.record.resultText, payload.resultText)
+    const plan = buildReportImageTasks(item, '', env.wx.createCanvasContext())
+    assert.ok(plan.ok, plan.error)
+    assert.ok(plan.tasks.some(task => task.module === key && task.height > 0))
+    item.record.resultText += '!'
+    assert.equal(buildReportImageTasks(item, '', env.wx.createCanvasContext()).ok, false)
+  })
+}
+
+test('旧版展示格式保留原始距离，拒绝替换值与损坏的参数', () => {
+  const env = createDelayedEnvironment()
+  const { createReportQaStorage, projectId } = require('./homepage-refactor-2026-10-18/revision-2/qa-report-seed.cjs')
+  for (const [key, value] of Object.entries(createReportQaStorage())) env.storage.set(key, value)
+  const saved = structuredClone(env.storage)
+  const items = getProjectReportSections(loadProjectReportSource(projectId)).flatMap(section => section.items)
+  const { record } = items.find(entry => entry.record?.module === 'camera')
+  const before = structuredClone(record)
+  const canvas = env.wx.createCanvasContext()
+  const texts = []
+  canvas.fillText = value => texts.push(String(value))
+  const build = candidate => buildReportImageTasks({ type: 'calculation', record: candidate }, '', canvas)
+  const plan = build(record)
+  assert.ok(plan.ok, plan.error)
+  const [task] = plan.tasks
+  task.drawSegment(canvas, 0, task.height)
+  const drawn = texts.join('')
+  assert.match(drawn, /摄像机历史记录/)
+  assert.match(drawn, /4\.65 m/)
+  assert.match(drawn, /旧版展示值.*请勿据此安装/)
+  assert.doesNotMatch(drawn, /4\.66 m|摄像机安装建议/)
+  assert.deepEqual(record, before)
+  assert.deepEqual(env.storage, saved)
+  assert.equal(build({ ...record, resultText: record.resultText.replace('4.65 m', '4.66 m') }).ok, false)
+  for (const patch of [{ cameraModel: 'unknown' }, { viewLabel: '错误' }, { groundWidthText: '' },
+    { cameraCalculationVersion: null }, { cameraCalculationVersion: 3 }, { marginPercent: 15 },
+    { groundWidthText: ['6'] }, { marginPercent: [10] }]) {
+    assert.equal(build({ ...record, preferences: { ...record.preferences, ...patch } }).ok, false)
+  }
+})

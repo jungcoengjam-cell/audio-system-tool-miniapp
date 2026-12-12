@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const seed = require('./qa-report-seed.cjs')
 const storage = seed.createReportQaStorage()
 global.wx = { getStorageSync: (key) => storage[key] }
-const lightingWorkspace = require('../../../pages/dmx-layout/lighting-workspace')
+const lightingWorkspace = require('../../../pages/common/lighting-workspace')
 const lightingEnvelopeBeforeRead = JSON.stringify(storage['audioTool.dmxLightingWorkspace.v2'])
 const nativeLightingRead = lightingWorkspace.readLightingWorkspace(seed.projectId)
 assert.equal(nativeLightingRead.ok, true, nativeLightingRead.error)

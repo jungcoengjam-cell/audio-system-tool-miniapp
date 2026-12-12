@@ -46,6 +46,11 @@ for (const frozen of baseline.tools) {
   assert(fs.existsSync(path.join(root, expectedPngFallbackSrc.slice(1))), `${frozen.id}: local PNG fallback exists`)
   const comparisonBaseline = JSON.parse(JSON.stringify(frozen))
   comparisonBaseline.presentation.figure.src = expectedSvgSrc
+  if (frozen.id === 'gainStructure') {
+    assert.equal(frozen.basis.sourceFiles[0], 'utils/gain-structure.js · calculateGainStructure')
+    comparisonBaseline.basis.sourceFiles[0] = 'pages/gain-structure/calculation.js · calculateGainStructure'
+    assert.equal(typeof require('../../../pages/gain-structure/calculation').calculateGainStructure, 'function')
+  }
   assertBaselineValues(comparisonBaseline, {
     id: frozen.id,
     title: current.title,

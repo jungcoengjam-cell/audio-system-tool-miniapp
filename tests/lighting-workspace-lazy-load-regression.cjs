@@ -14,7 +14,7 @@ global.wx = {
 
 const recordsPath = require.resolve('../utils/records')
 const projectWiringPath = require.resolve('../utils/project-wiring')
-const workspacePath = require.resolve('../pages/dmx-layout/lighting-workspace')
+const workspacePath = require.resolve('../pages/common/lighting-workspace')
 const dmxAddressPath = require.resolve('../utils/dmx-address')
 const stageLightingPath = require.resolve('../data/stage-lighting')
 const projectsPagePath = require.resolve('../pages/projects/projects')

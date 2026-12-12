@@ -441,7 +441,8 @@ function isValidEnvelope(value) {
   ))
 }
 
-function projectSnapshot() {
+function projectSnapshot(projects) {
+  if (projects !== undefined) return { ok: true, projects }
   try {
     const snapshot = records.getWorkspaceSnapshot({ forceRefresh: true })
     if (!snapshot?.ok) return { ok: false, error: snapshot?.error || '读取项目失败，请重试。' }
@@ -553,10 +554,10 @@ function importLegacyLightingPreferences() {
   return readLightingWorkspace(TEMPORARY_CONTEXT_ID)
 }
 
-function getContextEntry(envelope, contextId, createIfMissing = false, allowOrphan = false) {
+function getContextEntry(envelope, contextId, createIfMissing = false, allowOrphan = false, projects) {
   const id = String(contextId || TEMPORARY_CONTEXT_ID)
   if (id !== TEMPORARY_CONTEXT_ID) {
-    const snapshot = projectSnapshot()
+    const snapshot = projectSnapshot(projects)
     if (!snapshot.ok) return { ok: false, error: snapshot.error }
     if (!snapshot.projects.some((project) => project.id === id)) {
       if (!(allowOrphan && envelope.contexts[id])) return { ok: false, error: '项目不存在或已删除。' }
@@ -641,11 +642,11 @@ function saveEnvelope(envelope, mirrorScheme) {
   return { ok: true, recoveryPending: !cleared }
 }
 
-function readLightingWorkspace(contextId) {
+function readLightingWorkspace(contextId, projects) {
   const read = readEnvelope()
   if (!read.ok) return { ok: false, error: read.error, contextId: contextId || '', scheme: null, revision: null }
   const id = String(contextId || read.envelope.lastContextId || TEMPORARY_CONTEXT_ID)
-  const context = getContextEntry(read.envelope, id, true, true)
+  const context = getContextEntry(read.envelope, id, true, true, projects)
   if (!context.ok) return { ok: false, error: context.error, contextId: id, scheme: null, revision: null }
   if (!context.entry) {
     const initialized = saveEnvelope(read.envelope, id === read.envelope.lastContextId
@@ -669,7 +670,7 @@ function readLightingWorkspace(contextId) {
 function getLightingContexts(projects) {
   const read = readEnvelope()
   if (!read.ok) return { ok: false, error: read.error, rows: [], selectedContextId: '' }
-  const snapshot = projects === undefined ? projectSnapshot() : { ok: true, projects }
+  const snapshot = projectSnapshot(projects)
   if (!snapshot.ok) return { ok: false, error: snapshot.error, rows: [], selectedContextId: '' }
   const rows = [
     { id: TEMPORARY_CONTEXT_ID, name: '临时设置', temporary: true, hasLighting: hasSchemeData(read.envelope.contexts[TEMPORARY_CONTEXT_ID]?.scheme) },

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { createRuntime, clone } = require('./dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
-const { resolveSavedLayout } = require('../pages/dmx-layout/layout-storage')
+const { resolveSavedLayout } = require('../pages/common/layout-storage')
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 function testLateMeasureAfterUnload() {

@@ -12,8 +12,7 @@ function createPackageChecks(context) {
   const PACKAGE_BUDGETS = Object.freeze({
     total: 5120 * 1024,
     // Source-only ceiling; the compiled WeChat package still needs a DevTools size check.
-    mainTotal: 2460 * 1024,
-    // Includes the measured 22,161-byte DMX UI JS delta; DevTools preview on 2026-10-30 measured __APP__ at 1,995,646 B / 2 MiB.
+    mainTotal: Math.floor(1.45 * 1024 * 1024),
     mainJavaScript: 1558 * 1024,
     subPackageJavaScript: 352 * 1024,
     '.wxss': 576 * 1024,
@@ -55,6 +54,9 @@ function createPackageChecks(context) {
     'pages/audio-wiring',
     'pages/project-wiring',
     'pages/dmx-address',
+    'pages/camera',
+    'pages/led-screen',
+    'pages/gain-structure',
   ])
 
   const EXPECTED_PROJECT_PRELOAD_PACKAGES = Object.freeze([
@@ -118,25 +120,38 @@ function createPackageChecks(context) {
     }))
   }
 
-  function findSubPackageRequires(files, subPackageRoots) {
-    const matches = []
-    files.filter((file) => path.extname(file).toLowerCase() === '.js').forEach((file) => {
-      const source = fs.readFileSync(file, 'utf8')
-      const requirePattern = /require\(\s*['"]([^'"]+)['"]\s*\)/g
-      let match
-      while ((match = requirePattern.exec(source))) {
-        const request = match[1]
-        const resolved = request.startsWith('.')
-          ? normalizeRelativePath(path.resolve(path.dirname(file), request))
-          : request.replace(/\\/g, '/')
-        if (subPackageRoots.some((rootPath) => (
-          resolved === rootPath || resolved.startsWith(`${rootPath}/`)
-        ))) {
-          matches.push({ file: normalizeRelativePath(file), request })
-        }
+  function checkPackageDependencies(groups, appConfig) {
+    const owners = new Map()
+    for (const group of groups) {
+      for (const file of group.files) {
+        if (file.endsWith('.js')) owners.set(normalizeRelativePath(file), group.root)
       }
-    })
-    return matches
+    }
+    const deps = new Map()
+    for (const [file, owner] of owners) {
+      const source = fs.readFileSync(path.join(root, file), 'utf8')
+      const dependencies = []
+      for (const [, request] of source.matchAll(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+        const resolved = request.startsWith('.')
+          ? path.posix.join(path.posix.dirname(file), request)
+          : request.replace(/^\//, '')
+        const target = resolved.endsWith('.js') ? resolved : `${resolved}.js`
+        assert(owners.has(target), `缺少 JS 依赖：${file} -> ${target}`)
+        assert(!owners.get(target) || owners.get(target) === owner, `禁止跨包同步引用：${file} -> ${target}`)
+        dependencies.push(target)
+      }
+      deps.set(file, dependencies)
+    }
+    // 分包对主包的引用不能代替主包自己的入口。
+    const reachable = new Set(['app.js', ...appConfig.pages.map((page) => `${page}.js`)])
+    for (const file of reachable) {
+      assert.strictEqual(owners.get(file), '', `主包入口不在主包中：${file}`)
+      for (const dependency of deps.get(file)) reachable.add(dependency)
+    }
+    for (const [file, owner] of owners) {
+      if (!owner) assert(reachable.has(file), `主包未使用该 JS：${file}`)
+    }
+    return deps
   }
 
   function collectJavaScriptFiles(directory, result = []) {
@@ -223,7 +238,7 @@ function createPackageChecks(context) {
     const toolPreloadPackages = toolPreloadRule.packages
     assert.strictEqual(toolPreloadRule.network, 'wifi', '工具页预加载网络条件应保持 Wi-Fi')
     assert.deepStrictEqual([...toolPreloadPackages].sort(), [...EXPECTED_TOOL_PRELOAD_PACKAGES].sort(),
-      '为避免 80058，工具页只预加载三项既有子包；控制协议与产品库必须按需加载')
+      '工具页 Wi-Fi 预加载应覆盖接线、布线、编址、摄像机、LED 和增益架构')
     assert(toolPreloadPackages.every((rootPath) => (appConfig.subPackages || []).some((item) => item.root === rootPath)),
       '工具页预加载目标必须都是有效注册的分包根目录')
     const projectPreloadRule = appConfig.preloadRule?.['pages/projects/projects']
@@ -233,6 +248,10 @@ function createPackageChecks(context) {
       '项目页仅在 Wi-Fi 预加载项目记录分包')
     assert(projectPreloadRule.packages.every((rootPath) => (appConfig.subPackages || []).some((item) => item.root === rootPath)),
       '项目页预加载目标必须都是有效注册的分包根目录')
+    for (const page of ['pages/dmx-address/dmx-address', 'pages/records/project']) {
+      assert.deepStrictEqual(appConfig.preloadRule[page], { network: 'wifi', packages: ['pages/dmx-layout'] },
+        `${page} 应在 Wi-Fi 下预加载灯位图`)
+    }
     assert.strictEqual(appConfig.darkmode, true, 'app.json 未开启系统深色模式')
     assert.strictEqual(appConfig.themeLocation, 'theme.json', 'app.json 未配置主题文件')
     const themeConfig = JSON.parse(fs.readFileSync(path.join(root, 'theme.json'), 'utf8'))
@@ -484,7 +503,7 @@ function createPackageChecks(context) {
       })
     }
     const layoutFactorySource = fs.readFileSync(path.join(root, 'pages/dmx-layout/page-factory.js'), 'utf8').replace(/\r\n?/g, '\n')
-    const layoutRendererSource = fs.readFileSync(path.join(root, 'pages/dmx-layout/layout-renderer.js'), 'utf8')
+    const layoutRendererSource = fs.readFileSync(path.join(root, 'pages/common/layout-renderer.js'), 'utf8')
     const layoutCanvasSource = `${layoutFactorySource}\n${layoutRendererSource}`
     const layoutOnShowSource = layoutFactorySource.match(/    onShow\(\) \{([\s\S]*?)\n    \},\n\n    handleThemeChange/)?.[1] || ''
     const layoutOnShowThemeBranch = layoutOnShowSource.match(/if \(nextTheme !== this\._theme \|\| Boolean\(this\.data\.darkMode\) !== \(nextTheme === 'dark'\)\) \{([\s\S]*?)\n      \}/)?.[1] || ''
@@ -514,12 +533,13 @@ function createPackageChecks(context) {
     assert(draftProtocolGate.allowed,
       `拒绝发布：包内仍含未正式收录的控制协议开发样本/照片：${draftProtocolGate.resources.join('、')}。开发样本只能存放在 tests/fixtures 中。`)
     const packageGroups = getPackageGroups(packageFiles, appConfig)
-    const subPackageRoots = (appConfig.subPackages || []).map((subPackage) => subPackage.root)
     const mainPackage = packageGroups.find((group) => !group.root)
     const mainPackageBytes = mainPackage.files.reduce((total, file) => total + fs.statSync(file).size, 0)
-    const crossPackageRequires = findSubPackageRequires(mainPackage.files, subPackageRoots)
-    assert.strictEqual(crossPackageRequires.length, 0,
-      `主包 JS 不得 require 分包资源：${crossPackageRequires.map((item) => `${item.file} -> ${item.request}`).join('；')}`)
+    checkPackageDependencies(packageGroups, appConfig)
+    for (const name of ['camera', 'led-screen', 'dmx-layout', 'gain-structure']) {
+      const group = appConfig.subPackages.find((item) => item.root === `pages/${name}`)
+      assert.deepStrictEqual(group?.pages, [name], `${name} 必须按原路由拆分，保留旧收藏和跳转路径`)
+    }
     const basisSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/basis')
     assert(basisSubPackage?.pages?.includes('detail'), '依据详情页未注册为独立分包')
     assert(!appConfig.pages.includes('pages/basis/detail'), '依据详情页仍位于主包 pages 中')
@@ -650,7 +670,7 @@ function createPackageChecks(context) {
       + `最大 JS ${normalizeRelativePath(largestJavaScript.file)} ${formatKiB(largestJavaScript.bytes)} / ${formatKiB(PACKAGE_BUDGETS.singleJavaScript)}。`,
     )
     console.log(`页面清单门禁：${appConfig.pages.length} 个主包页面、${registeredPages.length - appConfig.pages.length} 个分包页面、${tabPages.length} 个 tabBar 页面均完整。`)
-    console.log('工具页 Wi-Fi 预加载门禁：三项既有分包有效；控制协议与产品库按需加载。')
+    console.log('分包依赖与 Wi-Fi 预加载检查通过，灯位图从编址页和项目详情预加载。')
     console.log('项目页 Wi-Fi 预加载门禁：records 页面分包有效；离开项目页时按需加载。')
     console.log('敏感 API 静态扫描：0 命中；用户触发的剪贴板、相册保存、震动与 Canvas API 保持允许。')
   }
@@ -665,7 +685,7 @@ function createPackageChecks(context) {
     SENSITIVE_WECHAT_APIS,
     getRegisteredPagePaths,
     getPackageGroups,
-    findSubPackageRequires,
+    checkPackageDependencies,
     collectJavaScriptFiles,
     collectMediaFiles,
     collectFiles,

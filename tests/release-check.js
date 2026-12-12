@@ -34,7 +34,7 @@ const {
   filterCatalogItems,
   findCatalogModelIndex,
 } = require('../utils/catalog-selector')
-const { calculateGainStructure } = require('../utils/gain-structure')
+const { calculateGainStructure } = require('../pages/gain-structure/calculation')
 const { calculateLedScreenPlan } = require('../utils/led-screen')
 const { calculateSpeakerSpl } = require('../utils/spl')
 const {
@@ -404,6 +404,13 @@ checkLedScreenPerformanceCoverage()
 checkProjectDetailPerformanceCoverage()
 
 const auditRegressionScripts = [
+  'camera-project-roundtrip-regression.cjs',
+  'project-report-selection-regression.cjs',
+  'project-workspace-refresh-regression.cjs',
+  'dmx-placement-payload-regression.cjs',
+  'subpackage-navigation-regression.cjs',
+  'project-save-shared-regression.cjs',
+  'load-timing-probe-regression.cjs',
   'audit-core-20261212.cjs',
   'audit-editor-20261212.cjs',
   'audit-dmx-20261212.cjs',

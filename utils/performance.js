@@ -2,14 +2,12 @@ const MAX_MEASUREMENTS = 120
 const measurements = []
 let enabled
 const TOOL_LOAD_TIMEOUT_MS = 30000
-const TOOL_LOAD_ENTRIES = Object.freeze({
-  '/pages/audio-wiring/index': Object.freeze({ id: 'audioWiring', page: '接线助手入口' }),
-  '/pages/project-wiring/index': Object.freeze({ id: 'projectWiring', page: '通道与线缆入口' }),
-  '/pages/dmx-address/dmx-address': Object.freeze({ id: 'dmxAddress', page: '灯具编址入口' }),
-  '/pages/control-protocol/index': Object.freeze({ id: 'controlProtocol', page: '控制协议入口' }),
-  '/pages/control-protocol/detail': Object.freeze({ id: 'controlProtocol', page: '控制协议资料入口' }),
-})
 const TOOL_LOAD_PAGES = Object.freeze({
+  '/pages/camera/camera': Object.freeze({ id: 'camera', page: '摄像机', final: true }),
+  '/pages/gain-structure/gain-structure': Object.freeze({ id: 'gainStructure', page: '增益架构', final: true }),
+  '/pages/led-screen/led-screen': Object.freeze({ id: 'ledScreen', page: 'LED 大屏', final: true }),
+  '/pages/products/library': Object.freeze({ id: 'productLibrary', page: '产品资料库', final: true }),
+  '/pages/dmx-layout/dmx-layout': Object.freeze({ id: 'dmxLayout', page: '灯位图', final: true }),
   '/pages/audio-wiring/index': Object.freeze({ id: 'audioWiring', page: '接线助手', final: true }),
   '/pages/project-wiring/index': Object.freeze({ id: 'projectWiring', page: '通道与线缆', final: true }),
   '/pages/dmx-address/dmx-address': Object.freeze({ id: 'dmxAddress', page: '灯具编址', final: true }),
@@ -88,19 +86,19 @@ function readToolLoadClock() {
   }
 }
 
-function beginToolLoadProbe(rawRoute) {
+function beginToolLoadProbe(rawRoute, origin = '首页工具') {
   try {
-    return beginToolLoadProbeUnsafe(rawRoute)
+    return beginToolLoadProbeUnsafe(rawRoute, origin)
   } catch (error) {
     try { clearToolLoadProbe('instrumentation-error') } catch (ignored) {}
     return false
   }
 }
 
-function beginToolLoadProbeUnsafe(rawRoute) {
+function beginToolLoadProbeUnsafe(rawRoute, origin) {
   if (!isPerformanceMeasurementEnabled()) return false
   const route = typeof rawRoute === 'string' ? rawRoute.split('?')[0] : ''
-  const entry = TOOL_LOAD_ENTRIES[route]
+  const entry = TOOL_LOAD_PAGES[route]
   if (!entry) {
     clearToolLoadProbe('other-route')
     return false
@@ -114,6 +112,7 @@ function beginToolLoadProbeUnsafe(rawRoute) {
       : new Set([prior.entry.id, entry.id])
     activeToolLoadAttempt = {
       status: 'ambiguous',
+      origin,
       entryIds,
       homeHidden: prior.homeHidden,
       timeout: null,
@@ -129,6 +128,7 @@ function beginToolLoadProbeUnsafe(rawRoute) {
 
   activeToolLoadAttempt = {
     status: 'active',
+    origin,
     entry,
     route,
     startedAt,
@@ -215,11 +215,15 @@ function clearToolLoadProbe(reason) {
   if (reason) writeToolLoadDiagnostic(reason, attempt.status === 'active' ? attempt.entry.id : '')
 }
 
+function cancelToolLoadProbe(origin) {
+  if (activeToolLoadAttempt?.origin === origin) clearToolLoadProbe('navigation-cancelled')
+}
+
 function writeToolLoadDiagnostic(reason, entryId) {
   if (!isPerformanceMeasurementEnabled()) return
   try {
     if (typeof console !== 'undefined' && typeof console.info === 'function') {
-      console.info('[PERF] 首页工具加载采样作废：' + reason, entryId ? { entry: entryId } : {})
+      console.info('[PERF] 工具加载采样作废：' + reason, entryId ? { entry: entryId } : {})
     }
   } catch (error) {}
 }
@@ -305,6 +309,7 @@ function finishToolLoadProbe(attempt) {
       : {}
     const details = {
       entry: attempt.entry.id,
+      origin: attempt.origin,
       entryRoute: attempt.route,
       clock: attempt.clockSource,
       moduleMarkers: entryModules.map((route) => {
@@ -338,7 +343,7 @@ function finishToolLoadProbe(attempt) {
     clearToolLoadTimer(attempt)
     activeToolLoadAttempt = null
     addMeasurement({
-      name: '首页工具/首次加载/' + attempt.entry.id,
+      name: attempt.origin + '/首次加载/' + attempt.entry.id,
       duration: details.tapToReadyMs,
       details,
     })
@@ -465,6 +470,7 @@ function clearPerformanceMeasurements() {
 module.exports = {
   clearPerformanceMeasurements,
   beginToolLoadProbe,
+  cancelToolLoadProbe,
   getPerformanceSummary,
   isPerformanceMeasurementEnabled,
   markToolLoadHomeHidden,

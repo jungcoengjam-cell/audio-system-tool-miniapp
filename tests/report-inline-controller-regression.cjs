@@ -115,7 +115,12 @@ function createReportPage() {
     ...reportPageDefinition,
     data: structuredClone(reportPageDefinition.data),
     setData(changes, callback) {
-      this.data = { ...this.data, ...changes }
+      for (const [path, value] of Object.entries(changes)) {
+        const keys = path.replace(/\[(\d+)\]/g, '.$1').split('.')
+        const key = keys.pop()
+        const target = keys.reduce((obj, part) => obj[part], this.data)
+        target[key] = value
+      }
       callback?.()
     },
   }

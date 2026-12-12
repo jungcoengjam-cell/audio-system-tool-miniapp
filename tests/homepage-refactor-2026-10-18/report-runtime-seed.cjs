@@ -4,7 +4,7 @@ const {
   getProjectReportSections,
   loadProjectReportSource,
 } = require('../../pages/records/report-model')
-const { WORKSPACE_KEY } = require('../../pages/dmx-layout/lighting-workspace')
+const { WORKSPACE_KEY } = require('../../pages/common/lighting-workspace')
 
 let storage = {}
 let canvasContextCalls = 0
@@ -56,8 +56,12 @@ function seedFreshStorage() {
 }
 
 seedFreshStorage()
+const defaultSelection = ['line:line-report-a-001', 'line:line-report-a-002', `lighting:${seed.projectId}`]
 const changedPage = makePage()
 changedPage.onLoad({ id: seed.projectId })
+assert.equal(changedPage.data.selectedCount, 3)
+assert.deepEqual(changedPage.data.selectedItemIds, defaultSelection)
+changedPage.toggleAllReportItems()
 assert.equal(changedPage.data.selectedCount, 18)
 const selectedBeforeChange = [...changedPage.data.selectedItemIds]
 storage['audioTool.records.v1'] = storage['audioTool.records.v1'].map((record, index) => (
@@ -72,6 +76,10 @@ assert.equal(canvasContextCalls, 0, 'stale data must not be rendered after a sou
 seedFreshStorage()
 const deletedItemPage = makePage()
 deletedItemPage.onLoad({ id: seed.projectId })
+assert.equal(deletedItemPage.data.selectedCount, 3)
+assert.deepEqual(deletedItemPage.data.selectedItemIds, defaultSelection)
+deletedItemPage.toggleAllReportItems()
+assert.equal(deletedItemPage.data.selectedCount, 18)
 const deletedItemId = deletedItemPage.data.selectedItemIds[0]
 storage['audioTool.records.v1'] = storage['audioTool.records.v1'].filter((record) => `record:${record.id}` !== deletedItemId)
 deletedItemPage.generateReport()
