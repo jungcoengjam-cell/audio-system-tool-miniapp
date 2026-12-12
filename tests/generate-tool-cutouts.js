@@ -74,7 +74,9 @@ async function main() {
   fs.mkdirSync(paletteDir, { recursive: true })
   const results = []
   for (const name of names) {
-    const input = path.join(inputDir, name)
+    const input = fs.existsSync(path.join(inputDir, name))
+      ? path.join(inputDir, name)
+      : path.join(root, 'docs', 'asset-source', 'cutout-inputs', name)
     const image = sharp(input)
     const { data, info } = await image.ensureAlpha().raw().toBuffer({ resolveWithObject: true })
     const source = Buffer.from(data)

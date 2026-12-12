@@ -635,10 +635,6 @@ function createGainProjectMethods(runtime = {}) {
       })
       return true
     },
-
-    saveToActiveProject() {
-      addPageToActiveProject(this)
-    },
   }
 }
 

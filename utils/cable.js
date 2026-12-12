@@ -117,8 +117,13 @@ function calculateProfessionalSpeakerCable({ totalPowerW, distanceMeters } = {})
     return { error: '请输入大于 0 的音箱总功率和最远布线距离。' }
   }
 
-  const designPowerW = round(power * 1.5, 1)
-  const row = findFirst(PROFESSIONAL_SPEAKER_ROWS, (item) => designPowerW <= item.designPowerW)
+  const rawPower = power * 1.5
+  const row = findFirst(PROFESSIONAL_SPEAKER_ROWS, (item) => rawPower <= item.designPowerW)
+  const roundedPower = round(rawPower, 1)
+  // 只在一位小数会掩盖跨档时保留更多位，避免显示“1500 W 超过 1500 W”。
+  const designPowerW = rawPower > roundedPower && PROFESSIONAL_SPEAKER_ROWS.some(item => item.designPowerW === roundedPower)
+    ? Number(rawPower.toPrecision(15))
+    : roundedPower
   const warnings = []
 
   if (distance > 100) {

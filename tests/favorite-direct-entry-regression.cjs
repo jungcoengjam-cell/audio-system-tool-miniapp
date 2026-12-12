@@ -387,6 +387,20 @@ checkCase('restorationPending session 可先恢复再打开新收藏副本', () 
   page.onShow()
 })
 
+checkCase('收藏分类失效时回到全部，保留搜索词和其他模块收藏', () => {
+  page.onTabTap({ currentTarget: { dataset: { index: 1 } } })
+  page.onFavoriteFilterTap({ currentTarget: { dataset: { key: 'camera' } } })
+  page.onSearchInput({ detail: { value: 'cable' } })
+  page.onShow()
+  assert.equal(page.data.favoriteFilter, 'camera')
+  assert.equal(page.data.favorites.length, 0)
+  assert(records.removeFavorite(favoritesByModule.camera.id))
+  page.onShow()
+  assert.equal(page.data.favoriteFilter, 'all')
+  assert.equal(page.data.searchText, 'cable')
+  assert.deepEqual(page.data.favorites.map((item) => item.id), [favoritesByModule.cable.id])
+})
+
 storage.set(SESSIONS_KEY, { version: 2, sessions: [], owners: {} })
 delete global.Page
 delete global.wx

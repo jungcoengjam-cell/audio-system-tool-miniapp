@@ -942,17 +942,14 @@ assert.ok(flowPage._buildingPayload.pages.flatMap((page) => page.lines).some((li
   'the normal report payload must contain the preflighted lighting diagram')
 const flowWiringRows = flowPage._buildingPayload.pages.flatMap((page) => page.lines)
   .filter((line) => line.style === 'wiring-table-row')
-const flowWiringSummaryText = flowPage._buildingPayload.pages.flatMap((page) => page.lines)
-  .filter((line) => line.style === 'wiring-summary' || line.style === 'wiring-group')
-  .map((line) => line.text || '')
-  .join('\n')
 assert.equal(flowWiringRows.length, flowWiringItems.length, 'the body must include one row per selected project line')
 flowWiringItems.forEach((item) => {
   const row = flowWiringRows.find((line) => line.columns.title.includes(item.line.code))
   assert.ok(row && row.columns.title.includes(item.line.code)
     && row.columns.route.includes(item.line.fromPort) && row.columns.route.includes(item.line.toPort)
-    && flowWiringSummaryText.includes(`${item.line.lengthText} m`),
-  `the body keeps the route row and shows the corresponding length in its summary for ${item.line.code}`)
+    && row.cells.find((cell) => cell.key === 'length').lines.join('') === `${item.line.lengthText} m`
+    && row.cells.find((cell) => cell.key === 'status').lines.join('') === item.statusText,
+  `the route row prints its own length and construction status for ${item.line.code}`)
 })
 const flowLightingFixture = flowPage.reportSource.lighting.fixtures[0]
 const flowGlobalFixtureIds = flowPage.reportSource.lighting.scheme.groupIds

@@ -526,14 +526,15 @@ assert.throws(() => calculateResultReportHeight({
 const pageSource = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.js'), 'utf8')
 const wxml = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxml'), 'utf8')
 const wxss = expandWxss(path.join(root, 'pages/gain-structure/gain-structure.wxss'))
-const railStart = wxml.indexOf('<view class="action-rail"')
-const railEnd = wxml.indexOf('\n    </view>', railStart)
+const playerCss = fs.readFileSync(path.join(root, 'styles/result-actions.wxss'), 'utf8').replace(/\s+/g, '')
+const railStart = wxml.indexOf('<view class="action-rail result-actions ')
+const railEnd = wxml.indexOf('\n      </view>', railStart)
 const railBlock = railStart >= 0 && railEnd > railStart
   ? wxml.slice(railStart, railEnd)
   : ''
 assert.strictEqual((railBlock.match(/<button\b/g) || []).length, 4, 'result rail must keep four actions')
-assert.match(wxss, /\.action-rail\{[^}]*width:44px;[^}]*flex-direction:column;[^}]*gap:2px/,
-  'four result actions must form a 44px vertical rail with a compact gap')
+assert.match(playerCss, /\.page-root\.result-actions\{[^}]*flex-direction:column;[^}]*gap:12px/,
+  'four result actions form a vertical rail with even spacing')
 assert.match(wxss, /\.action-button\.action-button\{[^}]*flex:0 0 44px/,
   'native buttons must keep 44px height without flex shrinking')
 assert.match(wxss, /\.action-button\.action-button\{[^}]*width:44px;[^}]*height:44px/,
@@ -566,18 +567,14 @@ assert.match(wxml, /class="target-radio" aria-hidden="true"/,
   'target rows must show a radio-like selection indicator')
 assert.doesNotMatch(wxss, /\.result-facts\{flex-direction:column/,
   'secondary result facts should remain side by side at short heights when they fit')
-assert.match(wxss, /\.result-pane\{position:relative;[^}]*flex:0 0 340px/,
-  'the result pane must use a bounded normal-height profile')
-assert.match(wxss, /\.result-heading\{[^}]*flex:0 0 20px;[^}]*min-height:20px/,
-  'the result status line must stay compact enough to preserve the hero and detail space')
-assert.match(wxss, /\.result-primary\{[^}]*flex:0 0 136px/,
-  'the normal-height hero must keep its deliberate readout space')
-assert.match(wxss, /@media\(max-height:680px\)\{[\s\S]*?\.result-pane\{flex-basis:300px/,
-  'the result pane must use the compact 300px profile on short screens')
-assert.match(wxss, /@media\(max-height:460px\)\{[\s\S]*?\.result-pane\{flex-basis:220px/,
-  'the result pane must preserve input space at very short heights')
-assert.match(wxss, /@media\(max-height:460px\)\{[\s\S]*?\.result-primary\{flex-basis:72px/,
-  'the short-screen hero must keep enough height clear of the result facts')
+assert.match(wxss, /\.result-pane\{position:relative;[^}]*flex:0 0 272px/,
+  'normal gain results have a bounded panel above the editor')
+assert.match(wxss, /\.result-heading\{[^}]*justify-content:space-between;[^}]*flex-wrap:wrap/,
+  'the title and status share a full-width wrapping row')
+assert.match(wxss, /\.result-card\{position:relative;[^}]*width:100%;[^}]*padding:16px;/,
+  'gain uses the full card with equal insets')
+assert.match(wxss, /@media\(max-height:460px\)\{[\s\S]*?\.input-pane,\.editor-scroll\{height:auto;flex:none\}/,
+  'very short screens let both results and inputs scroll together')
 assert.match(wxss, /\.input-pane\{[^}]*height:0;[^}]*min-height:0;[^}]*flex:1 1 0/,
   'the input pane must fill remaining space and shrink safely')
 assert.match(wxss, /\.editor-scroll\{[^}]*height:0;[^}]*min-height:40px;[^}]*flex:1 1 0/,
@@ -586,14 +583,12 @@ assert.match(wxss, /\.result-details-scroll\{[^}]*height:0;[^}]*min-height:0;[^}
   'valid result details must use their available space and scroll when needed')
 assert.doesNotMatch(wxss, /\.result-details-scroll\{[^}]*height:150px/,
   'valid result details must not keep a fixed 150px viewport')
-assert.match(wxss, /\.result-primary\{[^}]*align-items:center;[^}]*padding:0 44px/,
-  'primary result must retain symmetric gutters around the whole-card center')
-assert.match(wxss, /\.result-heading\{[^}]*padding-right:52px/,
-  'the heading must reserve a safe gutter beside the vertical action rail')
-assert.match(wxss, /\.result-fact-value\{[^}]*font-size:18px/,
-  'secondary values must remain readable')
-assert.match(wxss, /\.result-fact-value\{font-size:16px\}/,
-  'short-screen primary metric values must stay at least 16px')
+assert.doesNotMatch(wxss, /\.(?:result-heading|result-primary|result-details-scroll|reset-error)\{[^}]*padding[^:]*:[^;}]*\b(?:44|52)px/,
+  'the result, heading, details and warnings do not reserve a rail gutter')
+assert.match(wxss, /\.result-facts\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  'the two gain readings align across the available width')
+assert.match(wxss, /\.result-fact-value\{[^}]*font-size:20px/,
+  'secondary values remain readable')
 assert.match(wxss, /\.editor-group\{[^}]*min-height:0;/,
   'input groups must not force a full-viewport minimum height')
 assert.match(wxml, /\{\{result\.fullPowerInputVoltage\}\} V/,
@@ -621,8 +616,6 @@ assert.match(wxml, /class="result-heading"[\s\S]*?class="reset-error"[^>]*role="
   'storage/reset failure alerts must remain visible before the primary result and details')
 assert(wxml.indexOf('class="reset-error"') < detailScrollStart,
   'reset storage errors must stay outside the details scroller')
-assert.match(wxss, /\.reset-error\{[^}]*padding-right:52px/,
-  'reset storage errors must stay clear of the vertical action rail')
 assert.doesNotMatch(wxml, /class="editor-caption"/,
   'the redundant device-manual caption must be removed')
 assert.match(wxss, /\.action-button\.action-button\[disabled\]\{[^}]*opacity:\.34/,
@@ -635,12 +628,8 @@ assert.match(wxss, /\.icon-bookmark-active\{background-color:var\(--theme-accent
   'the filled favorite state must match the limiter icon')
 assert.match(wxss, /\.action-button\.action-button:active\{[^}]*background:var\(--theme-accent-soft\);opacity:\.72/,
   'the pressed feedback must match the limiter style')
-assert.match(wxss, /\.result-details-scroll\{[^}]*padding:0 44px/,
-  'secondary results must retain symmetric gutters around the whole-card center')
-assert.match(wxss, /\.action-rail\{[^}]*top:20px;right:28px/,
-  'normal action coordinates must match the approved result-card inset')
-assert.match(wxss, /@media\(max-height:600px\)\{[^}]*\.action-rail\{top:20px;right:28px;gap:1px/,
-  'short-screen action coordinates must match limiter')
+assert.match(playerCss, /\.page-root\.result-actions\{position:absolute;[^}]*top:12px;right:12px;/,
+  'the result controls are overlaid inside the upper right corner')
 assert.match(wxss, /\.page-root\{[^}]*background:var\(--theme-page-bg\);color:var\(--theme-text\)/,
   'the gain workspace must use shared app page and text tokens')
 assert.doesNotMatch(wxss, /\.page-root\{[^}]*--theme-[\w-]+:/,
@@ -649,8 +638,8 @@ assert.match(wxss, /\.result-card\{[^}]*background:var\(--theme-surface\)/,
   'the gain result card must use the shared app surface token')
 assert.match(wxss, /\.result-value\{[^}]*color:var\(--theme-accent-text\)/,
   'the gain primary value must use the shared app accent text token')
-assert.doesNotMatch(wxss, /\.page-root\{height:auto;overflow-y:auto\}/,
-  'short screens must not become whole-page scrolling layouts')
+assert.match(wxss, /@media\(max-height:460px\)\{\s*\.page-root\{height:auto;min-height:100vh;overflow-y:auto\}/,
+  'a short viewport still allows the user to reach the input controls')
 assert.match(pageSource, /onTargetPeakTap\(event\)[\s\S]*?setSelectionAndCalculate\('targetPeakIndex', index\)/,
   'target peak changes must keep automatic recalculation')
 const autoUpdate = makePage({

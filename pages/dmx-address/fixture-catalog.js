@@ -28,7 +28,7 @@ count: label === ALL_FIXTURE_CATEGORIES
 ? FIXTURE_SEARCH_ROWS.length
 : FIXTURE_SEARCH_ROWS.filter((item) => item.category === label).length,
 }))
-function searchFixtures(keyword = '', category = ALL_FIXTURE_CATEGORIES) {
+function searchFixtures(keyword = '', category = ALL_FIXTURE_CATEGORIES, shown = 0) {
 const normalized = keyword.trim().toLowerCase()
 const matches = FIXTURE_SEARCH_ROWS.reduce((results, item) => {
 if (category !== ALL_FIXTURE_CATEGORIES && item.category !== category) return results
@@ -41,7 +41,7 @@ if (aliases.length) results.push({ ...item, aliasMatch: formatModelAliasMatches(
 return results
 }, [])
 return {
-rows: matches.slice(0, FIXTURE_SEARCH_LIMIT),
+rows: matches.slice(0, shown + FIXTURE_SEARCH_LIMIT),
 total: matches.length,
 }
 }

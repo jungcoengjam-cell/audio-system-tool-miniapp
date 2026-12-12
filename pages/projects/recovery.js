@@ -1,6 +1,7 @@
 'use strict'
 
 const { vibrate } = require('../../utils/haptics')
+const { showProjectChoices } = require('../../utils/result-record-actions')
 const {
   getProjects,
   getRecoveryEntries,
@@ -114,35 +115,22 @@ Page({
     const id = String(event.currentTarget.dataset.id || '')
     const entry = getRecoveryEntries().find((item) => item.id === id)
     if (!entry) return
-    if (entry.kind === 'legacy-recent') {
-      const projects = getProjects()
-      if (!projects.length) {
-        wx.showToast({ title: '先新建一个项目，再恢复这条旧记录', icon: 'none' })
+    const restore = (projectId, projectName) => {
+      if (!restoreRecoveryEntry(id, projectId)) {
+        wx.showToast({ title: '恢复失败，内容仍保留在回收站', icon: 'none' })
         return
       }
-      wx.showActionSheet({
-        itemList: projects.slice(0, 6).map((project) => project.name),
-        success: ({ tapIndex }) => {
-          const project = projects[tapIndex]
-          if (!project) return
-          if (!restoreRecoveryEntry(id, project.id)) {
-            wx.showToast({ title: '恢复失败，记录仍保留在回收站', icon: 'none' })
-            return
-          }
-          if (this._pageVisible && !this._unloaded) vibrate('medium')
-          this.refresh()
-          wx.showToast({ title: `已恢复到${project.name}`, icon: 'none' })
-        },
-      })
+      if (this._pageVisible && !this._unloaded) vibrate('medium')
+      this.refresh()
+      wx.showToast({ title: projectName ? `已恢复到${projectName}` : '已恢复', icon: 'none' })
+    }
+    if (entry.kind !== 'legacy-recent') return restore()
+    const projects = getProjects()
+    if (!projects.length) {
+      wx.showToast({ title: '先新建一个项目，再恢复这条旧记录', icon: 'none' })
       return
     }
-    if (!restoreRecoveryEntry(id)) {
-      wx.showToast({ title: '恢复失败，内容仍保留在回收站', icon: 'none' })
-      return
-    }
-    if (this._pageVisible && !this._unloaded) vibrate('medium')
-    this.refresh()
-    wx.showToast({ title: '已恢复', icon: 'none' })
+    showProjectChoices(projects, restore)
   },
 
   permanentlyDeleteEntry(event) {

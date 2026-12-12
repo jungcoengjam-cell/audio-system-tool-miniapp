@@ -2,7 +2,7 @@
   <view wx:if="{{isLoading}}" class="report-state-wrap">
     <view class="report-state-card">
       <view class="report-state-title">正在读取项目内容</view>
-      <view class="report-state-copy">正在读取计算记录、线路与灯位。</view>
+      <view class="report-state-copy">计算记录、线路和灯位方案</view>
     </view>
   </view>
 
@@ -17,63 +17,116 @@
   <block wx:elif="{{mode === 'select'}}">
     <scroll-view class="report-selection-scroll" scroll-y enhanced show-scrollbar="{{false}}">
       <view class="report-project-card">
-        <view class="report-kicker">项目</view>
         <view class="report-project-name">{{project.name}}</view>
+        <view wx:if="{{totalCount}}" class="report-select-all" aria-role="checkbox"
+          aria-label="全选报告内容，已选 {{selectedCount}} 项，共 {{totalCount}} 项"
+          aria-checked="{{allSelected ? 'true' : selectedCount ? 'mixed' : 'false'}}"
+          bindtap="toggleAllReportItems" hover-class="report-pressed">
+          <view class="report-check {{selectedCount ? 'report-check-active' : ''}}">{{allSelected ? '✓' : selectedCount ? '−' : ''}}</view>
+          <view class="report-select-all-title">全选</view>
+        </view>
       </view>
 
       <view wx:if="{{hasWiringContent || hasLightingContent}}" class="report-attachments">
         <view class="report-attachments-heading">
           <view class="report-section-title">附表</view>
-          <view class="report-section-count">默认不添加，可按需选择</view>
+          <view class="report-section-count">可选，默认不添加</view>
         </view>
-        <view wx:if="{{hasWiringContent}}" class="report-attachment {{canIncludeWiringDetails ? '' : 'report-attachment-disabled'}}"
-          aria-role="checkbox" aria-label="逐线明细" aria-checked="{{includeWiringDetails}}"
-          aria-disabled="{{!canIncludeWiringDetails}}" data-attachment="wiring"
-          bindtap="toggleWiringDetails" hover-class="report-pressed">
-          <view class="report-check {{includeWiringDetails ? 'report-check-active' : ''}}">{{includeWiringDetails ? '✓' : ''}}</view>
-          <view class="report-attachment-copy">
-            <view class="report-item-title">逐线明细</view>
-            <view class="report-item-subtitle">按线路逐条列出接线与备注{{canIncludeWiringDetails ? '' : ' · 选择线路后可用'}}</view>
+        <view class="report-list">
+          <view wx:if="{{hasWiringContent}}" class="report-attachment {{canIncludeWiringDetails ? '' : 'report-attachment-disabled'}}"
+            aria-role="checkbox" aria-label="逐线明细" aria-checked="{{includeWiringDetails}}"
+            aria-disabled="{{!canIncludeWiringDetails}}" data-attachment="wiring"
+            bindtap="toggleWiringDetails" hover-class="report-pressed">
+            <view class="report-check {{includeWiringDetails ? 'report-check-active' : ''}}">{{includeWiringDetails ? '✓' : ''}}</view>
+            <view class="report-attachment-copy">
+              <view class="report-item-title">逐线明细</view>
+              <view class="report-item-subtitle">{{canIncludeWiringDetails ? '逐条列出接线与完整备注' : '选择线路后可用'}}</view>
+            </view>
           </view>
-        </view>
-        <view wx:if="{{hasLightingContent}}" class="report-attachment {{canIncludeDmxDetails ? '' : 'report-attachment-disabled'}}"
-          aria-role="checkbox" aria-label="逐灯 DMX 地址表" aria-checked="{{includeDmxDetails}}"
-          aria-disabled="{{!canIncludeDmxDetails}}" data-attachment="dmx"
-          bindtap="toggleDmxDetails" hover-class="report-pressed">
-          <view class="report-check {{includeDmxDetails ? 'report-check-active' : ''}}">{{includeDmxDetails ? '✓' : ''}}</view>
-          <view class="report-attachment-copy">
-            <view class="report-item-title">逐灯 DMX 地址表</view>
-            <view class="report-item-subtitle">按灯具逐台列出编址与地址范围{{canIncludeDmxDetails ? '' : ' · 选择灯位后可用'}}</view>
+          <view wx:if="{{hasLightingContent}}" class="report-attachment {{canIncludeDmxDetails ? '' : 'report-attachment-disabled'}}"
+            aria-role="checkbox" aria-label="逐灯 DMX 地址表" aria-checked="{{includeDmxDetails}}"
+            aria-disabled="{{!canIncludeDmxDetails}}" data-attachment="dmx"
+            bindtap="toggleDmxDetails" hover-class="report-pressed">
+            <view class="report-check {{includeDmxDetails ? 'report-check-active' : ''}}">{{includeDmxDetails ? '✓' : ''}}</view>
+            <view class="report-attachment-copy">
+              <view class="report-item-title">逐灯 DMX 地址表</view>
+              <view class="report-item-subtitle">各灯具的编址与地址范围{{canIncludeDmxDetails ? '' : ' · 选择灯位后可用'}}</view>
+            </view>
           </view>
         </view>
       </view>
 
       <view wx:if="{{!totalCount}}" class="report-state-card report-empty-card">
         <view class="report-state-title">暂无可选报告内容</view>
-        <view class="report-state-copy">此项目当前没有可加入报告的计算记录、线路或灯位方案。</view>
-      </view>
-
-      <view wx:if="{{totalCount}}" class="report-select-all" bindtap="toggleAllReportItems" hover-class="report-pressed">
-        <view class="report-check {{allSelected ? 'report-check-active' : ''}}">{{allSelected ? '✓' : ''}}</view>
-        <view class="report-select-all-title">全选</view>
-        <view class="report-select-all-count">已选 {{selectedCount}} / {{totalCount}} 项</view>
+        <view class="report-state-copy">保存计算记录、线路或灯位方案后，就能生成报告。</view>
       </view>
 
       <view wx:for="{{selectionSections}}" wx:key="key" class="report-section">
         <view class="report-section-heading">
           <view class="report-section-title">{{item.title}}</view>
-          <view class="report-section-count">{{item.items.length}} 项</view>
+          <view wx:if="{{item.groups}}" class="report-section-count">已选 {{item.selectedCount}} / {{item.items.length}} 条</view>
+          <view wx:else class="report-section-count">{{item.items.length}} 项</view>
         </view>
-        <view wx:for="{{item.items}}" wx:for-item="reportItem" wx:key="id"
-          class="report-item {{reportItem.checked ? 'report-item-selected' : ''}}"
-          data-id="{{reportItem.id}}" bindtap="toggleReportItem" hover-class="report-pressed">
-          <view class="report-check {{reportItem.checked ? 'report-check-active' : ''}}">{{reportItem.checked ? '✓' : ''}}</view>
-          <view class="report-item-copy">
-            <view class="report-item-title">{{reportItem.title}}</view>
-            <view class="report-item-subtitle">{{reportItem.subtitle}}</view>
-            <view wx:if="{{reportItem.imageError}}" class="report-item-image-error">图片暂不可生成：{{reportItem.imageError}} 请取消勾选后继续。</view>
+        <block wx:if="{{item.groups}}">
+          <view wx:for="{{item.groups}}" wx:for-item="group" wx:key="id" class="report-list report-wire-group">
+            <view class="report-wire-header">
+              <view class="report-wire-select" aria-role="checkbox"
+                aria-label="整组选择，{{group.title}}，已选 {{group.selectedCount}} 条，共 {{group.rows.length}} 条"
+                aria-checked="{{group.selectedCount === group.rows.length ? 'true' : group.selectedCount ? 'mixed' : 'false'}}"
+                data-id="{{group.id}}" bindtap="toggleWiringGroupSelection" hover-class="report-pressed">
+                <view class="report-check {{group.selectedCount ? 'report-check-active' : ''}}">{{group.selectedCount === group.rows.length ? '✓' : group.selectedCount ? '−' : ''}}</view>
+              </view>
+              <view class="report-wire-heading" aria-role="button" aria-expanded="{{!collapsedWiring[group.id]}}"
+                aria-label="{{collapsedWiring[group.id] ? '展开' : '收起'}} {{group.title}}，{{group.spec}}，已选 {{group.selectedCount}} 条，共 {{group.rows.length}} 条"
+                data-id="{{group.id}}" bindtap="toggleWiringGroup" hover-class="report-pressed">
+                <view class="report-item-copy">
+                  <view class="report-wire-title">{{group.title}}</view>
+                  <view wx:if="{{group.spec}}" class="report-wire-spec">{{group.spec}}</view>
+                </view>
+                <text class="report-section-count">{{group.selectedCount}} / {{group.rows.length}}</text>
+                <view class="report-wire-chevron {{collapsedWiring[group.id] ? 'report-wire-closed' : ''}}" aria-hidden="true"></view>
+              </view>
+            </view>
+            <block wx:if="{{!collapsedWiring[group.id]}}">
+              <view wx:for="{{group.rows}}" wx:for-item="row" wx:key="id" class="report-wire-row"
+                aria-role="checkbox" aria-checked="{{row.checked}}"
+                aria-label="{{row.code}}，{{group.title}}，{{row.fromPort}} 到 {{row.toPort}}，{{group.spec || row.spec}}，{{row.lengthText ? row.lengthText + ' 米' : '长度待确认'}}，{{row.statusText}} {{row.imageError}}"
+                data-id="{{row.id}}" bindtap="toggleReportItem" hover-class="report-pressed">
+                <view class="report-check {{row.checked ? 'report-check-active' : ''}}">{{row.checked ? '✓' : ''}}</view>
+                <view class="report-item-copy">
+                  <view class="report-wire-main">
+                    <text class="report-wire-code">{{row.code}}</text>
+                    <view class="report-wire-ports">
+                      <text>{{row.fromPort}}</text>
+                      <view class="report-wire-arrow" aria-hidden="true">→</view>
+                      <text>{{row.toPort}}</text>
+                    </view>
+                    <text wx:if="{{!row.long}}" class="report-wire-length">{{row.lengthText ? row.lengthText + ' m' : '待确认'}}</text>
+                    <text class="report-wire-status report-wire-{{row.status}}">{{row.statusText}}</text>
+                  </view>
+                  <view wx:if="{{row.spec || row.long}}" class="report-wire-info">
+                    <text>{{row.spec}}</text>
+                    <text wx:if="{{row.long}}" class="report-wire-length">{{row.lengthText ? row.lengthText + ' m' : '长度待确认'}}</text>
+                  </view>
+                  <view wx:if="{{row.imageError}}" class="report-item-image-error">图片暂不可生成：{{row.imageError}} 请取消勾选后继续。</view>
+                </view>
+              </view>
+            </block>
           </view>
-          <view class="report-item-chevron">›</view>
+        </block>
+        <view wx:else class="report-list">
+          <view wx:for="{{item.items}}" wx:for-item="reportItem" wx:key="id"
+            class="report-item {{reportItem.checked ? 'report-item-selected' : ''}}"
+            aria-role="checkbox" aria-checked="{{reportItem.checked}}"
+            aria-label="{{reportItem.title}}，{{reportItem.subtitle}}{{reportItem.imageError ? '，图片暂不可生成，' + reportItem.imageError + '，请取消勾选后继续' : ''}}"
+            data-id="{{reportItem.id}}" bindtap="toggleReportItem" hover-class="report-pressed">
+            <view class="report-check {{reportItem.checked ? 'report-check-active' : ''}}">{{reportItem.checked ? '✓' : ''}}</view>
+            <view class="report-item-copy">
+              <view class="report-item-title">{{reportItem.title}}</view>
+              <view class="report-item-subtitle">{{reportItem.subtitle}}</view>
+              <view wx:if="{{reportItem.imageError}}" class="report-item-image-error">图片暂不可生成：{{reportItem.imageError}} 请取消勾选后继续。</view>
+            </view>
+          </view>
         </view>
       </view>
       <view class="report-selection-bottom-space"></view>
@@ -81,8 +134,10 @@
 
     <view class="report-selection-footer">
       <view class="report-footer-status" wx:if="{{pageStatus}}">{{pageStatus}}</view>
-      <view class="report-footer-count">已选 {{selectedCount}} / {{totalCount}} 项</view>
-      <button class="report-primary-button report-generate-button" disabled="{{!hasSelection}}" bindtap="generateReport">生成报告预览</button>
+      <view class="report-selection-actions">
+        <view class="report-footer-count">已选 <text>{{selectedCount}} / {{totalCount}}</text> 项</view>
+        <button class="report-primary-button report-generate-button" disabled="{{!hasSelection}}" bindtap="generateReport">生成报告预览</button>
+      </view>
     </view>
   </block>
 
@@ -91,7 +146,7 @@
       <view class="report-rendering-indicator"></view>
       <view class="report-state-title">正在生成报告预览</view>
       <view class="report-state-copy">{{renderProgressText}}</view>
-      <view class="report-state-copy">请保持此页打开；完成后可逐页检查并导出 PDF。</view>
+      <view class="report-state-copy">请保持页面打开，生成后可翻页查看并导出 PDF。</view>
       <button class="report-secondary-button report-cancel-button" bindtap="cancelReportGeneration">取消生成</button>
     </view>
   </view>

@@ -7,22 +7,10 @@ const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const disclosureCases = [
   {
-    file: 'pages/knowledge/detail.wxml',
-    id: 'knowledge-formula-content',
-    state: 'formulaExpanded',
-    content: ['distance-formula-detail', 'article.formulaNote', 'wx:for="{{article.sections}}"'],
-  },
-  {
     file: 'pages/projects/favorite-detail.wxml',
     id: 'favorite-raw-content',
     state: 'rawParametersVisible',
     content: ['favorite-raw-value', 'favorite.parametersText'],
-  },
-  {
-    file: 'pages/troubleshoot/index.wxml',
-    id: 'troubleshoot-path-content',
-    state: 'pathExpanded',
-    content: ['ts-path-list', 'wx:for="{{history}}"', 'bindtap="editStep"'],
   },
   {
     file: 'pages/led-screen/led-screen.wxml',
@@ -77,4 +65,4 @@ assert.match(motionStyles, /\.disclosure-motion-inner\{min-height:0;overflow:hid
 assert.match(motionStyles, /\.disclosure-motion:not\(\.disclosure-motion-open\)\{pointer-events:none\}/)
 assert.match(motionStyles, /prefers-reduced-motion:reduce\)\{\.disclosure-motion\{transition:none!important\}\}/)
 
-console.log('Disclosure motion regression checks passed (five boolean sections, basis reading tabs, accessibility state, and reduced motion).')
+console.log('Disclosure motion regression checks passed (three boolean sections, basis reading tabs, accessibility state, and reduced motion).')

@@ -362,7 +362,6 @@ assert.ok(wiringSection.includes('{{wiringLines.length}} 条'), '线路区计数
 assert.ok(projectPage.includes('wx:elif="{{projectTypeEmpty}}"')
   && projectPage.includes('这个项目还没有内容'), '空项目保留清楚的空状态')
 const detailController = fs.readFileSync(path.join(root, 'pages/records/project.js'), 'utf8')
-assert.match(detailController, /const \{ wiringSchedule, \.\.\.projectViewFields \} = project/)
 assert.match(detailController, /wiringLineCount: wiringSummary\.lineCount/)
 assert.match(detailController, /wiringPendingCount: wiringSummary\.pendingCount/)
 assert.match(detailController, /url: `\/pages\/project-wiring\/index\?id=\$\{encodeURIComponent\(this\.projectId\)\}`/)
@@ -485,14 +484,16 @@ try {
     '项目首页 setData 不下发 200 条线路全文')
 
   const projectDetailRuntime = capturePage('pages/records/project.js')
+  const scheduleBeforeDetail = JSON.stringify(mockProject.wiringSchedule)
   projectDetailRuntime.onLoad({ id: mockProject.id })
+  assert.strictEqual(JSON.stringify(mockProject.wiringSchedule), scheduleBeforeDetail, '裁剪详情视图时保留原项目的完整线路')
   assert.strictEqual(projectDetailRuntime.data.records.length, 0, '项目可以没有计算记录')
   assert.strictEqual(projectDetailRuntime.data.project.wiringLineCount, 200)
   assert.strictEqual(projectDetailRuntime.data.project.wiringPendingCount, 133)
   assert.strictEqual(projectDetailRuntime.data.showWiring, true, '已有线路会进入线路内容区')
   assert.strictEqual(projectDetailRuntime.data.wiringLines.length, 200, '线路区展示完整的当前行数')
   assert.ok(!Object.prototype.hasOwnProperty.call(projectDetailRuntime.data.project, 'wiringSchedule'))
-  assert.ok(!JSON.stringify(projectDetailRuntime.lastSetData).includes('wiringSchedule'),
+  assert.ok(!JSON.stringify(projectDetailRuntime.data).includes('wiringSchedule'),
     '项目详情 setData 只下发布线摘要')
   activeProjectSnapshot = otherProject
   const firstOnShowReads = snapshotReads

@@ -770,7 +770,7 @@ Page({
     const needsCopy = urls.some((path) => !Object.prototype.hasOwnProperty.call(this._photoLocalPaths, path))
     if (needsCopy) {
       this._photoLoadingRequest = requestToken
-      if (typeof wx.showLoading === 'function') wx.showLoading({ title: '准备原图…', mask: false })
+      if (typeof wx.showLoading === 'function') wx.showLoading({ title: '准备预览图…', mask: false })
     }
 
     const localPaths = new Array(urls.length)

@@ -12,9 +12,7 @@
     "pages/camera/camera",
     "pages/led-screen/led-screen",
     "pages/gain-structure/gain-structure",
-    "pages/dmx-layout/dmx-layout",
-    "pages/knowledge/detail",
-    "pages/troubleshoot/index"
+    "pages/dmx-layout/dmx-layout"
   ],
   "subPackages": [
     {

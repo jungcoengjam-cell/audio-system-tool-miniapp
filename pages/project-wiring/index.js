@@ -1,13 +1,8 @@
-let markToolLoadStage = () => false
-try {
-  const performanceProbe = require('../../utils/performance')
-  if (typeof performanceProbe.markToolLoadStage === 'function') {
-    markToolLoadStage = (route, phase) => {
-      try { return performanceProbe.markToolLoadStage(route, phase) } catch (error) { return false }
-    }
-  }
-  markToolLoadStage('/pages/project-wiring/index', 'module')
-} catch (error) {}
+const performanceProbe = require('../../utils/performance')
+function markToolLoadStage(route, phase) {
+  try { return performanceProbe.markToolLoadStage(route, phase) } catch (error) { return false }
+}
+markToolLoadStage('/pages/project-wiring/index', 'module')
 
 const {
   BUILD_OPTIONS,
@@ -16,9 +11,8 @@ const {
   STATUS_OPTIONS,
   applyScheduleChange,
   emptySchedule,
-  normalizeSchedule,
 } = require('../../utils/project-wiring')
-const { buildScheduleText } = require('./schedule-summary')
+const { buildScheduleSummary } = require('./schedule-summary')
 const {
   createProject,
   getProjectWiring,
@@ -27,7 +21,7 @@ const {
 } = require('../../utils/records')
 const { shareGeneratedImage } = require('../../utils/report-image-actions')
 const { vibrate } = require('../../utils/haptics')
-const { isPerformanceMeasurementEnabled, startMeasurement } = require('../../utils/performance')
+const { isPerformanceMeasurementEnabled, startMeasurement } = performanceProbe
 
 const CONNECTOR_PICKER_OPTIONS = [{ id: '', label: '待确认' }, ...CONNECTOR_OPTIONS]
 const CUSTOM_CONNECTOR_INDEX = CONNECTOR_PICKER_OPTIONS.findIndex((option) => option.id === 'custom')
@@ -459,7 +453,7 @@ const pageDefinition = {
       return false
     }
 
-    const schedule = normalizeSchedule(result.schedule)
+    const { schedule } = result
     const signature = `${result.project.id}:${result.project.name || ''}:${schedule.revision}`
     if (this._loadedSignature && signature !== this._loadedSignature) this.invalidateExport(true)
     this._loadedSignature = signature
@@ -933,7 +927,7 @@ const pageDefinition = {
 
   copyCurrentText() {
     if (!this.data.project || this._destroyed || typeof wx.setClipboardData !== 'function') return
-    const text = buildScheduleText(this.data.project.name, this._schedule)
+    const { text } = buildScheduleSummary(this.data.project.name, this._schedule)
     const revision = this._schedule.revision
     wx.setClipboardData({
       data: text,

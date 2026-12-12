@@ -47,8 +47,6 @@ function createPackageChecks(context) {
     'pages/records/project',
     'pages/project-wiring/index',
     'pages/project-wiring/report-bridge',
-    'pages/knowledge/detail',
-    'pages/troubleshoot/index',
     'pages/control-protocol/index',
     'pages/control-protocol/detail',
   ])
@@ -273,7 +271,7 @@ function createPackageChecks(context) {
       'pages/limiter/limiter.wxss', 'pages/spl/spl.wxss', 'pages/cable/cable.wxss',
       'pages/camera/camera.wxss', 'pages/led-screen/led-screen.wxss',
       'pages/gain-structure/gain-structure.wxss', 'pages/products/library.wxss',
-      'pages/products/detail.wxss', 'pages/knowledge/detail.wxss',
+      'pages/products/detail.wxss',
       'pages/dmx-address/dmx-address.wxss', 'pages/dmx-address/channel-guide.wxss',
       'pages/control-protocol/index.wxss', 'pages/control-protocol/detail.wxss',
     ]
@@ -288,12 +286,8 @@ function createPackageChecks(context) {
         : file === 'pages/dmx-address/dmx-address.wxss'
           ? ['--page-bg:var(--theme-page-bg)', '--surface:var(--theme-surface)', '--control:var(--theme-control)', '--line:var(--theme-divider)', '--text:var(--theme-text)', '--muted:var(--theme-text-secondary)', '--subtle:var(--theme-text-tertiary)', '--accent:var(--theme-accent)'].every((declaration) => sourceWithoutWhitespace.includes(declaration)) && darkCssWithoutWhitespace.includes('.page-root{background:var(--theme-page-bg);color:var(--theme-text)}')
         : darkCss.includes('var(--theme-text)') || darkCss.includes('var(--tx)')
-      assert(source.startsWith('@import "../../styles/theme-page-shared.wxss"') && (source.match(/@import "\.\.\/\.\.\/styles\/theme-page-shared\.wxss"/g) || []).length === 1 && (file === 'pages/knowledge/detail.wxss' || hasDarkThemeToken),
+      assert(source.startsWith('@import "../../styles/theme-page-shared.wxss"') && (source.match(/@import "\.\.\/\.\.\/styles\/theme-page-shared\.wxss"/g) || []).length === 1 && hasDarkThemeToken,
         `${file} 未接入第二批深色主题规则`)
-      if (file === 'pages/knowledge/detail.wxss') {
-        assert(/\.article-lead\{[^}]*color:var\(--ts\)[^}]*font-size:30rpx/.test(source) && /\.article-section\{[^}]*border-top:1rpx solid var\(--td\)/.test(source),
-          `${file} 正文未使用主题辅助文字色或章节分隔线`)
-      }
     })
     const darkRequiredByPage = {
       'pages/limiter/limiter.wxss': ['.field-control', '.output-status-invalid'],
@@ -361,7 +355,6 @@ function createPackageChecks(context) {
       'pages/gain-structure/gain-structure.wxss': '.page-root',
       'pages/products/library.wxss': '.page-scroll',
       'pages/products/detail.wxss': '.page-scroll',
-      'pages/knowledge/detail.wxss': '.knowledge-scroll',
       'pages/dmx-address/dmx-address.wxss': '.page-root',
       'pages/dmx-address/channel-guide.wxss': '.page',
     }
@@ -456,16 +449,12 @@ function createPackageChecks(context) {
       dmxBaseDeclarations('.fixture-search-box input').includes('color:var(--text)') &&
       dmxBaseDeclarations('.project-name-input').includes('background:var(--control)') &&
       dmxBaseDeclarations('.project-name-input').includes('color:var(--text)'), 'DMX 搜索与项目输入缺少主题继承')
-    const knowledgeTheme = fs.readFileSync(path.join(root, 'pages/knowledge/detail.wxss'), 'utf8')
-    assert(/\.article-lead\{[^}]*padding:0[^}]*color:var\(--ts\)/.test(knowledgeTheme), '知识详情引导语应为透明纸面正文并使用主题辅助文字色')
-    assert(/\.section-paragraph\{[^}]*color:var\(--ts\)[^}]*font-size:29rpx/.test(knowledgeTheme), '知识详情正文缺少可读的主题辅助文字色')
-    assert(/\.knowledge-error-button\.knowledge-error-button\{[^}]*background:var\(--tp\)[^}]*color:#fff/.test(knowledgeTheme), '知识详情错误页按钮缺少蓝底白字层叠保护')
     const splTheme = fs.readFileSync(path.join(root, 'pages/spl/spl.wxss'), 'utf8')
     assertDarkDeclaration(splTheme, '.distance-input-wrap', 'background:var(--theme-control)', 'SPL 距离输入壳缺少深色控件背景')
     assertDarkDeclaration(splTheme, '.settings-card .compact-grid .field-label.field-label', 'color:var(--theme-text-secondary)', 'SPL 紧凑输入标签缺少深色辅助文字色')
-    assertDarkDeclaration(splTheme, '.reference-title.reference-title', 'color:var(--theme-text)', 'SPL 参考标题缺少深色主文字色')
-    assertDarkDeclaration(splTheme, '.meeting-text', 'color:var(--theme-text-secondary)', 'SPL 参考说明缺少深色辅助文字色')
-    assertDarkDeclaration(splTheme, '.distance-value', 'color:var(--theme-text-secondary)', 'SPL 距离数值缺少深色辅助文字色')
+    assertDarkDeclaration(splTheme, '.sound-db', 'color:var(--theme-text)', 'SPL 听感参考值缺少深色主文字色')
+    assertDarkDeclaration(splTheme, '.sound-scale', 'color:var(--theme-text-secondary)', 'SPL 听感对照缺少深色辅助文字色')
+    assertDarkDeclaration(splTheme, '.plot-tick', 'color:var(--theme-text-secondary)', 'SPL 距离刻度缺少深色辅助文字色')
     assertDarkDeclaration(sharedTheme, 'page .warning-text.warning-text', 'color:var(--theme-warning)', '共享警告正文未使用 warning 语义色')
     assert(!recordsTheme.includes('.interior-comparison-grid') && !recordsTheme.includes('.interior-comparison-row'),
       '项目详情不再保留计算记录比较表样式')

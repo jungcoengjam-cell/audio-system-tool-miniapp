@@ -103,7 +103,6 @@ function resolveEndpointChoiceIndex(choices, side, draft) {
     : Boolean(device.legacy && device.name === draft[`${side}Device`]))
   return Math.max(0, index)
 }
-const notify = (title) => { if (typeof wx !== 'undefined' && typeof wx.showToast === 'function') wx.showToast({ title, icon: 'none' }) }
 
 function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
   // Core methods preserve the original base behavior; actions below are the
@@ -387,7 +386,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
         this.closeEditor()
         this.acceptSavedSchedule(result)
         if (savedLine) {
-          const label = require('./workspace-model').circleLabel(savedLine, result.schedule)
+          const label = circleLabel(savedLine, result.schedule)
           wx.showToast({ title: `${label} 已保存`, icon: 'success' })
         }
       })
@@ -395,7 +394,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
 
     deleteLine() {
       if (this.data.draftIsNew || !this.data.draft || this.data.saving) return
-      const code = require('./workspace-model').circleLabel(this.data.draft, this._schedule)
+      const code = circleLabel(this.data.draft, this._schedule)
       wx.showModal({
         title: '删除线路？',
         content: `将从本项目布线表中删除 ${code}。`,
@@ -489,7 +488,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       if (!this.consumeWorkspaceActionTap(event)) return
       const target = dataset(event)
       if (this._inlineRename) {
-        if (!this.queueInlineRenameAction({ kind: 'connect', data: { ...target } })) notify('项目已更新，请重新操作')
+        if (!this.queueInlineRenameAction({ kind: 'connect', data: { ...target } })) safeToast('项目已更新，请重新操作')
         return
       }
       const targetCurrent = this.isWorkspaceDeletionTargetCurrent(target.projectId, target.revision)
@@ -504,11 +503,11 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
         reason: !targetCurrent ? 'stale-target' : busy ? 'busy' : !targetPresent ? 'target-missing' : 'ready',
       })
       if (!targetCurrent) {
-        notify('项目已更新，请重新操作')
+        safeToast('项目已更新，请重新操作')
         return
       }
       if (busy) {
-        notify('项目正在处理中，请稍后重试')
+        safeToast('项目正在处理中，请稍后重试')
         return
       }
       this.closeWorkspaceSwipeRow()
@@ -516,7 +515,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       const deviceKey = text(target.deviceKey)
       const device = deviceKey ? candidates.find((item) => item.key === deviceKey) : candidates.length === 1 ? candidates[0] : null
       if (!device) {
-        notify('项目已更新，请重新操作')
+        safeToast('项目已更新，请重新操作')
         return
       }
       this.openNewLine()
@@ -660,19 +659,23 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
     },
 
     onPairInput(event) {
-      const { index, field } = dataset(event)
-      if (!['fromPort', 'toPort', 'lengthText'].includes(field) || !this.data.draftPairs[Number(index)] || this.data.saving) return
-      const draftPairs = this.data.draftPairs.map((pair, position) => position === Number(index) ? { ...pair, [field]: inputValue(event) } : pair)
+      const { index: rawIndex, field } = dataset(event)
+      const index = Number(rawIndex)
+      if (!['fromPort', 'toPort', 'lengthText'].includes(field) || !this.data.draftPairs[index] || this.data.saving) return
+      const value = inputValue(event)
+      const draftPairs = this.data.draftPairs.slice()
+      draftPairs[index] = { ...draftPairs[index], [field]: value }
+      const draft = index === 0 ? { ...this.data.draft, [field]: value } : this.data.draft
+      const pairErrors = this.data.pairErrors.slice()
+      if (pairErrors[index] && field !== 'lengthText') pairErrors[index] = { ...pairErrors[index], [field]: !value.trim() }
       this._draftTouched = true
-      const draft = Number(index) === 0 ? { ...this.data.draft, [field]: inputValue(event) } : this.data.draft
-      const pairErrors = this.data.pairErrors.map((error, position) => position === Number(index) ? { ...error, [field]: false } : error)
       this.setData({ draftPairs, draft, pairErrors, formError: '', saveError: '' })
       this.syncUnloadWarning()
     },
 
     addDraftPair() {
       if (!this.data.draftIsNew || this.data.saving) return
-      if (this.data.draftPairs.length >= 32) { notify('一次最多添加 32 条线路'); return }
+      if (this.data.draftPairs.length >= 32) { safeToast('一次最多添加 32 条线路'); return }
       this._draftTouched = true
       this.setData({ draftPairs: [...this.data.draftPairs, this.makePair({ lengthText: this.data.draft.lengthText })], pairErrors: [], formError: '' })
       this.syncUnloadWarning()
@@ -802,8 +805,12 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
         return
       }
       const pairErrors = pairs.map((pair) => ({ fromPort: !text(pair.fromPort).trim(), toPort: !text(pair.toPort).trim() }))
-      if (pairErrors.some((error) => error.fromPort || error.toPort)) {
-        this.setData({ formError: '请填写每条线路的两端端口。', formFieldErrors: {}, pairErrors })
+      const firstMissing = pairErrors.findIndex((error) => error.fromPort || error.toPort)
+      if (firstMissing >= 0) {
+        this.setData({ formError: '请填写每条线路的两端端口。', formFieldErrors: {}, pairErrors, formScrollTarget: '' }, () => {
+          if (this._destroyed || this._hidden || !this.data.editorVisible) return
+          this.setData({ formScrollTarget: `wiring-port-error-${firstMissing}` })
+        })
         return
       }
       const lines = pairs.map((pair) => {
@@ -825,7 +832,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
         if (!this._destroyed && !this._hidden) vibrate('medium')
         this.closeEditor()
         this.acceptSavedSchedule(result)
-        notify(isNew ? `已添加 ${count} 条线路` : '线路已保存')
+        safeToast(isNew ? `已添加 ${count} 条线路` : '线路已保存')
       })
     },
 
@@ -833,7 +840,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       if (this.data.draftIsNew || !this.data.draft || this.data.saving || !this.data.editorVisible) return
       const snapshot = this.captureWorkspaceEditorContext()
       if (!snapshot || !this.isWorkspaceEditorContextCurrent(snapshot)) {
-        notify('项目已更新，请重新操作')
+        safeToast('项目已更新，请重新操作')
         return
       }
       if (this._workspaceEditorDelete) return
@@ -849,7 +856,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       }
       if (typeof wx === 'undefined' || typeof wx.showModal !== 'function') {
         clearPending()
-        notify('暂时无法确认删除')
+        safeToast('暂时无法确认删除')
         return
       }
       const label = circleLabel(this.data.draft, this._schedule)
@@ -861,7 +868,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
         success: ({ confirm }) => {
           if (!clearPending() || !confirm) return
           if (!this.isWorkspaceEditorContextCurrent(snapshot)) {
-            if (!this._destroyed && !this._hidden && this.data.editorVisible) notify('项目已更新，请重新操作')
+            if (!this._destroyed && !this._hidden && this.data.editorVisible) safeToast('项目已更新，请重新操作')
             return
           }
           this.saveCommand({ type: 'delete', id: snapshot.lineId }, (result) => {
@@ -888,7 +895,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
             this.closeEditor()
             this.acceptSavedSchedule(result)
             if (!this._destroyed && !this._hidden) vibrate('medium')
-            notify('线路已删除')
+            safeToast('线路已删除')
           })
         },
         fail: () => { clearPending() },

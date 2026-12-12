@@ -1,25 +1,25 @@
 <view class="page-root">
-  <view class="result-pane">
-    <view class="action-rail" aria-label="结果操作">
-      <button class="action-button" aria-label="重置本次计算" disabled="{{!canReset}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
-      <button class="action-button" aria-label="分享结果图片" disabled="{{!hasValidResult}}" bindtap="openSharePreview"><view class="action-icon icon-share"><view class="icon-share-box"></view></view></button>
-      <button class="action-button" aria-label="收藏当前配置" aria-pressed="{{currentFavorite}}" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
-      <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
-    </view>
-    <view class="result-card result-card-{{calculationState}}" aria-live="polite">
+  <view class="result-pane {{calculationState === 'empty' ? 'result-pane-empty' : ''}}">
+    <view class="result-card result-card-{{calculationState}}" aria-live="polite" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
+      <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+      <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{hasValidResult ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
+        <button class="action-button" aria-label="重置本次计算" disabled="{{!canReset}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
+        <button class="action-button" aria-label="分享结果图片" disabled="{{!hasValidResult}}" bindtap="openSharePreview"><view class="action-icon icon-share"><view class="icon-share-box"></view></view></button>
+        <button class="action-button" aria-label="收藏当前配置" aria-pressed="{{currentFavorite}}" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
+        <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
+      </view>
       <view class="result-heading">
+        <text wx:if="{{hasValidResult}}" class="result-label">{{result.alignmentMode === 'insufficientDrive' ? '距离功放额定输出仍差' : 'DSP 最终输出（限幅器后）'}}</text>
         <view wx:if="{{hasValidResult}}" class="status-chip status-chip-{{result.statusTone}}">{{result.statusLabel}}</view>
-        <view wx:else class="output-status">{{outputStatus}}</view>
+        <view wx:elif="{{result}}" class="output-status">{{outputStatus}}</view>
       </view>
       <view wx:if="{{resetError}}" class="reset-error" role="alert">{{resetError}}</view>
 
       <block wx:if="{{hasValidResult}}">
         <view wx:if="{{result.alignmentMode === 'insufficientDrive'}}" class="result-primary">
-          <text class="result-label">距离功放额定输出仍差</text>
           <view class="result-value">{{result.primaryValue}}<text class="result-unit"> dB</text></view>
         </view>
         <view wx:else class="result-primary">
-          <text class="result-label">DSP 最终输出（限幅器后）</text>
           <view class="result-value"><text wx:if="{{result.alignmentMode === 'attenuate'}}">−</text>{{result.primaryValue}}<text class="result-unit"> dB</text></view>
         </view>
 
@@ -50,7 +50,7 @@
         <text class="result-message-copy">{{outputHint}}</text>
       </view>
       <view wx:else class="result-message">
-        <text class="result-message-title">等待输入</text>
+        <text class="result-message-title">{{outputStatus}}</text>
         <text class="result-message-copy">{{outputHint}}</text>
       </view>
       <scroll-view wx:if="{{!hasValidResult && loadReminderActive}}" class="result-details-scroll result-details-scroll-notice" scroll-y enhanced show-scrollbar="{{false}}" aria-label="输入提醒">

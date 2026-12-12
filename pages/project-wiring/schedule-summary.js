@@ -33,9 +33,7 @@ function materialRow(key, title, detail, quantity, unit, lengthText, totalLength
   return { key, title, detail, quantity, unit, lengthText, totalLengthText, unknownLengthCount }
 }
 
-function buildMaterialSummary(scheduleValue) {
-  const schedule = normalizeSchedule(scheduleValue)
-  const lines = schedule.lines
+function summarizeLines(lines) {
   const checkedCount = lines.filter((line) => line.status === 'checked').length
   const pendingCount = lines.filter((line) => line.status === 'pending').length
   const connectedCount = lines.filter((line) => line.status === 'connected').length
@@ -129,9 +127,8 @@ function buildMaterialSummary(scheduleValue) {
   }
 }
 
-function buildScheduleText(projectName, scheduleValue) {
-  const schedule = normalizeSchedule(scheduleValue)
-  const summary = buildMaterialSummary(schedule)
+function buildScheduleSummary(projectName, schedule) {
+  const summary = summarizeLines(schedule.lines)
   const name = asText(projectName, 100) || '未命名项目'
   const lines = [
     `${name}｜布线清单`,
@@ -169,8 +166,11 @@ function buildScheduleText(projectName, scheduleValue) {
   summary.connectors.forEach((row) => lines.push(
     `  ${row.title}｜数量 ${row.quantity === null ? row.totalLengthText : `${row.quantity} ${row.unit}`}｜${row.detail}`,
   ))
-  return lines.join('\n')
+  return { summary, text: lines.join('\n') }
 }
 
-
-module.exports = { buildMaterialSummary, buildScheduleText }
+module.exports = {
+  buildScheduleSummary,
+  buildMaterialSummary: (value) => summarizeLines(normalizeSchedule(value).lines),
+  buildScheduleText: (name, value) => buildScheduleSummary(name, normalizeSchedule(value)).text,
+}

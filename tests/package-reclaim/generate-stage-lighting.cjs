@@ -5,13 +5,13 @@ const root = path.resolve(__dirname, '../..')
 const sourcePath = path.join(root, 'docs/catalog-source/stage-lighting.json')
 const outputPath = path.join(root, 'data/stage-lighting.js')
 
-function render(source) {
+function packRows(source) {
   if (!Array.isArray(source) || !source.every((product) => product && typeof product === 'object' && !Array.isArray(product))) {
     throw new Error('Catalog source must be an array of ordinary product objects')
   }
   const schemas = []
   const schemaIds = new Map()
-  const rows = source.map((product, rowIndex) => {
+  const rows = source.map((product) => {
     const keys = Object.keys(product)
     const schemaSignature = JSON.stringify(keys)
     let schemaIndex = schemaIds.get(schemaSignature)
@@ -21,10 +21,13 @@ function render(source) {
       schemas.push(keys)
     }
     const values = keys.map((key) => product[key])
-    if (values.length !== keys.length) throw new Error(`Invalid catalog row ${rowIndex}`)
     return [schemaIndex, values]
   })
+  return { schemas, rows }
+}
 
+function render(source) {
+  const { schemas, rows } = packRows(source)
   const lines = [
     '// Generated from docs/catalog-source/stage-lighting.json. Do not edit directly.',
     '// Regenerate with: node tests/package-reclaim/generate-stage-lighting.cjs',
@@ -69,5 +72,5 @@ function main(args) {
   }
 }
 
-module.exports = { render }
+module.exports = { render, packRows }
 if (require.main === module) main(process.argv.slice(2))

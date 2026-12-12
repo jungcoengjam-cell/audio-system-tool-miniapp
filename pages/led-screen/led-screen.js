@@ -1,4 +1,5 @@
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
+const resultActionMethods = require('../common/result-actions')
 const finishLedScreenModuleLoad = startMeasurement('LED大屏/脚本加载')
 const { calculateLedScreenPlan, LED_PIXEL_PITCHES, LED_UNIT_SPECS, PREFERRED_RATIO_ERROR } = require('../../utils/led-screen')
 const { findValueIndex, readPreferences, writePreferences, writePreferencesDetailed } = require('../../utils/preferences')
@@ -362,10 +363,12 @@ function buildPreferences(state) {
 finishLedScreenModuleLoad()
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   ...ledOperationMethods,
   ...ledProjectMethods,
   data: {
+    resultActionsVisible: false,
     wallWidthText: '6',
     wallHeightText: '3',
     topReserveText: '0.2',
@@ -477,6 +480,7 @@ Page({
   },
 
   onHide() {
+    this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
     this.flushInputCalculation()
@@ -488,6 +492,7 @@ Page({
     }
   },
   onUnload() {
+    clearTimeout(this._resultActionsTimer)
     this._pageVisible = false
     disposeOperation(this)
     if (!this._ledUnloaded) {

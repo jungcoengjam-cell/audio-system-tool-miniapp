@@ -87,7 +87,6 @@ assert.equal(formalPowerCabinetManual.sourceFiles[1].sha256, powerCabinetReferen
 assert.match(formalPowerCabinetManual.sourceFiles[1].references, /Sheet1.*5–12、19–24.*35–42、49–54/)
 assert.equal(powerCabinetReference.photo.sourceFileName, '1-Photo-1.jpg')
 assert.equal(powerCabinetReference.photo.sourceSha256, '7D636B51E6F20D2C1012D5B4ABB6A1775CC80BC25B3A964BBAE1F14617B01409')
-assert.equal(powerCabinetReference.photo.sha256, '076B5FF035A9A893278D1BCA215AA146B8083963B360C061778DA2E02ABF4085')
 productionReferences.forEach((reference) => {
   assert.equal(reference.photo.publicUseBasis, reference.publicUseBasis, '照片公开依据必须与所属参考一致')
   assert.match(reference.photo.visualCheck, /主代理实际查看原图/)
@@ -163,19 +162,33 @@ assert.deepEqual(powerSourceRows, [
   ['channel-05-off', '第5路断电', '第一台通道5电源断电', 23, '01 06 00 05 00 00 99 CB', '00 00 00 00 00 06 01 06 00 05 00 00'],
   ['channel-06-off', '第6路断电', '第一台通道6电源断电', 24, '01 06 00 06 00 00 69 CB', '00 00 00 00 00 06 01 06 00 06 00 00'],
 ])
-const powerPhotoBytes = fs.readFileSync(path.join(__dirname, '../pages/control-protocol/assets/power-cabinet-reference.jpg'))
-assert.equal(crypto.createHash('sha256').update(powerPhotoBytes).digest('hex').toUpperCase(), powerCabinetReference.photo.sha256)
-assert.equal(powerPhotoBytes.includes(Buffer.from('Exif\0\0')), false, '电箱正式照片不包含 APP1 EXIF 数据')
+const { packOptions } = require('../project.config.json')
+assert(packOptions.ignore.some(item => item.type === 'folder' && item.value === 'docs'), '原图档案必须排除在运行包之外')
 const formalPhotoFiles = [
-  ['smartplc-f300-reference.jpg', 'smartplc-f300-sample.jpg', '2F4EEDFE79FDF8D7334970D7A4A5827D05A33C475FA1B48E5B7F5186D6AD9960'],
-  ['kylin-k100r-reference.jpg', 'kylin-k100r-card-sample.jpg', 'B32D37BDE592DB722F9F20E5BD68C0AF562F6ADA06A840FC23C3D3CD0E4695CF'],
+  ['smartplc-f300-reference.jpg', 'smartplc-f300-sample.jpg', '2F4EEDFE79FDF8D7334970D7A4A5827D05A33C475FA1B48E5B7F5186D6AD9960', 648, 1152, 51146],
+  ['kylin-k100r-reference.jpg', 'kylin-k100r-card-sample.jpg', 'B32D37BDE592DB722F9F20E5BD68C0AF562F6ADA06A840FC23C3D3CD0E4695CF', 1152, 648, 72292],
+  ['power-cabinet-reference.jpg', null, '076B5FF035A9A893278D1BCA215AA146B8083963B360C061778DA2E02ABF4085', 1152, 758, 63454],
 ]
-formalPhotoFiles.forEach(([formalName, fixtureName, expectedHash]) => {
-  const formalBytes = fs.readFileSync(path.join(__dirname, '../pages/control-protocol/assets', formalName))
-  const fixtureBytes = fs.readFileSync(path.join(__dirname, 'fixtures/control-protocol/draft-assets', fixtureName))
-  assert.deepEqual(formalBytes, fixtureBytes, formalName + ' 正式照片逐字节等于原样本照片')
-  assert.equal(crypto.createHash('sha256').update(formalBytes).digest('hex').toUpperCase(), expectedHash,
-    formalName + ' SHA-256 保持用户核验值')
+formalPhotoFiles.forEach(([file, fixture, originalHash, width, height, bytes], index) => {
+  const { photo } = productionReferences[index]
+  const original = fs.readFileSync(path.join(__dirname, '../docs/asset-source/control-protocol', file))
+  assert.equal(photo.archivedSha256, originalHash, file + ' 保留原图核验值')
+  assert.equal(crypto.createHash('sha256').update(original).digest('hex').toUpperCase(), originalHash)
+  assert(!original.includes(Buffer.from('Exif\0\0')), file + ' 归档原图无 EXIF')
+  if (fixture) {
+    const sample = fs.readFileSync(path.join(__dirname, 'fixtures/control-protocol/draft-assets', fixture))
+    assert.deepEqual(original, sample, file + ' 归档原图逐字节等于样本照片')
+  }
+  assert.equal(photo.path, '/pages/control-protocol/assets/' + file)
+  const preview = fs.readFileSync(path.join(__dirname, '..', photo.path))
+  assert.equal(crypto.createHash('sha256').update(preview).digest('hex').toUpperCase(), photo.sha256)
+  assert(!preview.includes(Buffer.from('Exif\0\0')), file + ' 本地预览图无 EXIF')
+  assert.equal(preview.length, bytes)
+  assert(preview.length < original.length)
+  const frame = preview.indexOf(Buffer.from([0xff, 0xc2])) // Progressive JPEG SOF2
+  assert(frame > 0, file + ' 缺少预览图尺寸')
+  assert.equal(preview.readUInt16BE(frame + 7), width)
+  assert.equal(preview.readUInt16BE(frame + 5), height)
 })
 const draftGallery = searchGallery(developmentSampleCatalog)
 assert.equal(draftGallery.length, 2, '开发版图库应展示两个相互独立的控制卡样本')
@@ -421,7 +434,7 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
       currentTarget: { dataset: { path: reference.photo.path } },
     })
     assert.equal(effects.photoCopies.at(-1).srcPath, reference.photo.path.replace(/^\/+/, ''),
-      `${envVersion} copies the matching original photo bytes from the package asset`)
+      `${envVersion} copies the matching local preview from the package asset`)
     assert.equal(effects.photoPreview.at(-1).current, effects.photoCopies.at(-1).destPath,
       `${envVersion} previews the local readable copy`)
     assert(effects.photoPreview.at(-1).current.startsWith('/user-data/'))
@@ -793,6 +806,8 @@ assert(detailTemplate.includes('copyManualCommand') && detailTemplate.includes('
   && detailTemplate.includes('class="directory-list device-picker-list" style="height:{{directoryListHeight}}rpx"'),
   '命令复制、目录选择和原生照片预览保持独立操作')
 assert(detailTemplate.includes('mode="aspectFit"') && detailTemplate.includes('bindtap="previewPhoto"')
+  && (detailTemplate.match(/aria-label="放大预览图"/g) || []).length === 2
+  && !detailTemplate.includes('原图') && !detailScript.includes('准备原图')
   && detailTemplate.includes('binderror="onPhotoError"')
   && detailTemplate.includes('class="device-photo-touch" wx:if="{{mainPhoto && !mainPhoto.imageFailed}}" data-path="{{mainPhoto.path}}" bindtap="previewPhoto"')
   && detailTemplate.includes('class="directory-photo-wrap" data-path="{{item.photoPath}}" bindtap="previewDirectoryPhoto"'),
@@ -801,6 +816,8 @@ assert(detailTemplate.includes('现场控制器 MAC 地址')
   && detailTemplate.includes('placeholder="输入12位十六进制字符"')
   && detailTemplate.includes("manualTransport.id == 'udp' && manualTransport.requiresDeviceMac")
   && detailTemplate.includes('wx:if="{{deviceMacValid}}" class="mac-input-hint">{{deviceMacFormatted}}')
+  && detailTemplate.includes('{{deviceMacInput.length}} / 12')
+  && detailTemplate.includes('wx:elif="{{deviceMacInput.length === 12}}" class="mac-input-hint mac-error"')
   && !detailTemplate.includes('不保存') && !detailTemplate.includes('待填写')
   && detailScript.includes("/^[0-9a-fA-F]{12}$/")
   && detailScript.includes("transport.id !== 'udp'")
@@ -825,7 +842,7 @@ assert(detailStyles.includes('.device-sheet{height:auto}')
   && !detailStyles.includes('min-height:174rpx')
   && detailStyles.includes('.command-label{') && detailStyles.includes('font-size:15px')
   && detailStyles.includes('.command-frame{') && detailStyles.includes('font-size:14px')
-  && detailStyles.includes('word-break:break-all')
+  && /\.command-frame\{[^}]*word-break:normal;overflow-wrap:break-word/.test(detailStyles)
   && detailStyles.includes('.directory-copy{min-width:0;min-height:44px;flex:1}')
   && detailStyles.includes('.directory-select-control{display:flex;box-sizing:border-box;width:44px;min-width:44px;height:44px;')
   && detailStyles.includes('.selected-check{display:flex;box-sizing:border-box;width:20px;height:20px;')
@@ -837,7 +854,7 @@ assert(detailStyles.includes('.device-sheet{height:auto}')
   && detailStyles.includes('.bottom-sheet button.sheet-cancel{display:flex;box-sizing:border-box;width:100%!important')
   && detailStyles.includes('.protocol-page .mac-input-row button.mac-clear{')
   && detailStyles.includes('width:64px!important;min-width:64px!important'),
-  '窄屏保留自然换行、清晰字号、44px以上触控和内容高度目录')
+  '窄屏按字节间的空格换行，保留清晰字号、44px 以上触控和内容高度目录')
 const indexScript = fs.readFileSync(path.join(__dirname, '../pages/control-protocol/index.js'), 'utf8')
 assert(indexScript.includes("wx.redirectTo({ url: query ? `${DETAIL_URL}?${query}` : DETAIL_URL })")
   && indexScript.includes("['referenceId', 'appearanceGroupId']"),

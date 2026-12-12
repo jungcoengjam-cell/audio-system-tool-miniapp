@@ -42,7 +42,7 @@
           <view class="basis-parameter-table">
             <view wx:for="{{presentation.article.quickParameterRows}}" wx:key="id" class="basis-parameter">
               <view class="basis-parameter-label">{{item.label}}</view>
-              <view class="basis-parameter-value">
+              <view class="basis-parameter-value {{item.numeric ? 'basis-parameter-number' : ''}}">
                 <view wx:for="{{item.valueRows}}" wx:for-item="valueRow" wx:key="id" class="basis-copy-paragraph">
                   <block wx:for="{{valueRow.segments}}" wx:for-item="segment" wx:key="id">
                     <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
@@ -142,7 +142,6 @@
       </view>
 
       <button class="home-primary-button basis-open-button" bindtap="openTool" hover-class="home-pressed" aria-label="打开{{basisTool.title}}工具">打开{{basisTool.title}}工具</button>
-      <view class="home-bottom-space"></view>
     </block>
   </view>
 </scroll-view>

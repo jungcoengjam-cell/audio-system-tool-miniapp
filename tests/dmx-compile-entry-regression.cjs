@@ -69,7 +69,15 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // 2026-12-03 approved moving project/report records into pages/records with project-page Wi-Fi preload.
 // The registered DMX page list and compiler inputs are unchanged; the frozen trace includes app.json's source hash.
 // Previous frozen digest before the records subpackage update: 449d73685db8375eb3c4ba67d328f1723d78e3ab1c02f7968895c95f069c9622
-const FROZEN_TRACE_SHA256 = 'eafee3dfca0ee2d5824e4a7341fe9b432eb52593e6ab9521283cb1ef0ffd6337'
+// 2026-12-05 approved DMX fixture card styles changed only the address WXSS source hash across all 16 traces.
+// Previous frozen digest: eafee3dfca0ee2d5824e4a7341fe9b432eb52593e6ab9521283cb1ef0ffd6337
+// 2026-12-12 approved address contrast and layout controls. Restoring the previous address WXSS
+// and layout WXML/WXSS hashes in the 16 traces reproduced the previous digest exactly.
+// Previous frozen digest: 1eddb9ca603f74b0dbb5333218e9e1c4220b9c1eb2c28ff4c553e82d25af082f
+// 2026-12-12 DMX list typography and the shared player stylesheet imported by app.wxss.
+// Restoring the two previous stylesheets reproduces the previous digest for all 16 traces.
+// Previous frozen digest: 6a4a4d0eb6c4d7280acfdc10b50364b5137011b9c5af35554efcbe031e310f85
+const FROZEN_TRACE_SHA256 = '831477e3c317ef38f5b8bd1b778c3a2a8d600ed132bf0e4a8cb0819fc306a460'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'
@@ -263,7 +271,7 @@ function normalizeApprovedDevicePickerCompileInput(trace) {
   assert.equal(occurrences, 1, 'DMX compiler input must include one shared picker stylesheet')
   assert.equal(args.slice(3).filter((file) => file === toolUiTokensStyle).length, 1,
     'DMX compiler input must include one approved shared token stylesheet')
-  assert.equal(args[2], '8', 'DMX compiler input count must include exactly one shared token stylesheet')
+  assert.equal(args[2], '9', 'compiler input count includes shared tool tokens and player controls')
   assert.equal(args[6], sharedPickerStyle,
     'shared picker stylesheet must follow the page theme stylesheet in compiler inputs')
   assert.equal(args[7], toolUiTokensStyle,
@@ -278,7 +286,7 @@ function normalizeApprovedDevicePickerCompileInput(trace) {
   const normalizedTrace = JSON.parse(JSON.stringify(trace))
   const normalizedArgs = normalizedTrace.summary.results[1].args
   normalizedArgs.splice(6, 1)
-  normalizedArgs[2] = '7'
+  normalizedArgs[2] = String(normalizedArgs.length - 3)
   normalizedTrace.spawnCalls[1].args = normalizedArgs.slice()
   delete normalizedTrace.summary.sources[sharedPickerStyle]
   const serializedSummary = JSON.stringify(normalizedTrace.summary, null, 2)
@@ -300,11 +308,20 @@ function digest(value) {
 function normalizeAuthorizedAnimationSource(relativePath, source) {
   const replaceExactlyOnce = (marker, replacement) => {
     const occurrences = source.split(marker).length - 1
-    assert.equal(occurrences, 1, `${relativePath}: expected one authorized animation marker`)
+    assert.equal(occurrences, 1, `${relativePath}: expected one authorized marker`)
     source = source.replace(marker, replacement)
   }
 
+  // Preserve the original compiler trace after retiring two routes.
+  if (relativePath === 'app.json') {
+    replaceExactlyOnce('    "pages/dmx-layout/dmx-layout"\n  ]',
+      '    "pages/dmx-layout/dmx-layout",\n    "pages/knowledge/detail",\n    "pages/troubleshoot/index"\n  ]')
+  }
+
   if (relativePath === 'pages/dmx-address/dmx-address.wxml') {
+    // 校验新增的灯具分页文案与事件后，沿用原编译入口摘要检查其他输入。
+    replaceExactlyOnce('已展示 {{fixtureSearchResults.length}} / {{fixtureSearchTotal}} 款灯具', '{{fixtureSearchTotal}} 款灯具')
+    replaceExactlyOnce(' bindscrolltolower="loadMoreFixtures"', '')
     const layoutEntry = '<view class="layout-entry" bindtap="openFixtureLayout"><view class="layout-entry-icon"><view class="layout-map-panel layout-map-left"></view><view class="layout-map-panel layout-map-middle"></view><view class="layout-map-panel layout-map-right"></view></view><text class="layout-entry-title">灯位图</text><text class="layout-entry-arrow">›</text></view>'
     replaceExactlyOnce(
       `    </view>\n  </scroll-view>\n\n  <view class="layout-footer">${layoutEntry}</view>\n`,
@@ -674,7 +691,8 @@ function verifyTrace(trace) {
   assert.equal(wcsc.exe, path.join(expectedBinaryDirectory, 'wcsc.exe'))
   assert.deepEqual(wcsc.args.slice(0, 3), ['-js', '-pc', String(wcsc.args.length - 3)])
   assert.equal(Number(wcsc.args[2]), wcsc.args.length - 3)
-  assert.equal(wcsc.args[2], '8', 'DMX compiler must count the shared picker and token stylesheet inputs')
+  assert.equal(wcsc.args[2], '9', 'compiler includes shared picker, tool tokens and player controls')
+  assert.equal(wcsc.args.slice(3).filter(file => file === 'styles/result-actions.wxss').length, 1)
   const toolUiTokensStyle = 'styles/tool-ui-tokens.wxss'
   assert.equal(wcsc.args.slice(3).filter((file) => file === toolUiTokensStyle).length, 1,
     'DMX compiler must include exactly one shared token stylesheet')

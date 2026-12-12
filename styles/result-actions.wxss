@@ -1,0 +1,77 @@
+/* 内容始终占满结果卡。遮罩不拦截滚动、页签和图示操作。 */
+.result-scrim {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 100% 25%, rgba(5, 18, 40, .51), rgba(10, 25, 44, .16) 67%, rgba(10, 25, 44, .10));
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.result-scrim-visible { opacity: 1; }
+.page-root .result-actions {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 140ms ease, transform 160ms ease, visibility 0s 160ms;
+}
+.result-card-tabs .result-actions { top: 68px; }
+.page-root .result-actions-compact { flex-direction: row; }
+.page-root .result-actions-visible {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition-delay: 0s;
+}
+.page-root .result-actions button {
+  background: var(--theme-surface);
+  border: 1px solid rgba(255, 255, 255, .84);
+  box-shadow: 0 2px 4px rgba(4, 20, 43, .15), 0 7px 16px rgba(4, 20, 43, .23);
+}
+.page-root .result-actions button:active {
+  transform: scale(.94);
+  background: var(--theme-accent-soft);
+}
+.page-root .result-actions button[disabled] {
+  opacity: 1;
+  background: #e2e6ec;
+  border-color: transparent;
+  box-shadow: none;
+}
+.page-root .result-actions button[disabled] .action-icon,
+.page-root .result-actions button[disabled] .camera-action-icon { color: #657387; }
+@media (prefers-color-scheme: dark) {
+  .result-scrim {
+    background: radial-gradient(ellipse at 100% 25%, rgba(0, 5, 14, .82), rgba(0, 3, 10, .35) 64%, rgba(0, 0, 0, .18));
+  }
+  .page-root .result-actions button {
+    background: #d4e7fb;
+    border-color: #f2f8ff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .42), 0 7px 16px rgba(0, 0, 0, .48);
+  }
+  .page-root .result-actions button .action-icon,
+  .page-root .result-actions button .camera-action-icon {
+    color: #083f7b;
+    background-color: currentColor;
+  }
+  .page-root .result-actions button:active { background: #aacff6; }
+  .page-root .result-actions button[disabled] { background: #46566b; }
+  .page-root .result-actions button[disabled] .action-icon,
+  .page-root .result-actions button[disabled] .camera-action-icon { color: #cbd4df; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-root .result-actions, .result-scrim { transition: none; transform: none; }
+}

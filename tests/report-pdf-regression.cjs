@@ -1,4 +1,5 @@
 const assert = require('assert')
+const vm = require('node:vm')
 const {
   createPdfFromJpegPages,
   makeReportPdfFileName,
@@ -53,14 +54,39 @@ function memoryFiles() {
 
 async function testExportPipeline() {
   const store = memoryFiles()
+  const firstJpeg = jpegBytes(1)
+  const secondJpeg = jpegBytes(2)
+  const crossRealmArrayBuffer = vm.runInNewContext(`Uint8Array.from(${JSON.stringify([...firstJpeg])}).buffer`)
+  assert.strictEqual(crossRealmArrayBuffer instanceof ArrayBuffer, false,
+    'the first JPEG fixture must be an ArrayBuffer from another realm')
+  const paddedSecondJpeg = Uint8Array.from([0xaa, ...secondJpeg, 0xbb])
+  const offsetSecondJpeg = new Uint8Array(paddedSecondJpeg.buffer, 1, secondJpeg.byteLength)
+  assert.strictEqual(offsetSecondJpeg.byteOffset, 1)
+  assert.strictEqual(offsetSecondJpeg.byteLength, secondJpeg.byteLength)
+  const readDataByPath = new Map([
+    ['/tmp/report-page-0.jpg', crossRealmArrayBuffer],
+    ['/tmp/report-page-1.jpg', offsetSecondJpeg],
+  ])
   const result = await buildReportPdfFile({
     pages: [{ path: '/source/one.png', width: 200, height: 200 }, { path: '/source/two.png', width: 200, height: 200 }],
     outputPath: '/user/report.pdf',
     ...store,
+    readJpeg: async (path) => readDataByPath.get(path),
     isCurrent: () => true,
   })
   assert.deepStrictEqual(result, { filePath: '/user/report.pdf', pageCount: 2 })
-  verifyXref(store.files.get('/user/report.pdf'))
+  const pdfBytes = Buffer.from(store.files.get('/user/report.pdf'))
+  const pdfText = verifyXref(pdfBytes)
+  const imageLengths = [...pdfText.matchAll(/\/Filter \/DCTDecode \/Length (\d+) >>/g)]
+    .map((match) => Number(match[1]))
+  assert.deepStrictEqual(imageLengths, [firstJpeg.byteLength, secondJpeg.byteLength],
+    'PDF image streams must retain each JPEG view length without its backing-buffer padding')
+  for (const jpeg of [firstJpeg, secondJpeg]) {
+    const expectedBytes = Buffer.from(jpeg)
+    assert.notStrictEqual(pdfBytes.indexOf(expectedBytes), -1, 'the original JPEG bytes must reach the PDF writer')
+    assert.strictEqual(pdfBytes.indexOf(expectedBytes), pdfBytes.lastIndexOf(expectedBytes),
+      'each JPEG image stream must contain its exact source bytes once')
+  }
   assert(!store.files.has('/tmp/report-page-0.jpg') && !store.files.has('/tmp/report-page-1.jpg'))
 
   const failed = memoryFiles()
@@ -111,6 +137,28 @@ async function testExportPipeline() {
   finishWrite()
   await assert.rejects(pending, (error) => error.code === 'REPORT_PDF_CANCELED')
   assert(!staleWrite.files.has('/user/stale.pdf'))
+}
+
+async function testInvalidJpegReadData() {
+  const incompleteBytes = Uint8Array.from([0xff, 0xd8, 0x51, 0xd9])
+  for (const [label, readData] of [
+    ['incomplete bytes', incompleteBytes],
+    ['tagged plain-object impostor', { byteLength: 5, [Symbol.toStringTag]: 'ArrayBuffer' }],
+  ]) {
+    const store = memoryFiles()
+    const tempJpegPath = '/tmp/report-page-0.jpg'
+    const outputPath = `/user/invalid-${label}.pdf`
+    await assert.rejects(buildReportPdfFile({
+      pages: [{ path: '/source/page.png', width: 200, height: 200 }],
+      outputPath,
+      ...store,
+      readJpeg: async () => readData,
+      isCurrent: () => true,
+    }), (error) => error.message === '第 1 页 JPEG 文件读取不完整。')
+    assert(store.removed.includes(tempJpegPath), `${label}: failed read must clean up the temporary JPEG`)
+    assert(!store.files.has(tempJpegPath), `${label}: failed read must remove the temporary JPEG`)
+    assert(!store.files.has(outputPath), `${label}: failed read must not leave an output PDF`)
+  }
 }
 
 async function testPageCallbacks() {
@@ -398,6 +446,7 @@ async function main() {
   assert.throws(() => createPdfFromJpegPages(Array(121).fill(fixturePages()[0])), /页数/)
 
   await testExportPipeline()
+  await testInvalidJpegReadData()
   await testPageCallbacks()
   testStalePdfActionsAndUnload()
   console.log('项目报告 PDF writer/export 回归通过（多页、xref、原比例、命名、失败与过期清理）。')

@@ -9,12 +9,7 @@ try { return performanceProbe.markToolLoadStage(route, phase) } catch (error) { 
 markToolLoadStage('/pages/dmx-address/dmx-address', 'module')
 } catch (error) {}
 
-const {
-calculateDmxAddressPlan,
-DMX_UNIVERSE_SIZE,
-MAX_GROUPS,
-MAX_TOTAL_FIXTURES,
-} = require('../../utils/dmx-address')
+const { DMX_UNIVERSE_SIZE, MAX_GROUPS } = require('../../utils/dmx-address')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const { dmxFixtures, stageLightingProductIndex } = require('../../data/stage-lighting')
 const {
@@ -24,11 +19,10 @@ UNIVERSE_LABELS,
 getFixtureProgressKey,
 buildResultView,
 } = require('./result-view')
-const { createGroup, restoreGroups, buildPreferences } = require('./group-input')
+const { createGroup, buildPreferences } = require('./group-input')
 const { createFixtureCatalog } = require('./fixture-catalog')
 const { createFixturePickerMethods } = require('./fixture-picker')
 const { createDmxAddressResultReportUiMethods } = require('./result-report-ui')
-const { readPreferences, writePreferences } = require('../../utils/preferences')
 const records = require('../../utils/records')
 const lightingWorkspace = require('../dmx-layout/lighting-workspace')
 const {
@@ -52,7 +46,6 @@ addPageToActiveProject,
 syncPageFavorite,
 togglePageFavorite,
 } = require('../../utils/result-record-actions')
-const PREFERENCE_KEY = 'audioTool.dmxAddress.preferences'
 const PROGRESS_KEY = 'audioTool.dmxAddress.progress'
 const CALCULATION_DELAY = 160
 const PROGRESS_SAVE_DELAY = 120
@@ -76,17 +69,6 @@ clearTimeout: (...args) => clearTimeout(...args),
 }
 const sheetLifecycleMethods = createDmxSheetLifecycleMethods({ ...dmxPageMethodRuntime, cancelResultReportGeneration })
 const cardInteractionMethods = createDmxCardInteractionMethods(dmxPageMethodRuntime)
-let fixtureProgressCacheLoaded = false
-let fixtureProgressCache = null
-function readPageDataPath(data, key) {
-const parts = String(key).replace(/\[(\d+)\]/g, '.$1').split('.')
-let value = data
-for (const part of parts) {
-if (value === null || value === undefined) return undefined
-value = value[part]
-}
-return value
-}
 function samePageDataValue(left, right) {
 if (Object.is(left, right)) return true
 if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
@@ -97,18 +79,6 @@ const rightKeys = Object.keys(right)
 if (leftKeys.length !== rightKeys.length) return false
 return leftKeys.every((key) => Object.prototype.hasOwnProperty.call(right, key)
 && samePageDataValue(left[key], right[key]))
-}
-function pageDataPatchChangesData(data, patch) {
-const entries = Object.entries(patch)
-const paths = entries.map(([key]) => String(key).replace(/\[(\d+)\]/g, '.$1').split('.'))
-for (let left = 0; left < paths.length; left += 1) {
-for (let right = left + 1; right < paths.length; right += 1) {
-const shorter = paths[left].length <= paths[right].length ? paths[left] : paths[right]
-const longer = shorter === paths[left] ? paths[right] : paths[left]
-if (shorter.every((part, index) => part === longer[index])) return true
-}
-}
-return entries.some(([key, value]) => !samePageDataValue(readPageDataPath(data, key), value))
 }
 const fixtureCatalog = createFixtureCatalog(dmxFixtures, {
 getFixtureDisplayName,
@@ -125,60 +95,15 @@ function getChannelGuideApi() {
   if (!channelGuideApi) channelGuideApi = require('./utils/dmx-channel-guide')
   return channelGuideApi
 }
-function readFixtureProgress(calculationSignature, forceRefresh = false) {
-try {
-if (forceRefresh) {
-fixtureProgressCacheLoaded = false
-fixtureProgressCache = null
-}
-if (!fixtureProgressCacheLoaded) {
-fixtureProgressCache = wx.getStorageSync(PROGRESS_KEY) || null
-fixtureProgressCacheLoaded = true
-}
-const saved = fixtureProgressCache
-if (saved?.calculationSignature !== calculationSignature || !Array.isArray(saved.keys)) {
-return new Set()
-}
-return new Set(
-saved.keys
-.filter((key) => typeof key === 'string')
-.slice(0, MAX_TOTAL_FIXTURES),
-)
-} catch (error) {
-return new Set()
-}
-}
 function writeFixtureProgress(calculationSignature, checkedFixtureKeys) {
 try {
-const payload = {
+wx.setStorageSync(PROGRESS_KEY, {
 calculationSignature,
 keys: [...checkedFixtureKeys],
-}
-wx.setStorageSync(PROGRESS_KEY, payload)
-fixtureProgressCache = payload
-fixtureProgressCacheLoaded = true
+})
 } catch (error) {
 // 进度标记属于辅助功能，存储失败时仍保留当前页面内的选中状态。
 }
-}
-function calculatePageResult(state) {
-const finishCalculation = startMeasurement('DMX/核心编址')
-const calculationGroups = state.groups.map((group) => ({
-...group,
-fixtureModel: group.fixtureSource === 'custom' ? '' : group.fixtureModel,
-}))
-const result = calculateDmxAddressPlan({
-startAddress: state.startAddressText,
-groups: calculationGroups,
-allocationMode: state.allocationMode,
-})
-const pageResult = { ...result, valid: !result.error }
-finishCalculation({
-valid: pageResult.valid,
-totalFixtures: pageResult.totalFixtures || 0,
-totalGroups: pageResult.totalGroups || state.groups.length,
-})
-return pageResult
 }
 function makeStableId(prefix) {
 return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -501,7 +426,7 @@ const restoreFixtureSearch = Boolean(this._fixtureSearchNeedsRefresh
 if (!restoreFixtureSearch && this._fixtureSearchNeedsRefresh) this._fixtureSearchNeedsRefresh = false
 if (restoreFixtureSearch) this._fixtureSearchNeedsRefresh = false
 const applyRestoredFixtureSearch = () => {
-if (restoreFixtureSearch) this.applyFixtureSearch()
+if (restoreFixtureSearch) this.applyFixtureSearch(this._fixtureSearchOffset)
 }
 if (this._skipNextShowReload) {
 this._skipNextShowReload = false
@@ -848,6 +773,7 @@ this.openSheetModal('saveProject', 'saveProjectClosing')
 this.setData({
 showSaveNewProject: true,
 showNewProjectNameInput: false,
+pendingProjectSaveId: this._pendingProjectSave?.projectId || '',
 projectSaveError: '',
 newProjectName: '',
 })
@@ -868,9 +794,7 @@ onSaveToExistingProject(event) {
 if (this.data.saveProjectClosing) return
 const projectId = String(event.currentTarget.dataset.projectId || '')
 if (!projectId || !this._scheme || !this._calculationResult?.valid) return
-this._pendingProjectSave = { projectId, replace: false, created: false }
-this.setData({ pendingProjectSaveId: projectId })
-this.performLightingProjectSave(projectId, false)
+this.performLightingProjectSave({ projectId })
 },
 onProjectNameInput(event) {
 if (this.data.saveProjectClosing) return
@@ -888,76 +812,50 @@ this.setData({ projectSaveError: '请先完成有效编址。' })
 return
 }
 const existing = records.getProjects().find((project) => project.name === name)
-if (existing) {
-const modalToken = this.captureModalToken()
-wx.showModal({
-title: '项目已存在',
-content: `“${existing.name}”已有灯光方案，替换前会保留可恢复备份。`,
-confirmText: '替换并保存',
-success: ({ confirm }) => {
-if (!this.isModalTokenCurrent(modalToken)) return
-if (confirm) {
-this._pendingProjectSave = { projectId: existing.id, replace: true }
-this.setData({ pendingProjectSaveId: existing.id })
-this.performLightingProjectSave(existing.id, true)
-}
-},
-})
-return
-}
-const project = records.createProject(name)
+const project = existing || records.createProject(name)
 if (!project) {
 this.setData({ projectSaveError: '创建项目失败，请检查项目列表后重试。' })
 return
 }
-this._pendingProjectSave = { projectId: project.id, replace: false, created: true }
-this.setData({ pendingProjectSaveId: project.id })
-this.performLightingProjectSave(project.id, false)
+this.performLightingProjectSave({ projectId: project.id, created: !existing, duplicateName: existing?.name })
 },
-performLightingProjectSave(projectId, replace) {
-this.setData({ projectSaveBusy: true, projectSaveError: '' })
-const current = lightingWorkspace.readLightingWorkspace(projectId)
-if (!current.ok) {
-const createdProject = this._pendingProjectSave?.projectId === projectId && this._pendingProjectSave.created
-this.setData({
-projectSaveBusy: false,
-projectSaveError: createdProject
-? '项目已创建，灯光方案尚未保存；临时方案仍保留，请重试。'
-: current.error || '读取目标项目失败，请重试。',
-})
-return
+performLightingProjectSave(request) {
+const current = lightingWorkspace.readLightingWorkspace(request.projectId)
+if (!current.ok || (!current.exists && !request.duplicateName)) {
+return this.commitLightingProjectSave(request, current)
 }
-const saved = lightingWorkspace.saveLightingToProject(projectId, this._scheme, {
-replace,
-expectedRevision: current.revision,
-})
-if (!saved.ok) {
-if (saved.error === 'exists' && !replace) {
-this.setData({ projectSaveBusy: false, projectSaveError: '' })
-const modalToken = this.captureModalToken()
-wx.showModal({
-title: '替换灯光方案？',
-content: '当前项目已有独立灯光方案。替换前会保留可恢复备份。',
-confirmText: '备份并替换',
-success: ({ confirm }) => {
-if (!this.isModalTokenCurrent(modalToken)) return
-if (confirm) {
-this._pendingProjectSave = { projectId, replace: true }
-this.performLightingProjectSave(projectId, true)
-} else {
 this._pendingProjectSave = null
-this.setData({ pendingProjectSaveId: '' })
-}
+this.setData({ pendingProjectSaveId: '', projectSaveError: '' })
+const modalToken = this.captureModalToken()
+const target = request.duplicateName ? `“${request.duplicateName}”` : '目标项目'
+wx.showModal({
+title: current.exists ? '替换灯光方案？' : '项目已存在',
+content: current.exists
+? `${target}已有灯光方案，替换前会保留可恢复备份。`
+: `要将灯光方案保存到同名项目${target}吗？`,
+confirmText: current.exists ? '确认替换' : '确认保存',
+success: ({ confirm }) => {
+if (confirm && this.isModalTokenCurrent(modalToken)) this.commitLightingProjectSave(request, current)
+},
+fail: () => {
+if (this.isModalTokenCurrent(modalToken)) this.setData({ projectSaveError: '无法打开确认窗口，方案未保存，请重试。' })
 },
 })
-return
-}
-const createdProject = this._pendingProjectSave?.projectId === projectId && this._pendingProjectSave.created
+},
+commitLightingProjectSave(request, current) {
+const { projectId, created } = request
+this._pendingProjectSave = request
+this.setData({ pendingProjectSaveId: projectId, projectSaveBusy: true, projectSaveError: '' })
+const saved = current.ok ? lightingWorkspace.saveLightingToProject(projectId, this._scheme, {
+replace: current.exists,
+expectedRevision: current.revision,
+}) : current
+if (!saved.ok) {
 this.setData({
 projectSaveBusy: false,
-projectSaveError: createdProject
+projectSaveError: created
 ? '项目已创建，灯光方案尚未保存；临时方案仍保留，请重试。'
-: saved.error === 'conflict'
+: saved.error === 'conflict' || saved.error === 'exists'
 ? '项目方案刚刚更新，请刷新后重试。'
 : saved.error || '保存失败，临时方案仍保留，请重试。',
 })
@@ -1039,11 +937,7 @@ return false
 },
 retryProjectSave() {
 if (this.data.saveProjectClosing) return
-if (!this._pendingProjectSave) return
-this.performLightingProjectSave(
-this._pendingProjectSave.projectId,
-this._pendingProjectSave.replace,
-)
+if (this._pendingProjectSave) this.performLightingProjectSave(this._pendingProjectSave)
 },
 onHide() {
 const returningFromPreview = nativeImagePreview.onHide(this)
@@ -1447,7 +1341,7 @@ const viewPatch = {
 ...this.buildPageViewData(result, state.groups, calculation.scheme),
 contextError: '',
 }
-if (pageDataPatchChangesData(this.data, viewPatch)) {
+if (Object.keys(viewPatch).some(key => !samePageDataValue(this.data[key], viewPatch[key]))) {
 this.setMeasuredResultData(viewPatch, { source: 'calculationUnchanged' })
 }
 return result

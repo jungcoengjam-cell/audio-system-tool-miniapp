@@ -2,7 +2,6 @@ const {
   addRecordToProject,
   createProject,
   getFavoriteByPayload,
-  getRecordByPayload,
   getWorkspaceSnapshot,
   toggleFavorite,
 } = require('./records')
@@ -30,6 +29,54 @@ function getLookupPayload(page) {
 
 function showToast(title) {
   if (typeof wx.showToast === 'function') wx.showToast({ title, icon: 'none' })
+}
+
+function showProjectChoices(projects, onSelect, { create, cancel, isCurrent } = {}) {
+  const show = (start, previous) => {
+    const slots = ACTION_SHEET_LIMIT - (previous ? 1 : 0) - (create ? 1 : 0)
+    const hasNext = projects.length - start > slots
+    const end = start + slots - (hasNext ? 1 : 0)
+    const actions = projects.slice(start, end).map(({ id, name }) => ({
+      label: name, run: () => onSelect(id, name),
+    }))
+    if (previous) actions.push({ label: '上一页项目', run: previous })
+    if (hasNext) actions.push({ label: '下一页项目', run: () => show(end, () => show(start, previous)) })
+    if (create) actions.push({ label: '新建项目并保存', run: create })
+    wx.showActionSheet({
+      itemList: actions.map((action) => action.label),
+      success: ({ tapIndex }) => {
+        if (isCurrent && !isCurrent()) return
+        const action = actions[tapIndex]
+        if (action) action.run()
+        else cancel?.()
+      },
+      fail: cancel,
+    })
+  }
+  show(0)
+}
+
+function promptNewProject(title, isCurrent, onCreate, finish) {
+  wx.showModal({
+    title,
+    content: '',
+    editable: true,
+    placeholderText: '例如：三楼会议室',
+    confirmText: '创建',
+    success: ({ confirm, content }) => {
+      if (!confirm || !isCurrent()) return finish(false)
+      const project = createProject(content)
+      if (!project) {
+        showToast(content?.trim() ? '新建失败，请检查本地存储' : '请输入项目名称')
+        return finish(false)
+      }
+      onCreate(project.id, project.name)
+    },
+    fail: () => {
+      showToast('无法打开新建项目弹窗，请重试')
+      finish(false)
+    },
+  })
 }
 
 function syncPageFavorite(page) {
@@ -68,6 +115,7 @@ function saveEditorRecord(page, saveAs = false, onComplete = () => {}) {
   const payloadSignature = serializePayload(initialPayload)
   if (!initialPayload || !payloadSignature) {
     showToast('当前结果尚未完成，暂时无法保存')
+    onComplete(false)
     return false
   }
   if (session.pendingSave && session.pendingSave.payloadSignature !== payloadSignature) {
@@ -146,62 +194,11 @@ function saveEditorRecord(page, saveAs = false, onComplete = () => {}) {
     return true
   }
 
-  const showChoices = (start = 0, starts = [0]) => {
-    if (!isPending()) return
-    const projects = snapshot.projects
-    if (!projects.length) {
-      wx.showModal({
-        title: '新建现场项目',
-        content: '',
-        editable: true,
-        placeholderText: '例如：三楼会议室',
-        confirmText: '创建并保存',
-        success: ({ confirm, content }) => {
-          if (!confirm) return finish(false)
-          if (!isPending() || !isSaveCurrent(page, () => true, payloadSignature)) return finish(false)
-          const project = createProject(content)
-          if (!project) {
-            showToast(content?.trim() ? '新建失败，请检查本地存储' : '请输入项目名称')
-            return finish(false)
-          }
-          saveToProject(project.id, project.name)
-        },
-        fail: () => finish(false),
-      })
-      return
-    }
-    const canPrevious = start > 0
-    const remaining = projects.length - start
-    const canNext = remaining > ACTION_SHEET_LIMIT - 1 - (canPrevious ? 1 : 0)
-    const pageSize = Math.max(1, ACTION_SHEET_LIMIT - (canPrevious ? 1 : 0) - (canNext ? 1 : 0))
-    const pageProjects = projects.slice(start, start + pageSize)
-    const actions = pageProjects.map((project) => ({ type: 'project', project }))
-    const itemList = pageProjects.map((project) => project.name)
-    if (canPrevious) {
-      itemList.push('上一页项目')
-      actions.push({ type: 'previous' })
-    }
-    if (canNext) {
-      itemList.push('下一页项目')
-      actions.push({ type: 'next', start: start + pageSize })
-    }
-    wx.showActionSheet({
-      itemList,
-      success: ({ tapIndex }) => {
-        const action = actions[tapIndex]
-        if (!action) return finish(false)
-        if (action.type === 'project') return saveToProject(action.project.id, action.project.name)
-        if (action.type === 'previous') {
-          const previous = starts.slice(0, -1)
-          return showChoices(previous[previous.length - 1] || 0, previous)
-        }
-        const nextStarts = [...starts, action.start]
-        return showChoices(action.start, nextStarts)
-      },
-      fail: () => finish(false),
-    })
+  if (snapshot.projects.length) {
+    showProjectChoices(snapshot.projects, saveToProject, { isCurrent: isPending, cancel: () => finish(false) })
+  } else {
+    promptNewProject('新建项目并保存', () => isSaveCurrent(page, isPending, payloadSignature), saveToProject, finish)
   }
-  showChoices()
   return true
 }
 
@@ -244,9 +241,9 @@ function requestEditorLeave(page, options = {}) {
     success: ({ tapIndex }) => {
       if (tapIndex === 0) {
         saveEditorRecord(page, false, (saved) => {
+          if (!saved) return cancelNativeLeave()
           settlePrompt()
-          if (saved) navigateBackFromEditor(page)
-          else cancelNativeLeave()
+          navigateBackFromEditor(page)
         })
       } else if (tapIndex === 1) {
         settlePrompt()
@@ -363,79 +360,24 @@ function addPageToActiveProject(page, isCurrent = () => true) {
         }
         writeToProject(project)
       },
-      fail: () => finish(),
-    })
-  }
-  const createAndSave = () => {
-    wx.showModal({
-      title: '新建现场项目',
-      content: '',
-      editable: true,
-      placeholderText: '例如：三楼会议室',
-      confirmText: '创建并加入',
-      success: ({ confirm, content }) => {
-        if (!confirm) return finish()
-        if (failIfStale()) return
-        if (!getFreshWorkspace()) return finish()
-        const project = createProject(content)
-        if (!project) {
-          showToast(content?.trim() ? '新建失败，请检查本地存储' : '请输入项目名称')
-          return finish()
-        }
-        confirmSaveToProject(project.id, project.name)
+      fail: () => {
+        showToast('无法打开保存确认弹窗，请重试')
+        finish()
       },
-      fail: () => finish(),
     })
   }
-  const showProjectChoices = (snapshot, start = 0, starts = [0]) => {
-    if (failIfStale()) return
-    const projects = snapshot.projects
-    if (!projects.length) return createAndSave()
-
-    const canPrevious = start > 0
-    const remaining = projects.length - start
-    const maxProjectsWithoutNext = ACTION_SHEET_LIMIT - 1 - (canPrevious ? 1 : 0)
-    const canNext = remaining > maxProjectsWithoutNext
-    const pageSize = Math.min(remaining, maxProjectsWithoutNext - (canNext ? 1 : 0))
-    const pageProjects = projects.slice(start, start + pageSize)
-    const itemList = pageProjects.map((project) => project.name)
-    const actions = pageProjects.map((project) => ({ type: 'project', id: project.id, name: project.name }))
-    if (canPrevious) {
-      itemList.push('上一页项目')
-      actions.push({ type: 'previous' })
-    }
-    if (canNext) {
-      itemList.push('下一页项目')
-      actions.push({ type: 'next', start: start + pageSize })
-    }
-    itemList.push('新建项目并保存')
-    actions.push({ type: 'create' })
-
-    wx.showActionSheet({
-      itemList,
-      success: ({ tapIndex }) => {
-        const action = actions[tapIndex]
-        if (!action) return finish()
-        if (failIfStale()) return
-        if (action.type === 'project') return confirmSaveToProject(action.id, action.name)
-        if (action.type === 'create') return createAndSave()
-        if (action.type === 'previous') {
-          const previousStarts = starts.slice(0, -1)
-          return showProjectChoices(snapshot, previousStarts[previousStarts.length - 1] || 0, previousStarts)
-        }
-        const nextStarts = [...starts, action.start]
-        return showProjectChoices(snapshot, action.start, nextStarts)
-      },
-      fail: () => finish(),
-    })
-  }
-
+  const createAndSave = () => promptNewProject('新建现场项目',
+    () => !failIfStale() && getFreshWorkspace(), confirmSaveToProject, finish)
   const snapshot = getFreshWorkspace()
   if (!snapshot) {
     finish()
     return false
   }
-  showProjectChoices(snapshot)
+  if (snapshot.projects.length) {
+    showProjectChoices(snapshot.projects, confirmSaveToProject, {
+      create: createAndSave, cancel: finish, isCurrent: () => !failIfStale(),
+    })
+  } else createAndSave()
   return true
 }
 
@@ -445,6 +387,7 @@ module.exports = {
   navigateBackFromEditor,
   requestEditorLeave,
   saveEditorRecord,
+  showProjectChoices,
   syncPageFavorite,
   togglePageFavorite,
 }

@@ -13,17 +13,6 @@ global.setTimeout = (callback, delay) => {
   return id
 }
 global.clearTimeout = (id) => { timers.delete(id) }
-const runTimer = (id) => {
-  const timer = timers.get(id)
-  if (!timer) return false
-  timers.delete(id)
-  timer.callback()
-  return true
-}
-const runNextTimer = () => {
-  const id = timers.keys().next().value
-  return id === undefined ? undefined : (runTimer(id), id)
-}
 const fresh = (modulePath) => {
   delete require.cache[require.resolve(modulePath)]
   return require(modulePath)
@@ -61,99 +50,7 @@ const installSetData = (page) => {
   }
   return () => count
 }
-const observerHarness = () => {
-  const callbacks = []
-  return {
-    callbacks,
-    createIntersectionObserver() {
-      return {
-        relativeToViewport() { return this },
-        observe(selector, callback) { callbacks.push({ selector, callback }) },
-        disconnect() {},
-      }
-    },
-  }
-}
-
 try {
-  // A first visible callback that arrives after unload cannot start the principle animation.
-  const lateObserver = observerHarness()
-  const lateObserverPage = installPage('../pages/knowledge/detail', lateObserver)
-  lateObserverPage.createIntersectionObserver = lateObserver.createIntersectionObserver
-  const lateObserverSetDataCount = installSetData(lateObserverPage)
-  lateObserverPage.onLoad({ id: 'fill-handoff' })
-  lateObserverPage.onReady()
-  assert.equal(lateObserver.callbacks.length, 1)
-  const beforeLateObserverWrites = lateObserverSetDataCount()
-  lateObserverPage.onUnload()
-  lateObserver.callbacks[0].callback({ intersectionRatio: 0.5 })
-  assert.equal(lateObserverSetDataCount(), beforeLateObserverWrites)
-  assert.equal(lateObserverPage.principleAnimationTimer, null)
-
-  // Normal first entry, 40ms activation, and replay remain functional.
-  const principleObserver = observerHarness()
-  const principlePage = installPage('../pages/knowledge/detail', principleObserver)
-  principlePage.createIntersectionObserver = principleObserver.createIntersectionObserver
-  installSetData(principlePage)
-  principlePage.onLoad({ id: 'fill-handoff' })
-  principlePage.onReady()
-  principleObserver.callbacks[0].callback({ intersectionRatio: 0.5 })
-  const queuedPrincipleTimer = principlePage.principleAnimationTimer
-  assert.equal(timers.has(queuedPrincipleTimer), true)
-  runTimer(queuedPrincipleTimer)
-  assert.equal(principlePage.data.principleAnimationActive, true)
-  principlePage.replayPrincipleAnimation()
-  assert.equal(principlePage.data.principleAnimationActive, false)
-  runNextTimer()
-  assert.equal(principlePage.data.principleAnimationActive, true)
-
-  // A timer callback already taken by the runtime must also be inert after unload.
-  const lateTimerObserver = observerHarness()
-  const lateTimerPage = installPage('../pages/knowledge/detail', lateTimerObserver)
-  lateTimerPage.createIntersectionObserver = lateTimerObserver.createIntersectionObserver
-  const lateTimerSetDataCount = installSetData(lateTimerPage)
-  lateTimerPage.onLoad({ id: 'fill-handoff' })
-  lateTimerPage.onReady()
-  lateTimerObserver.callbacks[0].callback({ intersectionRatio: 0.5 })
-  const lateTimerId = lateTimerPage.principleAnimationTimer
-  const lateTimerCallback = timers.get(lateTimerId).callback
-  const beforeLateTimerWrites = lateTimerSetDataCount()
-  lateTimerPage.onUnload()
-  lateTimerCallback()
-  assert.equal(lateTimerSetDataCount(), beforeLateTimerWrites)
-
-  // Demo first entry, timed advance, replay, and hide/show resume retain their existing behavior.
-  const demoObserver = observerHarness()
-  const demoPage = installPage('../pages/knowledge/detail', demoObserver)
-  demoPage.createIntersectionObserver = demoObserver.createIntersectionObserver
-  installSetData(demoPage)
-  demoPage.onLoad({ id: 'camera-fov-distance' })
-  demoPage.onReady()
-  demoPage.cardVisible = false
-  demoObserver.callbacks[0].callback({ intersectionRatio: 0.5 })
-  assert.equal(demoPage.data.demoPlaying, true)
-  assert.equal(demoPage.data.demoIndex, 0)
-  const firstDemoTimer = demoPage.demoTimer
-  runTimer(firstDemoTimer)
-  assert.equal(demoPage.data.demoIndex, 1)
-  assert.equal(demoPage.data.demoPlaying, true)
-  demoPage.replayDemo()
-  assert.equal(demoPage.data.demoIndex, 0)
-  assert.equal(demoPage.data.demoPlaying, true)
-  demoPage.onHide()
-  assert.equal(demoPage.data.demoPlaying, false)
-  assert.equal(demoPage.resumeIntent, true)
-  demoPage.onShow()
-  assert.equal(demoPage.data.demoPlaying, true)
-  demoPage.pauseDemo()
-  assert.equal(demoPage.userPaused, true)
-  demoPage.onHide()
-  demoPage.onShow()
-  assert.equal(demoPage.data.demoPlaying, false)
-  const beforeInvalidStep = demoPage.data.demoIndex
-  demoPage.selectDemoStep({ currentTarget: { dataset: { index: 'invalid' } } })
-  assert.equal(demoPage.data.demoIndex, beforeInvalidStep)
-
   // A malformed stored view index falls back to view 0 without touching real storage.
   let storedViewIndex = -1
   const cameraPage = installPage('../pages/camera/camera', {

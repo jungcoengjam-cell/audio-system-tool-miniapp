@@ -12,6 +12,7 @@ const {
   buildReportPayload,
   getProjectReportSections,
   getReportSourceFingerprint,
+  groupReportWiring,
   loadProjectReportSource,
   summarizeSelection,
 } = require('./report-model')
@@ -59,21 +60,43 @@ function prepareReportImagePlan(items, projectName, measureContext) {
   return { errors, tasksById, lightingDiagramsById, lightingOverviewSnapshotsById, bridges }
 }
 
-function asSelectionSections(source, selectedIds = [], extraErrors = {}) {
+function asSelectionSections(sections, selectedIds = [], extraErrors = {}) {
   const selected = new Set(selectedIds)
   const errors = extraErrors || {}
-  return getProjectReportSections(source).map((section) => ({
-    key: section.key,
-    title: section.title,
-    items: section.items.map((item) => ({
-      id: item.id,
-      type: item.type,
-      title: item.title,
-      subtitle: item.subtitle,
-      checked: selected.has(item.id),
-      imageError: errors[item.id] || '',
-    })),
-  }))
+  return sections.map(({ key, title, items }) => {
+    if (key === 'wiring') {
+      const groups = groupReportWiring(items).map((group) => {
+        const rows = group.items.map(({ id, line, statusText }) => ({
+          id, checked: selected.has(id), code: line.code,
+          fromPort: line.fromPort, toPort: line.toPort,
+          lengthText: line.lengthText, status: line.status, statusText,
+          spec: group.spec ? '' : line.spec || '规格待确认',
+          long: line.fromPort.length > 7 || line.toPort.length > 7 || line.lengthText.length > 5,
+          imageError: errors[id] || '',
+        }))
+        return {
+          id: group.id, title: group.title, spec: group.spec, rows,
+          selectedCount: rows.filter((row) => row.checked).length,
+        }
+      })
+      return {
+        key, title, groups,
+        selectedCount: groups.reduce((sum, group) => sum + group.selectedCount, 0),
+        items: items.map(({ id, type }) => ({ id, type, checked: selected.has(id) })),
+      }
+    }
+    return {
+      key, title,
+      items: items.map((item) => ({
+        id: item.id,
+        type: item.type,
+        title: item.title,
+        subtitle: item.subtitle,
+        checked: selected.has(item.id),
+        imageError: errors[item.id] || '',
+      })),
+    }
+  })
 }
 
 function attachmentAvailability(sections, selectedIds = []) {
@@ -92,6 +115,7 @@ Page({
   data: {
     project: null,
     selectionSections: [],
+    collapsedWiring: {},
     selectedItemIds: [],
     includeWiringDetails: false,
     includeDmxDetails: false,
@@ -224,7 +248,7 @@ Page({
     this.setData({
       ...emptyReportPageState(),
       project: source.project,
-      selectionSections: asSelectionSections(source, selectedIds),
+      selectionSections: asSelectionSections(sections, selectedIds),
       selectedItemIds: selectedIds,
       includeWiringDetails,
       includeDmxDetails,
@@ -251,10 +275,10 @@ Page({
 
   stopEvent() {},
 
-  updateSelection(selectedIds) {
+  updateSelection(selectedIds, sections) {
     this.invalidateReportPdf()
-    const sections = getProjectReportSections(this.reportSource)
-    const availability = attachmentAvailability(sections, selectedIds)
+    const currentSections = sections || getProjectReportSections(this.reportSource)
+    const availability = attachmentAvailability(currentSections, selectedIds)
     this.reportSignature = ''
     this._reportPages = []
     this.setData({
@@ -263,8 +287,8 @@ Page({
       includeWiringDetails: availability.canIncludeWiringDetails && this.data.includeWiringDetails,
       includeDmxDetails: availability.canIncludeDmxDetails && this.data.includeDmxDetails,
       ...availability,
-      selectionSections: asSelectionSections(this.reportSource, selectedIds),
-      ...summarizeSelection(sections, selectedIds),
+      selectionSections: asSelectionSections(currentSections, selectedIds),
+      ...summarizeSelection(currentSections, selectedIds),
       pageStatus: '',
     })
   },
@@ -290,21 +314,45 @@ Page({
     this.toggleReportAttachment('includeDmxDetails', 'canIncludeDmxDetails')
   },
 
-  toggleReportItem(event) {
+  toggleWiringGroup(event) {
     const id = event.currentTarget.dataset.id
-    if (!id || !this.reportSource) return
+    const collapsed = { ...this.data.collapsedWiring }
+    if (collapsed[id]) delete collapsed[id]
+    else collapsed[id] = true
+    this.setData({ collapsedWiring: collapsed })
+    vibrate('light')
+  },
+
+  toggleWiringGroupSelection(event) {
+    const wiring = this.data.selectionSections.find((section) => section.key === 'wiring')
+    const group = wiring.groups.find((entry) => entry.id === event.currentTarget.dataset.id)
+    if (group) this.toggleReportItems(group.rows.map((row) => row.id))
+  },
+
+  toggleReportItem(event) {
+    this.toggleReportItems([event.currentTarget.dataset.id])
+  },
+
+  toggleReportItems(ids) {
+    if (!this.reportSource) return
+    const sections = getProjectReportSections(this.reportSource)
+    const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
+    if (!allIds.includes(ids[0])) return
     const selected = new Set(this.data.selectedItemIds)
-    if (selected.has(id)) selected.delete(id)
-    else selected.add(id)
-    const allIds = getProjectReportSections(this.reportSource).flatMap((section) => section.items.map((item) => item.id))
-    this.updateSelection(allIds.filter((itemId) => selected.has(itemId)))
-    if (allIds.includes(id)) vibrate('light')
+    const remove = ids.every((id) => selected.has(id))
+    for (const id of ids) {
+      if (remove) selected.delete(id)
+      else selected.add(id)
+    }
+    this.updateSelection(allIds.filter((itemId) => selected.has(itemId)), sections)
+    vibrate('light')
   },
 
   toggleAllReportItems() {
     if (!this.reportSource) return
-    const allIds = getProjectReportSections(this.reportSource).flatMap((section) => section.items.map((item) => item.id))
-    this.updateSelection(this.data.allSelected ? [] : allIds)
+    const sections = getProjectReportSections(this.reportSource)
+    const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
+    this.updateSelection(this.data.allSelected ? [] : allIds, sections)
     if (allIds.length) vibrate('light')
   },
 
@@ -338,8 +386,8 @@ Page({
     }
 
     const selected = new Set(selectedIds)
-    const selectedItems = getProjectReportSections(this.reportSource)
-      .flatMap((section) => section.items)
+    const sections = getProjectReportSections(this.reportSource)
+    const selectedItems = sections.flatMap((section) => section.items)
       .filter((item) => selected.has(item.id))
     const measureContext = this.createReportMeasureContext()
     const imagePlan = prepareReportImagePlan(selectedItems, this.reportSource.project?.name || '', measureContext)
@@ -348,7 +396,7 @@ Page({
       .map((id) => [id, imagePlan.errors[id]]))
     if (Object.keys(selectedErrors).length) {
       this.setData({
-        selectionSections: asSelectionSections(this.reportSource, selectedIds, selectedErrors),
+        selectionSections: asSelectionSections(sections, selectedIds, selectedErrors),
         mode: 'select',
         pageStatus: `有 ${Object.keys(selectedErrors).length} 项无法按保存快照生成原生工具图片。请取消勾选标红项后重试。`,
       })
@@ -421,9 +469,10 @@ Page({
     const availability = attachmentAvailability(sections, selectedIds)
     const includeWiringDetails = availability.canIncludeWiringDetails && this.data.includeWiringDetails
     const includeDmxDetails = availability.canIncludeDmxDetails && this.data.includeDmxDetails
-    const sourceChanged = getReportSourceFingerprint(refreshed) !== this._sourceFingerprint
+    const fingerprint = getReportSourceFingerprint(refreshed)
+    const sourceChanged = fingerprint !== this._sourceFingerprint
     this.reportSource = refreshed
-    this._sourceFingerprint = getReportSourceFingerprint(refreshed)
+    this._sourceFingerprint = fingerprint
     if (sourceChanged || selectionChanged) {
       this.invalidateReportPdf()
       this.reportSignature = ''
@@ -432,7 +481,8 @@ Page({
         ...emptyReportPageState(),
         mode: 'select',
         pageError: '',
-        selectionSections: asSelectionSections(refreshed, selectedIds),
+        project: refreshed.project,
+        selectionSections: asSelectionSections(sections, selectedIds),
         selectedItemIds: selectedIds,
         includeWiringDetails,
         includeDmxDetails,
@@ -814,7 +864,9 @@ Page({
     this._reportPages = []
     const errors = details.errors && typeof details.errors === 'object' ? details.errors : {}
     if (Object.keys(errors).length && this.reportSource) {
-      this.setData({ selectionSections: asSelectionSections(this.reportSource, this.data.selectedItemIds, errors) })
+      this.setData({ selectionSections: asSelectionSections(
+        getProjectReportSections(this.reportSource), this.data.selectedItemIds, errors,
+      ) })
     }
     this.setData({
       ...emptyReportPageState(),
@@ -1210,6 +1262,9 @@ Page({
       && this._reportPdfSignature === signature && this.reportSignature === signature
     if (!filePath || !isCurrent()) return
     const fileName = filePath.split('/').pop()
+    const fail = () => {
+      if (isCurrent()) this.setData({ pdfStatusText: 'PDF 分享失败，请重试。' })
+    }
     if (typeof wx.shareFileMessage !== 'function') {
       if (typeof wx.showModal !== 'function') {
         wx.showToast({ title: '当前微信版本暂不支持分享 PDF。', icon: 'none' })
@@ -1219,11 +1274,12 @@ Page({
         wx.showModal({
           title: '分享项目报告 PDF',
           content: '当前微信版本不支持直接分享文件，可打开 PDF 后使用右上角菜单分享。',
-          confirmText: '打开 PDF',
+          confirmText: '打开',
           success: ({ confirm }) => { if (confirm && isCurrent()) this.openReportPdf() },
+          fail,
         })
       } catch (_) {
-        if (isCurrent()) this.setData({ pdfStatusText: 'PDF 分享失败，请重试。' })
+        fail()
       }
       return
     }
@@ -1238,7 +1294,7 @@ Page({
         },
       })
     } catch (_) {
-      if (isCurrent()) this.setData({ pdfStatusText: 'PDF 分享失败，请重试。' })
+      fail()
     }
   },
 })

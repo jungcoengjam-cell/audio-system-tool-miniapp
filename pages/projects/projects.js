@@ -7,6 +7,7 @@ const {
   toggleFavoriteById,
 } = require('../../utils/records')
 const { vibrate } = require('../../utils/haptics')
+const { activatePrimaryTab } = require('../../utils/primary-navigation')
 const { getLightingContexts } = require('../dmx-layout/lighting-workspace')
 
 const PROJECT_FILTERS = [
@@ -55,6 +56,7 @@ Page({
   },
 
   onShow() {
+    if (!activatePrimaryTab('projects')) return
     this._pageVisible = true
     this._favoriteOpenSessionId = ''
     this.refresh({ forceRefresh: true })
@@ -70,12 +72,13 @@ Page({
   },
 
   refresh(options = {}) {
-    const snapshot = getWorkspaceSnapshot({ forceRefresh: options.forceRefresh === true || Boolean(this.data.workspaceError) })
+    const forceRefresh = options.forceRefresh === true || Boolean(this.data.workspaceError)
+    const snapshot = getWorkspaceSnapshot({ forceRefresh })
     if (!snapshot.ok) {
       this.setData({ workspaceError: snapshot.error || '项目和收藏读取失败，请重试。' })
       return false
     }
-    const lighting = getLightingContexts()
+    const lighting = getLightingContexts(forceRefresh ? snapshot.projects : undefined)
     const lightingRows = lighting.ok ? lighting.rows : []
     const lightingByProject = new Map()
     lightingRows.forEach((row) => {
@@ -139,11 +142,14 @@ Page({
         if (this.data.projectFilter === 'lighting') return project.lightingCount > 0
         return true
       })
-    const filteredFavorites = filterRows(favorites, this.data.searchText, this.data.favoriteFilter)
+    const favoriteFilter = favoriteModules.some((item) => item.key === this.data.favoriteFilter)
+      ? this.data.favoriteFilter : 'all'
+    const filteredFavorites = filterRows(favorites, this.data.searchText, favoriteFilter)
     this.setData({
       projects: filteredProjects,
       favorites: filteredFavorites,
       favoriteModules,
+      ...(favoriteFilter !== this.data.favoriteFilter && { favoriteFilter }),
       recoveryCount: snapshot.recoveryEntries.length,
       lightingWarning,
       workspaceError: '',

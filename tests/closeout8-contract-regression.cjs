@@ -390,8 +390,9 @@ check('dmx-result-summary-and-theme-aliases', () => {
   expect(chipStyle && chipStyle[1].includes('--group-color:') && chipStyle[1].includes('--group-tint:')
     && !/(?:^|;)\s*(?:background(?:-color)?|border(?:-color)?)\s*:/.test(chipStyle[1]),
   'group styling must flow through custom properties, not a stale inline fill/border snapshot')
-  expect(/\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--group-color\)/.test(dmxWxss),
-    'current chips must resolve their surface and color through the group tint tokens')
+  expect(/\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--text\)/.test(dmxWxss)
+    && /\.fixture-range::before\{[^}]*background:var\(--group-color\)/.test(dmxWxss),
+    'addresses must use theme text, with group identity retained by the chip tint and range marker')
   expect(/\.layout-entry\{[^}]*color:var\(--(?:text|theme-text)\)/.test(dmxWxss)
     && /\.layout-entry-title\{[^}]*color:var\(--text\)/.test(dmxWxss),
   'layout entry title must inherit the current local primary-text token')
@@ -538,7 +539,7 @@ check('dmx-current-selection-and-theme-state-semantics', () => {
   expect(dmxWxml.includes("chip.checked ? 'address-chip-checked' : ''")
     && /<text[^>]*>\{\{chip\.addressText\}\}<\/text><text wx:if="\{\{chip\.checked\}\}" class="chip-check"[^>]*>✓<\/text>/.test(dmxWxml)
     && /\.address-chip\{[^}]*display:flex;[^}]*gap:2px/s.test(dmxWxss)
-    && /\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--group-color\)/s.test(dmxWxss)
+    && /\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--text\)/s.test(dmxWxss)
     && /\.floating-chips \.chip-check\{color:var\(--text\)\}/.test(dmxWxss)
     && !/\.address-chip-checked\{[^}]*\b(?:border|background|color)\s*:/s.test(dmxWxss),
   'checked addresses must retain their base chip styling and use a theme-readable separate check marker')

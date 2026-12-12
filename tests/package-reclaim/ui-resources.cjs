@@ -498,7 +498,7 @@ function withoutResultAreaStyles(source, relativePath) {
       attribute: `style="{{canUseResultActions ? '' : resultAreaStyle}}"`,
     },
     'pages/spl/spl.wxml': {
-      className: 'result-card result-card-tabs',
+      className: 'result-card',
       attribute: `style="{{canUseResultActions && !isCalculationPending ? '' : resultAreaStyle}}"`,
     },
     'pages/led-screen/led-screen.wxml': {
@@ -508,7 +508,7 @@ function withoutResultAreaStyles(source, relativePath) {
   }
   const binding = bindings[relativePath]
   if (!binding) return source
-  const openingTag = `<view class="${binding.className}" ${binding.attribute}>`
+  const openingTag = `<view class="${binding.className}" ${binding.attribute} bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">`
   assert.equal(source.split(binding.attribute).length - 1, 1,
     `result-area style binding must occur exactly once: ${relativePath}`)
   assert.equal(source.split(openingTag).length - 1, 1,
@@ -613,7 +613,7 @@ for (const [relativePath, expectedHash] of Object.entries({
     const nativeImagePreview = read('pages/native-image-preview.js')
     const actions = [...source.matchAll(/<button class="action-button"[^>]*>[\s\S]*?<\/button>/g)]
     const actionNames = actions.map(([button]) => button.match(/bindtap="([^"]+)"/)?.[1] || '')
-    const railRule = styles.match(/\.action-rail\s*\{([^}]*)\}/)
+    const railRule = read('styles/result-actions.wxss').replace(/\s+/g, '').match(/\.page-root\.result-actions\s*\{([^}]*)\}/)
     const buttonRule = styles.match(/\.action-button\.action-button\s*\{([^}]*)\}/)
     const actionButtonProperties = {}
     if (buttonRule) {
@@ -668,7 +668,7 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert(!styles.includes('.formula-title') && !styles.includes('.formula-text'),
       'formula-card-only styles must be removed with the standalone page card')
     assert(railRule?.[1].includes('position:absolute')
-      && railRule[1].includes('width:44px'),
+      && railRule[1].includes('gap:12px') && source.includes('class="action-rail result-actions '),
     'cable result rail must float above the full-width result card')
     assert(actionButtonProperties['box-sizing'] === 'border-box'
       && actionButtonProperties.display === 'flex'
@@ -760,59 +760,48 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert(source.includes('canvas-id="resultReportCanvas"')
       && source.includes('class="result-report-canvas-offscreen"'),
     'SPL must retain its offscreen result-report canvas')
-    assert(source.includes('result.selectedSpl')
-      && source.includes('result.oneMeterSpl')
-      && source.includes('result.summationGainDb')
-      && source.includes('result.speakerCount')
-      && source.includes('自由场理论估算')
-      && source.includes('该数值不是现场实测声压级'),
-    'SPL page must retain its core result and free-field estimate qualification')
-    const resultCard = source.indexOf('class="result-card result-card-tabs"')
-    const tabList = source.indexOf('class="result-tabs" role="tablist"')
-    const splTab = source.indexOf('id="splTabResult"')
-    const distanceTab = source.indexOf('id="splTabDistance"')
-    const referenceTab = source.indexOf('id="splTabReference"')
-    const splPanel = source.indexOf('id="splPanelResult"')
-    const distanceListMarkup = source.indexOf('class="distance-list"')
-    const references = source.indexOf('class="reference-tab-item"')
+    const resultCard = source.indexOf('class="result-card"')
+    const title = source.indexOf('<view class="result-label">理论声压级</view>')
+    const state = source.indexOf('wx:if="{{isCalculationPending || !result}}"')
+    const primary = source.indexOf('class="spl-primary"')
+    const plot = source.indexOf('class="plot-frame"')
+    const metrics = source.indexOf('class="spl-metrics"')
+    const references = source.indexOf('class="spl-references"')
+    const notes = source.indexOf('id="splNotes"')
     const inputCard = source.indexOf('<view class="card settings-card">')
-    assert(resultCard >= 0 && tabList > resultCard && splTab > tabList && distanceTab > splTab
-      && referenceTab > distanceTab && splPanel > referenceTab && distanceListMarkup > splPanel
-      && references > distanceListMarkup && inputCard > references,
-    'SPL result card must contain the three tab controls and full result, distance, and reference panes before inputs')
-    for (const [id, target, key] of [
-      ['splTabResult', 'splPanelResult', 'spl'],
-      ['splTabDistance', 'splPanelDistance', 'distance'],
-      ['splTabReference', 'splPanelReference', 'reference'],
-    ]) {
-      const tab = source.match(new RegExp(`<view id="${id}"[^>]*>`))?.[0] || ''
-      const panel = source.match(new RegExp(`<view[^>]*id="${target}"[^>]*role="tabpanel"[^>]*>`))?.[0] || ''
-      assert(tab.includes('role="tab"') && tab.includes(`data-tab="${key}"`)
-        && tab.includes('aria-selected="{{resultTab ===') && tab.includes(`aria-controls="${target}"`)
-        && tab.includes('bindtap="onResultTabTap"') && panel.includes(`aria-labelledby="${id}"`),
-      `SPL ${key} tab must bind the production handler and label its matching panel`)
+    assert(resultCard >= 0 && title > resultCard && state > title && primary > state && plot > primary && metrics > plot
+      && references > metrics && notes > references && inputCard > notes,
+    'SPL must share one heading across states and present the reading, curve, metrics and references before inputs')
+    const summary = source.slice(primary, notes)
+    assert(!/role="tab|result-tab|onResultTabTap|splDetailPanel|detailsSheetVisible/.test(source)
+      && !/resultTab|onResultTabTap|openSplDetails|closeSplDetails/.test(controller)
+      && !/result\.model|result\.speakerCount|result\.summationModeShortLabel|距离翻倍|非现场实测/.test(summary),
+    'SPL no longer uses tabs, a details sheet, or repeated input labels')
+    assert(summary.includes('{{result.selectedSpl}}<text class="spl-unit">dB SPL</text>')
+      && summary.includes('{{result.distanceMeters}} m')
+      && summary.includes('{{result.totalRatedPower}} W')
+      && summary.includes('{{result.sensitivityDb}} dB')
+      && summary.includes('+{{result.summationGainDb}} dB')
+      && summary.includes('{{result.humanReference.level}}')
+      && summary.includes('{{result.meetingReference.level}}'),
+    'SPL must keep the core values, their units, and both reference levels visible without expanding notes')
+    assert(summary.includes('catchtap="toggleResultNotes"') && summary.includes('aria-expanded="{{notesExpanded}}"')
+      && summary.includes('aria-controls="splNotes"') && summary.includes('wx:if="{{notesExpanded}}"')
+      && controller.includes('notesExpanded: false') && controller.includes('toggleResultNotes()')
+      && controller.includes('this.setData({ notesExpanded: !this.data.notesExpanded }, () => measure(this))'),
+    'SPL notes must be isolated from the floating controls and remeasure the variable-height result')
+    const details = source.slice(notes, inputCard)
+    for (const [level, scene] of [[60, '日常交谈'], [80, '明显偏响'], [100, '高声压扩声']]) {
+      assert(details.includes(`约 ${level} dB</view><view>${scene}</view>`),
+        `missing SPL listening reference at ${level} dB`)
     }
-    assert(source.includes('class="result-tabs" role="tablist" aria-label="声压级结果分类"')
-      && source.includes('id="splPanelDistance" class="result-tab-panel result-tab-distance" role="tabpanel"')
-      && source.includes('id="splPanelReference" class="result-tab-panel result-tab-reference" role="tabpanel"')
-      && source.includes('class="reference-tab-footer"')
-      && source.includes('class="distance-mode-note"'),
-    'SPL tabs must retain semantic panels, the complete distance condition, and reference footer')
-    assert(!source.includes('splDetailPanel') && !source.includes('splResultDetails')
-      && !source.includes('splDetailClose') && !source.includes('detailsSheetVisible')
-      && !controller.includes('openSplDetails') && !controller.includes('closeSplDetails'),
-    'the replaced SPL detail drawer must not leave obsolete markup or controller methods')
-    assert(controller.includes("resultTab: 'spl'") && controller.includes('onResultTabTap(event)')
-      && controller.includes("!['spl', 'distance', 'reference'].includes(tab)")
-      && controller.includes("this.setData({ resultTab: tab }, () => measure(this))")
-      && controller.includes("vibrate('light')"),
-    'SPL tab selection must default to the main pane and use the guarded light-haptic controller')
+    assert(details.includes('{{result.soundScene}}') && details.includes('一级 ≥ 98 dB · 二级 ≥ 95 dB')
+      && details.includes('wx:if="{{result.speakerCount > 1}}"') && details.includes('{{result.singleSelectedSpl}} dB SPL')
+      && details.includes("result.summationMode === 'coherent' ? 6 : 3") && !/验收|工程达标/.test(details),
+    'SPL notes must keep the listening example, meeting thresholds and applicable summation reference')
     assert(source.includes('class="page-scroll"') && styles.includes('.page-root{overflow:visible}')
-      && styles.includes('.page-scroll{height:100vh;overflow:visible}')
-      && styles.includes('.result-grid-home{')
-      && source.includes('class="metric-value">{{result.oneMeterSpl}} dB SPL</view>')
-      && source.includes('class="metric-value">{{result.totalRatedPower}} W</view>'),
-    'SPL home must retain one-screen output and both key secondary metrics without clipping the page')
+      && styles.includes('.page-scroll{height:100vh;overflow:visible}'),
+    'SPL results and inputs must scroll together on short screens')
     assert(source.includes('<picker range="{{countPickerOptions}}" value="{{countIndex + 1}}" bindchange="onCountPickerChange">')
       && source.includes("countIndex >= 0 ? counts[countIndex] + ' 只' : '请选择数量'")
       && controller.includes('onCountPickerChange(event)')
@@ -830,43 +819,19 @@ for (const [relativePath, expectedHash] of Object.entries({
       && !controller.includes('shareImageFrameStyle')
       && styles.includes('.share-image{display:block;max-width:100%;max-height:none;flex:none}'),
     'SPL preview must keep a full-height scrollable image, avoid CSS height clamping, and retain native image preview')
-    const resultGrid = /\.result-grid\s*\{([^}]*)\}/.exec(styles)?.[1] || ''
-    const resultGridTop = Number(/margin-top\s*:\s*(\d+(?:\.\d+)?)px/.exec(resultGrid)?.[1] || 0)
-    assert(resultGridTop >= 52,
-      'SPL metric grid must keep enough vertical separation from the four-button action rail')
-    const distanceBaseStyleStart = styles.search(/\.distance-list\s*\{/)
-    assert(distanceBaseStyleStart >= 0, 'SPL base distance-list CSS rule is missing')
-    const distanceStyleSource = styles.slice(distanceBaseStyleStart)
-    const cssRule = (selector, source = distanceStyleSource) => source.match(
-      new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`)
-    )?.[1] || ''
-    const distanceList = cssRule('.distance-list')
-    const distanceRow = cssRule('.distance-list .distance-row')
-    const distanceHead = cssRule('.distance-list .distance-row-head')
-    const distanceValue = cssRule('.distance-list .distance-value')
-    const distanceSpl = cssRule('.distance-list .distance-spl')
-    const distanceResult = cssRule('.distance-list .distance-result')
-    const distanceCurrent = cssRule('.distance-list .distance-current')
-    const narrowDistanceStart = styles.lastIndexOf('@media(max-width:360px){')
-    const narrowDistanceEnd = styles.indexOf('@media(', narrowDistanceStart + 1)
-    const narrowDistanceMedia = narrowDistanceStart < 0 ? ''
-      : styles.slice(narrowDistanceStart, narrowDistanceEnd < 0 ? styles.length : narrowDistanceEnd)
-    const narrowDistanceValue = /\.distance-list\s+\.distance-value\s*\{([^}]*)\}/.exec(narrowDistanceMedia)?.[1] || ''
-    const narrowDistanceSpl = /\.distance-list\s+\.distance-spl\s*\{([^}]*)\}/.exec(narrowDistanceMedia)?.[1] || ''
-    assert(distanceList.includes('display:flex') && distanceList.includes('flex-direction:column')
-      && distanceRow.includes('display:flex') && distanceRow.includes('flex-direction:row')
-      && /min-width\s*:\s*0/.test(distanceHead) && /flex\s*:\s*1\s+1\s+auto/.test(distanceHead)
-      && /min-width\s*:\s*0/.test(distanceValue) && /flex\s*:\s*0\s+1\s+auto/.test(distanceValue)
-      && /white-space\s*:\s*normal/.test(distanceValue) && /overflow-wrap\s*:\s*anywhere/.test(distanceValue)
-      && /line-height\s*:\s*1\.35/.test(distanceValue)
-      && /font-size\s*:\s*11px/.test(narrowDistanceValue)
-      && /min-width\s*:\s*0/.test(distanceSpl) && /flex\s*:\s*0\s+0\s+auto/.test(distanceSpl)
-      && /font-size\s*:\s*14px/.test(distanceSpl) && /white-space\s*:\s*nowrap/.test(distanceSpl)
-      && /font-size\s*:\s*14px/.test(narrowDistanceSpl)
-      && /flex-wrap\s*:\s*nowrap/.test(distanceResult)
-      && /flex\s*:\s*none/.test(distanceCurrent)
-      && !styles.includes('distance-row-last') && !styles.includes('.distance-grid'),
-    'SPL distance comparison must keep a natural-height list, wrap-safe complete labels, aligned row contents, and fixed readable single-line SPL text')
+    assert(summary.includes('wx:for="{{result.plotPoints}}" wx:key="distanceMeters"')
+      && summary.includes('left:{{item.x}}%;top:{{item.y}}%')
+      && summary.includes('class="plot-reading">{{item.spl}}</text>')
+      && summary.includes("item.isSelected ? 'plot-now'") && summary.includes('wx:if="{{item.showTick}}"')
+      && summary.includes('wx:if="{{result.distanceMeters > 20}}"')
+      && summary.includes('当前距离超出图示范围') && summary.includes('aria-label="{{item.distanceMeters}} 米，{{item.spl}} 分贝'),
+    'SPL must draw accessible distance samples with a selected point, suppress crowded ticks and identify out-of-range readings')
+    assert(styles.includes('.plot-area{') && styles.includes('data:image/svg+xml,')
+      && styles.includes('.plot-now .plot-stem{') && styles.includes('.plot-now .plot-mark{')
+      && styles.includes('.plot-p2 .plot-reading{') && styles.includes('.sound-scale{display:grid')
+      && cssRuleBody(styles, '.notes-toggle').includes('min-height:44px')
+      && cssRuleBody(styles, '.notes-toggle').includes('min-width:52px'),
+    'SPL must separate its nearest labels, mark the current point by shape, and keep the notes control tappable')
     assert(styles.includes('animation:spl-sheet-slide-in 320ms cubic-bezier(.2,.72,.25,1) both')
       && styles.includes('animation:spl-sheet-slide-out 320ms ease-in both;pointer-events:none')
       && styles.includes('@keyframes spl-sheet-slide-in{from{transform:translateY(calc(100% + env(safe-area-inset-bottom)))}to{transform:translateY(0)}}')
@@ -880,7 +845,7 @@ for (const [relativePath, expectedHash] of Object.entries({
       && report.includes('const CARD_PADDING = 28')
       && report.includes('const CARD_WIDTH = REPORT_WIDTH - (SIDE_MARGIN * 2)'),
     'SPL local report must use the 750px cable-report side margin and card padding')
-    const approvedSplHash = baseline.approvedSplRefactorExpandedWxmlSha256
+    const approvedSplHash = baseline.approvedSplCurveExpandedWxmlSha256
     assert.match(approvedSplHash || '', /^[0-9a-f]{64}$/, 'missing approved SPL refactor WXML hash')
     const splMarkupWithoutAliasHint = withoutSplModelAliasHint(hashInput)
     const splMarkupWithoutPickerClasses = withoutSplDevicePickerClasses(splMarkupWithoutAliasHint)
@@ -893,7 +858,7 @@ for (const [relativePath, expectedHash] of Object.entries({
     const splMarkupWithoutResultImageCopy = withoutApprovedResultImageCopy(splMarkupWithoutProjectNoteFixed, relativePath)
     const splMarkupWithoutDetailsReturnChanges = withoutApprovedProjectDetailsReturnChanges(splMarkupWithoutResultImageCopy, relativePath)
     assert.equal(sha256(Buffer.from(splMarkupWithoutDetailsReturnChanges)), approvedSplHash,
-      'expanded SPL WXML changed beyond the approved picker scope, selector animation, and close presentation updates')
+      'expanded SPL WXML changed beyond the approved single-card curve and inline notes')
     continue
   }
   if (relativePath === 'pages/gain-structure/gain-structure.wxml') {
@@ -1135,7 +1100,8 @@ for (const [relativePath, expectedHash] of Object.entries({
   const projectNoteFixedNormalized = withoutApprovedProjectNoteFixed(sharedRolesNormalizedHashInput, relativePath)
   const resultImageCopyNormalized = withoutApprovedResultImageCopy(projectNoteFixedNormalized, relativePath)
   const detailsReturnNormalized = withoutApprovedProjectDetailsReturnChanges(resultImageCopyNormalized, relativePath)
-  assert.equal(sha256(Buffer.from(detailsReturnNormalized)), expectedHash, `expanded WXML changed: ${relativePath}`)
+  const approvedHash = relativePath === 'pages/cable/cable.wxml' ? baseline.approvedPlayerCableExpandedWxmlSha256 : expectedHash
+  assert.equal(sha256(Buffer.from(detailsReturnNormalized)), approvedHash, `expanded WXML changed: ${relativePath}`)
 }
 
 const ledScreenWxml = 'pages/led-screen/led-screen.wxml'

@@ -11,10 +11,6 @@ function probe(method, route) {
   try { performanceProbe[method](route) } catch (error) {}
 }
 
-function projectToolCards(tools) {
-  return tools.map(({ id, title, subtitle, icon, path }) => ({ id, title, subtitle, icon, path }))
-}
-
 Page({
   data: {
     categories: CATEGORY_FILTERS,
@@ -38,7 +34,8 @@ Page({
     const visibility = readToolVisibility()
     this.setData({
       activeCategory,
-      tools: projectToolCards(getVisibleTools(activeCategory, visibility)),
+      tools: getVisibleTools(activeCategory, visibility)
+        .map(({ id, title, subtitle, icon, path }) => ({ id, title, subtitle, icon, path })),
       visibilityError: visibility.ok ? '' : visibility.error,
     })
   },

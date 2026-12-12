@@ -57,7 +57,7 @@ function candidateHeightText(rawHeight, heightMode, fixedCameraHeightText, place
   }
   const numeric = Number(rawHeight)
   if (!Number.isFinite(numeric)) return ''
-  try { return numeric.toFixed(places) } catch (error) { return compactNumber(numeric) }
+  return numeric.toFixed(places)
 }
 
 function validateDisplayedTuple(result, distanceLabel, heightLabel, pitchLabel) {
@@ -157,9 +157,7 @@ function buildCameraPresentation(result, options = {}) {
     // height is a display candidate and must be checked after formatting.
     if (!heightText || !Number.isFinite(parsedHeight)
       || (heightMode === 'fixed' && parsedHeight !== rawHeight)) continue
-    let pitchNumberText
-    try { pitchNumberText = rawPitch.toFixed(pitchPlaces) } catch (error) { pitchNumberText = '' }
-    if (!pitchNumberText) continue
+    const pitchNumberText = rawPitch.toFixed(pitchPlaces)
     const pitchLabel = pitchLabelFromSignedText(pitchNumberText)
     const validation = validateDisplayedTuple(result, distanceText, `${heightText} m`, pitchLabel)
     const candidate = {

@@ -118,7 +118,7 @@ function createWorkspaceUI(base) {
   return {
     data: {
       ...base.data,
-      workspaceTab: 'devices', devices: [], groups: [], deviceCount: 0,
+      workspaceTab: 'devices', devices: [], groups: [], deviceCount: 0, lineAnchor: '',
       deviceOptions: DEVICE_OPTIONS, deviceChoices: [], fromDeviceChoices: [], toDeviceChoices: [],
       connectorOptions,
       wheelProjectIndex: [0], pendingProjectId: '',
@@ -367,7 +367,7 @@ function createWorkspaceUI(base) {
     refreshWorkspace(onRendered) {
       const profilingEnabled = isPerformanceMeasurementEnabled()
       const finishRefresh = profilingEnabled ? startMeasurement('D1.workspace.refresh-to-callback') : null
-      const workspace = buildWorkspace(this._schedule)
+      const workspace = buildWorkspace(this._schedule, { normalized: true })
       workspace.lines.forEach((line) => {
         line.circleNumeric = /^\d{1,4}$/.test(line.circleLabel)
         line.fromEndpointLabel = endpointLabel(line, 'from')
@@ -377,11 +377,10 @@ function createWorkspaceUI(base) {
       const openSwipeKey = this._workspaceOpenSwipe && this._workspaceOpenSwipe.key
       const locationGroups = new Map((workspace.locationGroups || []).map((group) => [group.key, group]))
       const groups = workspace.groups.map((group, groupIndex) => {
-        const { directions = [], ...groupView } = group
-        return {
-          ...groupView,
+        const groupView = {
+          ...group,
           headerRouteLabel: routeLabel(group),
-          headerDirectionKey: directions[0] && directions[0].key || '',
+          headerDirectionKey: group.directions?.[0]?.key || '',
           collapsed: this._collapsedGroups.has(group.key),
           groupIndex,
           swipeKey: `group:${group.key}`,
@@ -399,6 +398,8 @@ function createWorkspaceUI(base) {
               swipeOffset: openSwipeKey === `line:${line.id}` ? this._workspaceOpenSwipe.offset : 0,
             })),
         }
+        delete groupView.directions
+        return groupView
       }).filter((group) => group.lines.length).map((group, groupIndex) => ({ ...group, groupIndex }))
       const shownLocationGroups = new Set()
       groups.forEach((group) => {
@@ -420,6 +421,18 @@ function createWorkspaceUI(base) {
         }))
       this.addWorkspaceRetiringRow(devices, groups)
       applyDirectionHeadings(groups)
+      let lineAnchor = ''
+      if (this._entryLineId) {
+        for (const group of groups) {
+          const target = group.lines.find((line) => line.id === this._entryLineId || encodeURIComponent(line.id) === this._entryLineId)
+          if (!target) continue
+          target.located = true
+          lineAnchor = `wire-${group.groupIndex}-${target.lineIndex}`
+          break
+        }
+        if (!lineAnchor) notify('该线路已不存在')
+        this._entryLineId = ''
+      }
       this._workspace = workspace
       const sourceChoices = endpointChoices('from', this.data.draft, workspace.devices)
       const destinationChoices = endpointChoices('to', this.data.draft, workspace.devices)
@@ -432,7 +445,7 @@ function createWorkspaceUI(base) {
             && (group.retiring || group.lines.some((line) => line.id === retiring.item.id && line.retiring)))))
       const retiringPhaseAtRender = retiring && retiring.phase
       const retiringTokenAtRender = retiring && retiring.token
-      const payload = { devices, groups, deviceCount: workspace.devices.length, scheduleRevision: this._schedule.revision,
+      const payload = { devices, groups, lineAnchor: '', deviceCount: workspace.devices.length, scheduleRevision: this._schedule.revision,
         deviceChoices: sourceChoices, fromDeviceChoices: sourceChoices, toDeviceChoices: destinationChoices,
         fromDeviceIndex: resolveEndpointChoiceIndex(sourceChoices, 'from', this.data.draft),
         toDeviceIndex: resolveEndpointChoiceIndex(destinationChoices, 'to', this.data.draft) }
@@ -440,6 +453,7 @@ function createWorkspaceUI(base) {
       const finishSetData = profilingEnabled ? startMeasurement('D1.workspace.setData-callback') : null
       const sameProjectReturnFinish = profilingEnabled ? this._d1SameProjectReturnFinish : null
       const onRenderedCallback = () => {
+        if (lineAnchor) this.setData({ lineAnchor })
         if (finishSetData) finishSetData({ status: 1, payloadBytes: payloadMeasurement ? payloadMeasurement.bytes : 0,
           lineCount: workspace.lines.length, deviceCount: workspace.devices.length })
         if (finishRefresh) finishRefresh({ status: 1, lineCount: workspace.lines.length, deviceCount: workspace.devices.length })
@@ -572,7 +586,7 @@ function createWorkspaceUI(base) {
       }
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
-      this.setData({ workspaceTab: tab })
+      this.setData({ workspaceTab: tab, lineAnchor: '' })
       if (this.data.project && this.data.project.id === this.projectId) writeWorkspaceViewPreference(this.projectId, tab)
     },
 
@@ -772,6 +786,7 @@ function createWorkspaceUI(base) {
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
       this._collapsedGroups.clear()
+      this._entryLineId = ''
       const retainedNewProjectName = this.data.newProjectVisible
         || this.data.workspaceOverlayPhases && this.data.workspaceOverlayPhases.newProject === 'closing'
         ? this.data.projectPickerName : ''

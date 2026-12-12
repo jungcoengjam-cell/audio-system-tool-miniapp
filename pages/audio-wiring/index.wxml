@@ -3,13 +3,14 @@
     <view class="page-content">
       <view wx:if="{{wiringStorageWarning}}" class="wiring-storage-warning">{{wiringStorageWarning}}</view>
       <view class="diagram-card">
-        <view class="diagram-body">
+        <view class="diagram-body" bindtap="toggleResultActions">
           <view class="diagram-main">
             <view class="diagram-heading">
-              <view class="diagram-title">接线图</view>
+              <view class="diagram-title" aria-label="接线图，轻点空白处{{resultActionsVisible ? '收起' : '显示'}}方案操作">接线图</view>
             </view>
-            <view wx:if="{{supported}}" class="diagram-canvas-wrap" style="height:{{diagramCanvasHeight}}px;">
-              <canvas type="2d" id="wiringDiagramCanvas" class="diagram-canvas" style="height:{{diagramCanvasHeight}}px;" hidden="{{selectorVisible || resultReportPreviewVisible || projectDialogVisible || diagramError}}" bindtouchstart="onDiagramTouchStart" bindtouchend="onDiagramTouchEnd" bindtouchcancel="onDiagramTouchCancel"></canvas>
+            <view wx:if="{{supported}}" class="diagram-canvas-wrap" style="height:{{diagramCanvasHeight}}px;" catchtap="stopTap">
+              <canvas type="2d" id="wiringDiagramCanvas" class="diagram-canvas" style="height:{{diagramCanvasHeight}}px;{{resultActionsVisible && resultActionsPreview ? 'position:absolute;left:-200vw;' : ''}}" hidden="{{selectorVisible || resultReportPreviewVisible || projectDialogVisible || diagramError}}" bindtouchstart="onDiagramTouchStart" bindtouchend="onDiagramTouchEnd" bindtouchcancel="onDiagramTouchCancel"></canvas>
+              <image wx:if="{{resultActionsVisible && resultActionsPreview}}" class="diagram-canvas" src="{{resultActionsPreview}}" style="height:{{diagramCanvasHeight}}px;" aria-hidden="true" catchtap="hideResultActions"></image>
               <view wx:if="{{diagramError}}" class="diagram-error" bindtap="retryDiagram">{{diagramError}} · 点按重试</view>
             </view>
             <view wx:elif="{{!hasBothEndpoints}}" class="unsupported-state">
@@ -25,7 +26,8 @@
             </view>
             <view wx:if="{{supported && wiringGuide}}" class="wiring-route-guide">{{wiringGuide}}</view>
           </view>
-          <view class="wiring-action-rail" aria-label="方案操作">
+          <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+          <view class="wiring-action-rail result-actions {{supported && resultActionsPreview ? '' : 'result-actions-compact'}} {{resultActionsVisible ? 'result-actions-visible' : ''}}" aria-label="方案操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
             <button class="action-button" aria-label="重置接线方案" disabled="{{!outputId && !inputId && !manualSelected.output && !manualSelected.input}}" bindtap="resetWiring"><view class="action-icon icon-reset"></view></button>
             <button class="action-button" aria-label="分享接线方案图片" disabled="{{!supported || isGeneratingResultReport}}" bindtap="generateResultReportImage"><view class="action-icon icon-share"></view></button>
             <button class="action-button" aria-label="收藏当前接线方案" aria-pressed="{{currentFavorite}}" disabled="{{!supported}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>

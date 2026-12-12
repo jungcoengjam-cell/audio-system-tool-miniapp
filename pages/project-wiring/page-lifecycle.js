@@ -146,7 +146,8 @@ function createPageLifecycle({ emptySchedule, resetFormKeyboardAvoidance, isPerf
       this._workspaceReportClearPending = false
       this._workspaceRemovalToken = 0
       this._workspaceRemovalTimers = []
-      this.setData({ workspaceTab: this._workspaceViewPreference.tab })
+      this._entryLineId = this._workspaceHasExplicitRoute && typeof options.lineId === 'string' ? options.lineId : ''
+      this.setData({ workspaceTab: this._entryLineId ? 'lines' : this._workspaceViewPreference.tab })
       this.updateWorkspaceNavigation()
       this._workspaceThemeChange = ({ theme } = {}) => this.applyWorkspaceNavigationTheme(theme)
       if (typeof wx !== 'undefined' && typeof wx.onThemeChange === 'function') wx.onThemeChange(this._workspaceThemeChange)

@@ -641,6 +641,7 @@ function assertLedCurrentSemanticContract(outcome, fault, current) {
     result: EXPECTED_CURRENT_LED_RESULT,
     // This geometry-only placeholder state is unrelated to report content.
     resultAreaStyle: '',
+    resultActionsVisible: false,
     reportCanvasHeight: expected.height,
     reportImagePath: expected.path,
     reportPreviewVisible: expected.preview,

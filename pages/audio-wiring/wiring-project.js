@@ -57,15 +57,6 @@ function stableStringify(value) {
   return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`
 }
 
-function preferenceIdentity(preferences) {
-  if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return ''
-  const copy = { ...preferences }
-  delete copy.viewMode
-  delete copy.face
-  if (!Object.prototype.hasOwnProperty.call(copy, 'selections')) copy.selections = {}
-  return stableStringify(copy)
-}
-
 function isLegacyCompatiblePreferences(preferences, currentPreferences) {
   if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) return false
   const manual = preferences.manualSelected

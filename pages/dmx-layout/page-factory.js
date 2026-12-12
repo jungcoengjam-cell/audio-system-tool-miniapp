@@ -14,14 +14,12 @@ const {
 const {
   createDefaultStageLayout,
   createStageGeometry,
-  getSceneBounds,
   transformViewPointInverse,
   pointOnRod,
   projectPointToRod,
   layoutFixturePoint,
   zoomViewAt,
   fixtureSort,
-  clamp,
 } = require('./layout-model')
 const { migrateLegacyLayout } = require('./layout-storage')
 const { getDevicePixelRatio, createCanvas2DAdapter, configureCanvas2DNode } = require('./layout-canvas-adapter')
@@ -166,8 +164,8 @@ function rodFrameChanged(previous, next, rodId) {
   return JSON.stringify(rodFrame(previous, rodId)) !== JSON.stringify(rodFrame(next, rodId))
 }
 
-function rodName(layout, rodId) {
-  const rod = rodRows(layout).find((item) => String(item.id) === String(rodId))
+function rodName(layout, rodId, rods = rodRows(layout)) {
+  const rod = rods.find((item) => String(item.id) === String(rodId))
   if (!rod) return '未知灯杆'
   const index = (layout.internalRods || []).findIndex((item) => item.id === rod.id)
   if (index >= 0) return '灯杆' + (index + 1)
@@ -195,7 +193,7 @@ function conciseFixtureGroupTitle(group = {}) {
   return displayName + ' · ' + model
 }
 
-function makeGroups(groups, fixtures, scheme, layout) {
+function makeGroups(groups, fixtures, scheme, layout, placedRodIds, rodNameByStringId) {
   const byGroup = new Map()
   ;(groups || []).forEach((group, index) => {
     byGroup.set(String(group.stableId || group.id || index), {
@@ -215,16 +213,19 @@ function makeGroups(groups, fixtures, scheme, layout) {
     if (!group) return
     const id = String(fixture.stableId || '')
     const position = layout && layout.positionsById && layout.positionsById[id]
+    const groundPlaced = isGroundPosition(position)
     group.fixtures.push({
       ...fixture,
       id,
       color: group.color,
       fixtureType: classifyFixtureVisualType({ ...fixture, groupName: fixture.groupName || group.name, fixtureModel: fixture.fixtureModel || group.fixtureModel }),
-      placed: Boolean(isGroundPosition(position)
-        || position && position.rodId && rodRows(layout).some((rod) => rod.id === position.rodId)),
-      groundPlaced: isGroundPosition(position),
+      placed: Boolean(groundPlaced
+        || position && position.rodId && placedRodIds.has(position.rodId)),
+      groundPlaced,
       rodId: position && position.rodId || '',
-      rodName: isGroundPosition(position) ? '舞台地面' : position && position.rodId ? rodName(layout, position.rodId) : '',
+      rodName: groundPlaced ? '舞台地面' : position && position.rodId
+        ? rodNameByStringId.get(String(position.rodId)) || '未知灯杆'
+        : '',
       checked: Boolean(scheme && scheme.checksById && scheme.checksById[id]
         && scheme.checksById[id].fingerprint === fixtureFingerprint(fixture)),
     })
@@ -268,10 +269,6 @@ function filterPlacementGroups(groups, keyword) {
     group.showPriorityDivider = priorityGroups.length > 0 && index === 0
   })
   return priorityGroups.concat(remainingGroups)
-}
-
-function allFixtureCount(groups) {
-  return (groups || []).reduce((sum, group) => sum + group.fixtures.length, 0)
 }
 
 function pointFromTouch(touch, rect, canvasWidth, canvasHeight) {
@@ -1059,7 +1056,14 @@ function createDmxLayoutPage(options = {}) {
         : null
       const layout = pendingLayout || this._layout || {}
       const committedLayout = this._layout || {}
-      const groups = makeGroups(this._groups, this._fixtures, this._scheme, layout)
+      const rods = rodRows(layout)
+      const placedRodIds = new Set()
+      const rodNameByStringId = new Map()
+      rods.forEach((rod) => {
+        placedRodIds.add(rod.id)
+        rodNameByStringId.set(String(rod.id), rodName(layout, rod.id, rods))
+      })
+      const groups = makeGroups(this._groups, this._fixtures, this._scheme, layout, placedRodIds, rodNameByStringId)
       const targetId = String(this._activeRodId || '') || 'ground'
       if (!this.data.placementVisible) this._placementOrderSnapshot = null
       if (this.data.placementVisible && (!this._placementOrderSnapshot || this._placementOrderSnapshot.targetId !== targetId)) {
@@ -1082,13 +1086,11 @@ function createDmxLayoutPage(options = {}) {
         ? placementOrder.priorityIds
         : new Set()
       const legend = makeCanvasLegend(groups, this.data.canvasShellHeight)
-      const validRodIds = new Set(rodRows(layout).map((rod) => String(rod.id)))
       let placed = 0
       Object.values(layout.positionsById || {}).forEach((position) => {
-        if ((position && validRodIds.has(String(position.rodId))) || isGroundPosition(position)) placed += 1
+        if ((position && rodNameByStringId.has(String(position.rodId))) || isGroundPosition(position)) placed += 1
       })
-      const activeRod = rodRows(layout).find((rod) => rod.id === this._activeRodId)
-      const rods = rodRows(layout)
+      const activeRod = rods.find((rod) => rod.id === this._activeRodId)
       const fixtureById = new Map(this._fixtures.map((fixture) => [String(fixture.stableId), fixture]))
       const selectedFixture = fixtureById.get(String(this.data.selectedFixtureId || ''))
       const selectedFixturePosition = selectedFixture && layout.positionsById
@@ -1197,6 +1199,7 @@ function createDmxLayoutPage(options = {}) {
         ? (selectedFixture.fixtureModel || selectedFixture.groupName || '灯具') + ' · ' + selectedFixture.channelCount + ' CH · 地址'
           + (selectedFixtureChecked ? '已设置' : '未设置')
         : ''
+      const selectedRodName = activeRod ? rodNameByStringId.get(String(activeRod.id)) : '舞台地面'
       this.setData({
         ...extra,
         layout: clone(committedLayout),
@@ -1205,18 +1208,18 @@ function createDmxLayoutPage(options = {}) {
         placementGroups: filteredPlacementGroups,
         ...legend,
         selectedRodId: this._activeRodId,
-        selectedRodName: activeRod ? rodName(layout, activeRod.id) : '舞台地面',
+        selectedRodName,
         selectedRodCount: previewItems.length,
         selectedRodOverview: previewItems,
         previewItems,
         currentRodSelectedAddress,
         placementTargets: [
           { id: 'ground', name: '舞台地面', selected: !activeRod },
-          ...rods.map((rod) => ({ id: String(rod.id), name: rodName(layout, rod.id), selected: String(rod.id) === String(this._activeRodId) })),
+          ...rods.map((rod) => ({ id: String(rod.id), name: rodNameByStringId.get(String(rod.id)), selected: String(rod.id) === String(this._activeRodId) })),
         ],
         groundPreviewItems,
         placementTargetSummary: activeRod
-          ? '当前目标：' + rodName(layout, activeRod.id) + ' · ' + previewItems.length + ' 台灯具'
+          ? '当前目标：' + selectedRodName + ' · ' + previewItems.length + ' 台灯具'
           : '当前目标：舞台地面 · ' + groundCount + ' 台灯具',
         placementPreviewEmptyText: activeRod ? '当前灯杆暂无灯具' : groundCount ? '点地址图标查看灯具信息' : '舞台地面暂无灯具',
         previewViewportLeft,

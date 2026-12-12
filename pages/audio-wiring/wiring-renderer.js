@@ -11,7 +11,7 @@ const DARK = {
   error: '#ff8b81', errorBackground: '#401d1b',
 }
 
-const { getSolderPhotoSpec, getConnectorOverviewPhotoSpec } = require('./wiring-photos')
+const { getSolderPhotoSpec } = require('./wiring-photos')
 const { getWiringGuide, getCompactWiringConditions } = require('./wiring-display')
 const { lookupSolderRoutes, makeSolderRouteMatchParts } = require('./solder-route-table')
 

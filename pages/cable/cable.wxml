@@ -4,26 +4,25 @@
   <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}" aria-label="线材选型页面">
   <view class="workspace">
     <view class="result-pane">
-      <view class="action-rail" aria-label="结果操作">
-        <button class="action-button" aria-label="恢复默认输入" disabled="{{!canReset}}" bindtap="resetInputs"><view class="action-icon icon-reset"></view></button>
-        <button class="action-button" aria-label="分享选型图片" disabled="{{!canUseResultActions || isGeneratingResultReport}}" bindtap="generateResultReportImage"><view class="action-icon icon-share"></view></button>
-        <button class="action-button" aria-label="收藏当前选型" aria-pressed="{{currentFavorite}}" disabled="{{!canUseResultActions}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
-        <button class="action-button" aria-label="选择项目保存" disabled="{{!canUseResultActions}}" bindtap="saveToActiveProject"><view class="action-icon icon-folder"></view></button>
-      </view>
-
-      <view class="result-card result-card-{{calculationState}}" style="{{canUseResultActions ? '' : resultAreaStyle}}">
+      <view class="result-card result-card-{{calculationState}}" style="{{canUseResultActions ? '' : resultAreaStyle}}" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
+        <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+        <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{canUseResultActions ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
+          <button class="action-button" aria-label="恢复默认输入" disabled="{{!canReset}}" bindtap="resetInputs"><view class="action-icon icon-reset"></view></button>
+          <button class="action-button" aria-label="分享选型图片" disabled="{{!canUseResultActions || isGeneratingResultReport}}" bindtap="generateResultReportImage"><view class="action-icon icon-share"></view></button>
+          <button class="action-button" aria-label="收藏当前选型" aria-pressed="{{currentFavorite}}" disabled="{{!canUseResultActions}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
+          <button class="action-button" aria-label="选择项目保存" disabled="{{!canUseResultActions}}" bindtap="saveToActiveProject"><view class="action-icon icon-folder"></view></button>
+        </view>
           <view class="result-content">
             <view class="result-heading">
+              <view class="result-label">{{canUseResultActions && !result.isWithinStandard ? '工程复核用选型参考' : '推荐线材'}}</view>
               <view wx:if="{{canUseResultActions}}" class="status-chip {{result.isWithinStandard ? 'status-chip-good' : 'status-chip-warning'}}">{{result.status}}</view>
               <view wx:else class="output-status">{{inputPending ? '等待计算' : inputError ? '请核对输入' : '等待输入'}}</view>
             </view>
 
             <view wx:if="{{canUseResultActions}}" class="result-primary">
-              <view class="result-label">{{result.isWithinStandard ? '推荐线材' : '工程复核用选型参考'}}</view>
               <view class="cable-spec">{{result.spec}}</view>
             </view>
             <view wx:else class="result-primary result-primary-empty">
-              <view class="result-label">推荐线材</view>
               <view class="cable-spec">—</view>
               <view wx:if="{{inputPending}}" class="result-subtitle">正在更新选型结果</view>
               <view wx:elif="{{inputError}}" class="result-subtitle">输入完整并符合距离范围后显示结果</view>

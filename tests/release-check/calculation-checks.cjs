@@ -15,8 +15,6 @@ function createCalculationChecks(context) {
     cameras,
     dmxFixtures,
     stageLightingProducts,
-    knowledgeItems,
-    findKnowledgeById,
     speakerSpecifications,
     speakers,
     buildProductComparison,
@@ -155,7 +153,7 @@ function createCalculationChecks(context) {
   }
 
   function checkData() {
-    assert.strictEqual(APP_VERSION, '6.0.6')
+    assert.strictEqual(APP_VERSION, '6.0.7')
     assert.strictEqual(PRODUCT_DATA_DATE, '2026-09-01')
     assert.strictEqual(fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim(), APP_VERSION)
     assert(Object.isFrozen(PRODUCT_COUNTS), '产品资料库数量统计必须冻结')
@@ -291,33 +289,6 @@ function createCalculationChecks(context) {
     assert.strictEqual(findByModel(speakers, 'KS-405').impedance, 16)
     assert.strictEqual(findByModel(speakers, 'TS-610W').peakPower, 1200)
     assert(!speakers.some((item) => item.model === 'TS-603B-603W'))
-
-    assertUnique(knowledgeItems, (item) => item.id, '扩声知识库')
-    knowledgeItems.forEach((item) => assert.strictEqual(findKnowledgeById(item.id), item))
-    assert.deepStrictEqual(
-      knowledgeItems.filter((item) => item.visualType).map((item) => item.visualType),
-      ['limiter', 'distance', 'cable', 'fill', 'gain', 'camera', 'dmx', 'led'],
-      '八个工具的知识图解未完整对应',
-    )
-    const ledArticle = findKnowledgeById('led-screen-fit')
-    assert(ledArticle && ledArticle.category === '视频' && ledArticle.visualType === 'led')
-    assert(ledArticle.visualTitle.includes('净屏') && ledArticle.visualConclusion.includes('含包边外尺寸'))
-    assert(ledArticle.title.includes('净屏') && ledArticle.title.includes('包边'))
-    assert(ledArticle.path.includes('id=led-screen-fit') && ledArticle.relatedPath === '/pages/led-screen/led-screen')
-    const ledText = ledArticle.sections.map((section) => [section.title].concat(section.paragraphs, section.formulas).join('')).join('')
-    assert(ledText.includes('320 × 160 mm') && ledText.includes('8 × 9 = 72') && ledText.includes('2.66 × 1.54 m'))
-    assert.strictEqual(ledArticle.sections.flatMap((section) => section.formulas).length, 6)
-    assert(knowledgeItems.filter((item) => item.category === '音频').length === 5)
-    assert(knowledgeItems.filter((item) => item.category === '视频').length === 2)
-    assert(knowledgeItems.filter((item) => item.category === '灯光').length === 1)
-    const dmxArticle = findKnowledgeById('dmx-address-basics')
-    assert(dmxArticle.title.includes('DMX 地址') && dmxArticle.formulaNote.includes('仅演示连续自动'))
-    assert(dmxArticle.sections.some((section) => section.title.includes('按组分域')
-      && section.paragraphs.join('').includes('A、B')
-      && section.paragraphs.join('').includes('输出域与两条物理线路映射')))
-    assert(dmxArticle.sections.some((section) => section.bullets.join('').includes('起排域')
-      && section.bullets.join('').includes('后续域已用地址之后顺排')))
-    assert.strictEqual(findKnowledgeById('missing-article'), null)
 
     const projectConfig = JSON.parse(fs.readFileSync(path.join(root, 'project.config.json'), 'utf8'))
     collectMediaFiles(path.join(root, 'assets')).forEach((file) => {

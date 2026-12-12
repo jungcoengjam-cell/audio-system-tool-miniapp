@@ -41,6 +41,8 @@ function makePage(pageDefinition = pageDefinitions.productDetail, data = {}) {
     'cancelDmxProductImportClose',
     'closeDmxProductImport',
     'navigateToPendingDmxImport',
+    'toggleResultActions',
+    'hideResultActions',
     'onHide',
     'onShow',
     'onUnload',
@@ -157,11 +159,35 @@ async function run() {
   ].forEach((name) => { limiterPage[name] = limiterDefinition[name] })
   limiterPage.closePageContainerOverlay('selector', { selectorVisible: false, selectorItems: [], selectorTotalCount: 0 })
   assert.strictEqual(limiterPage.data.selectorVisible, true, 'limiter selector remains mounted while it exits')
+  assert.strictEqual(limiterPage.data.resultActionsVisible, false)
+  limiterPage.toggleResultActions()
+  assert.strictEqual(limiterPage.data.resultActionsVisible, true)
+  limiterPage.toggleResultActions()
+  assert.strictEqual(limiterPage.data.resultActionsVisible, false, 'a second tap dismisses the four controls')
+  limiterPage.toggleResultActions()
   limiterPage.onHide()
+  assert.strictEqual(limiterPage.data.resultActionsVisible, false, 'leaving the page dismisses the overlay')
+  assert.strictEqual(limiterPage._resultActionsTimer, null)
   assert.strictEqual(limiterPage.data.selectorVisible, false, 'hide completes a pending limiter close immediately')
   assert.strictEqual(limiterPage.data.pageContainerFallbackClosing, false, 'hide clears the limiter closing state')
   await wait(220)
   assert.strictEqual(limiterPage.data.selectorVisible, false, 'the cancelled limiter timer cannot restore stale UI')
+
+  const canvasPage = { ...require('../pages/common/result-actions'), data: {}, setData(patch) { Object.assign(this.data, patch) } }
+  let captures = 0
+  global.wx.canvasToTempFilePath = ({ complete }) => complete({ tempFilePath: 'frame-' + ++captures })
+  canvasPage.setResultCanvas({})
+  canvasPage.toggleResultActions()
+  assert.strictEqual(canvasPage.data.resultActionsPreview, 'frame-1')
+  canvasPage.hideResultActions()
+  canvasPage.toggleResultActions()
+  assert.strictEqual(captures, 1, 'reopening uses the same frame until the diagram changes')
+  canvasPage.setResultCanvas({})
+  assert.strictEqual(canvasPage.data.resultActionsVisible, false)
+  canvasPage.toggleResultActions()
+  assert.strictEqual(canvasPage.data.resultActionsPreview, 'frame-2')
+  await wait(3100)
+  assert.strictEqual(canvasPage.data.resultActionsVisible, false, 'the overlay hides after three seconds')
 
   console.log('Animation lifecycle check passed (product navigation and gain/limiter fallback close races).')
 }

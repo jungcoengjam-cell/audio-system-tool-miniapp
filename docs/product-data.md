@@ -41,7 +41,9 @@ C:\Users\wxx\Desktop\E05-专业扩声音箱
 - 声压级模块额外录入说明书明确给出的灵敏度，单位为 `dB @ 1W/1m`。
 - 排除空 PDF、扫描件、字段不足、异常阻抗、定压或当前计算器不适用的资料。
 
-## 数据录入位置
+## 数据录入和生成
+
+功放和音箱的核心参数在 [equipment.json](catalog-source/equipment.json) 中维护。音箱补充规格在 [speaker-specifications.json](catalog-source/speaker-specifications.json) 中维护。两份表沿用舞台灯光目录的列去重方式，保留每条记录的字段顺序、缺省字段和来源。用 `node tests/package-reclaim/generate-audio-catalog.cjs` 生成下列前两个运行文件，追加 `--check` 可只读比较所有字段和生成文件。
 
 ```text
 data/equipment.js
@@ -51,6 +53,8 @@ data/stage-lighting.js
 ```
 
 后续新增产品时，应分别维护核心计算字段与资料库补充规格；计算公式不随产品数据改动。
+
+DMX 通道资料维护在 `tests/dmx-channel-sources/` 下的四份 `.source.js` 文件。运行 `node --expose-internals tests/generate-dmx-channel-data.cjs`，生成器使用 Node 内置的 Acorn 提取重复的字符串。用 `node tests/generate-dmx-channel-data.cjs --check` 核对全部导出和字段顺序。小程序运行时无需解析器。
 
 ## 舞台灯光数据来源
 

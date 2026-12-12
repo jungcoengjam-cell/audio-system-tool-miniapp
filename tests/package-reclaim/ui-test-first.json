@@ -8,6 +8,9 @@
     "pages/gain-structure/gain-structure.wxml": "2274609baae95eeac19b5065cf7ffbbb317828a1e1762803e5b4542542859871",
     "pages/spl/spl.wxml": "5e8073a30f147dc64dc44e00e965678740d72c61e1e42f46c0083a2cdf258cf5"
   },
+  "approvedPlayerCableExpandedWxmlSha256": "a43dac1daacac1bd819ae13d47b87b01aa71e95b094ca0f150a7b3336a352fc4",
+  "approvedSplCurveExpandedWxmlSha256": "bb6128d7703e50a27e2798e1590fea033af2bde3dd70b44627637d61195a59fb",
+  "approvedPlayerSplExpandedWxmlSha256": "7505f57feb2eeaa2c13239c59c2731bcd01147eb2cdcf7b14fc4b254c67da5b2",
   "approvedSplRefactorExpandedWxmlSha256": "03a2e6a30ef2f2631cb0c0073fcd614bfe0fba5b33ccbe8d70025b6e52e016b9",
   "approvedDmxLightingRefactorExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "70e8242826fc2e15e7fbe6d51a6b5dd23973584ecc4e8a5ff98f23169929ca03",

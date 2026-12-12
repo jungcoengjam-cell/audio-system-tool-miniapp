@@ -6,9 +6,9 @@
 
 限幅器功放/音箱、增益架构功放、声压级音箱、摄像机和 DMX 编址灯具选择器现在可用资料库中的其他型号搜索；DMX 灯位图的放置筛选和查找也支持已选灯具的对照型号。搜索结果仍选择原资料库型号并沿用原参数与能力筛选。提示只标明命中的对照型号，不表示参数来源发生变化。
 
-离线索引位于 `data/model-alias-search-index.js`，对应现有对照记录的型号值和历史目标型号，不依赖网络或分包加载；非空查询时才加载。对照表中完全相同的 `[型号, 型号]` 值对以 `[型号]` 存储，并在导出前展开回原结构。压缩前后导出数据深度一致，来源、列、品牌、历史关系和空值语义保留不变。
+在 [model-cross-reference.json](catalog-source/model-cross-reference.json) 中维护完整对照数据。选择器在非空查询时加载主包离线索引 `data/model-alias-search-index.js`。产品分包打开对照表时复用这份索引中的型号，按来源行号和列映射还原每一对原值，包括空单元格和不相同的两列。各选择器仍可独立离线搜索。
 
-维护索引可运行 `node tests/generate-model-alias-search-index.cjs` 重建，或加 `--check` 校验是否与对照表同步。生成器拒绝原型号或对照型号包含 `|`、CR、LF，避免分隔格式产生歧义。
+运行 `node tests/generate-model-alias-search-index.cjs` 同时生成索引和 `pages/products/data/model-cross-reference.js`。追加 `--check` 可只读核对索引、对照表及完整导出数据。生成器拒绝原型号或对照型号包含 `|`、CR、LF，避免分隔格式产生歧义。
 
 ## 验证与限制
 

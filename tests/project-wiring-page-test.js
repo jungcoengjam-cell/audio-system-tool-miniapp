@@ -365,6 +365,8 @@ function testEndpointHistoryPickerTemplateBindings() {
     assert(tag.includes('bindinput="onPairInput"'))
     assert(tag.includes('maxlength="80"'))
   })
+  assert(template.includes('scroll-into-view="{{formScrollTarget}}"'))
+  assert(template.includes('id="wiring-port-error-{{index}}"'))
   assert.match(template, /<picker-view\b/)
   assert.match(template, /bindtap="confirmProjectPicker"/)
   assert.match(template, /bindtap="cancelProjectPicker"/)
@@ -755,6 +757,57 @@ function testRequiredEndpointErrorsAndHistoryClear() {
     assert.equal(runtime.schedule.lines.length, 1)
     assert.equal(runtime.saveCalls.length, writesBefore + 1)
   }
+}
+
+function testLineEntryFromProject() {
+  const runtime = createRuntime()
+  const schedule = runtime.projectStores.get('project-A').schedule
+  schedule.lines = Array.from({ length: 32 }, (_, n) => ({
+    id: 'wire-' + n, code: 'A' + String(n + 1).padStart(3, '0'), fromDevice: '调音台',
+    toDevice: n === 1 ? '主扩' : '返听', fromPort: 'OUT ' + n, toPort: 'IN ' + n,
+  }))
+  const page = installPage(runtime, { id: 'project-A', lineId: 'wire-26' })
+  assert.strictEqual(page.data.workspaceTab, 'lines')
+  assert.strictEqual(page.data.lineAnchor, 'wire-0-25', '跨组后按实际行定位，不能把线号当作组内序号')
+  assert.strictEqual(page.data.groups[0].lines[25].id, 'wire-26')
+  assert.strictEqual(page.data.groups[0].lines[25].located, true)
+  assert(!Object.hasOwn(page.data.groups[0], 'directions'), '工作区视图不重复传输方向明细')
+  assert.strictEqual(page._workspace.groups[0].directions.length, 1, '折叠和导出仍能读取原始方向明细')
+  assert.strictEqual(page.data.editorVisible, false)
+  page.onHide()
+  page.onShow()
+  assert.strictEqual(page.data.lineAnchor, '', '回到布线工作区后不再次强制滚动')
+  assert.strictEqual(runtime.saveCalls.length, 0)
+  const missing = installPage(runtime, { id: 'project-A', lineId: 'gone' })
+  assert.strictEqual(missing.data.lineAnchor, '')
+  assert.strictEqual(runtime.toasts.at(-1).title, '该线路已不存在')
+}
+
+function testMissingPortScrollTarget() {
+  const runtime = createRuntime()
+  const page = installPage(runtime)
+  page.openNewLine()
+  page.openContinuous()
+  ;[['fromPort', 'OUT01'], ['toPort', 'IN01'], ['count', '32']]
+    .forEach(([field, value]) => input(page, field, value, 'onContinuousInput'))
+  page.fillContinuous()
+  pairInput(page, 16, 'toPort', '')
+  pairInput(page, 31, 'fromPort', '')
+  page.saveLine()
+  assert.equal(page.data.formScrollTarget, 'wiring-port-error-16')
+  assert.deepEqual(page.data.pairErrors[16], { fromPort: false, toPort: true })
+  pairInput(page, 16, 'toPort', '  ')
+  assert.equal(page.data.pairErrors[16].toPort, true)
+  pairInput(page, 16, 'toPort', 'IN17')
+  assert.equal(page.data.pairErrors[16].toPort, false)
+  page.saveLine()
+  assert.equal(page.data.formScrollTarget, 'wiring-port-error-31')
+  assert.deepEqual(page.data.pairErrors[31], { fromPort: true, toPort: false })
+  assert.equal(runtime.saveCalls.length, 0)
+  pairInput(page, 31, 'fromPort', 'OUT32')
+  page.saveLine()
+  assert.equal(runtime.schedule.lines.length, 32)
+  assert.equal(runtime.saveCalls.length, 1)
 }
 
 function testOptionalLocationsDeviceClearAndBatchPropagation() {
@@ -1490,6 +1543,8 @@ try {
   testEndpointHistoryPickerTemplateBindings()
   testAddSearchAndSaveFailure()
   testRequiredEndpointErrorsAndHistoryClear()
+  testLineEntryFromProject()
+  testMissingPortScrollTarget()
   testOptionalLocationsDeviceClearAndBatchPropagation()
   testLegacyLineEditDoesNotAddEmptyLocationKeys()
   testChangingSourceClearsFormerDestinationReference()

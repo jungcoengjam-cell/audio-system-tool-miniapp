@@ -1,8 +1,9 @@
 <view class="page-root">
   <scroll-view class="page-scroll" aria-label="LED 大屏尺寸" scroll-y="{{!projectDialogVisible && !reportPreviewVisible && !reportPreviewClosing}}" enhanced show-scrollbar="{{false}}">
     <view class="page-content">
-      <view class="result-card" style="{{result && !inputPending && !inputError ? '' : resultAreaStyle}}">
-        <view class="action-rail" aria-label="方案操作">
+      <view class="result-card" style="{{result && !inputPending && !inputError ? '' : resultAreaStyle}}" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
+        <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+        <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{result && !inputPending && !inputError ? '' : 'result-actions-compact'}}" aria-label="方案操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
           <button class="action-button" aria-label="清空本次计算" bindtap="resetInputs"><view class="action-icon icon-reset"></view></button>
           <button class="action-button" aria-label="分享结果图片" disabled="{{!result || inputPending || inputError || isGeneratingReport}}" bindtap="openSharePreview"><view class="action-icon icon-share"></view></button>
           <button class="action-button" aria-label="收藏当前方案" aria-pressed="{{currentFavorite}}" disabled="{{!result || inputPending || inputError}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
@@ -61,7 +62,7 @@
               <view class="viewing-title">观看距离校核</view>
               <view class="viewing-actions">
                 <view class="viewing-status">{{result.statusLabel}}</view>
-                <view wx:if="{{result.statusKey !== 'fit'}}" class="viewing-details-toggle" bindtap="toggleViewingDetails" aria-expanded="{{viewingDetailsExpanded}}" aria-controls="led-viewing-details-content">{{viewingDetailsExpanded ? '收起说明' : '查看说明'}}</view>
+                <view wx:if="{{result.statusKey !== 'fit'}}" class="viewing-details-toggle" catchtap="toggleViewingDetails" aria-expanded="{{viewingDetailsExpanded}}" aria-controls="led-viewing-details-content">{{viewingDetailsExpanded ? '收起说明' : '查看说明'}}</view>
               </view>
             </view>
             <view class="viewing-facts">

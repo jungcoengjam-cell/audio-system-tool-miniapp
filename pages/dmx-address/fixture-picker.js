@@ -18,6 +18,7 @@ function createFixturePickerMethods({
   return {
     resetFixturePicker(mode = 'closed', extra = {}) {
     const open = mode !== 'closed'
+    this._fixtureSearchOffset = 0
     if (open) this.openSheetModal('fixturePicker', 'fixturePickerClosing')
     else this.cancelSheetClose('fixturePicker', 'fixturePickerClosing')
     const fixtureSearchLayout = getFixtureSearchScrollMetrics(this.data, mode === 'batch', 0)
@@ -58,6 +59,7 @@ function createFixturePickerMethods({
     },
     onFixtureSearchInput(event) {
     if (!this._pageAlive || !this._pageVisible || this.data.fixturePickerClosing) return
+    this._fixtureSearchOffset = 0
     const fixtureSearchKeyword = event.detail.value
     this.setData({ fixtureSearchKeyword })
     this.cancelFixtureSearch()
@@ -72,17 +74,21 @@ function createFixturePickerMethods({
     this.applyFixtureSearch()
     }, FIXTURE_SEARCH_DELAY)
     },
-    applyFixtureSearch() {
+    loadMoreFixtures() {
+    const shown = this.data.fixtureSearchResults.length
+    if (!this._pageVisible || this._fixtureSearchTimer !== null || shown >= this.data.fixtureSearchTotal) return
+    this.applyFixtureSearch(shown)
+    },
+    applyFixtureSearch(offset = 0, fixtureSearchCategory = this.data.fixtureSearchCategory) {
     if (this.data.fixturePickerClosing) return false
     if (!this._pageAlive || !this._pageVisible) {
     this._fixtureSearchNeedsRefresh = Boolean(this.data.fixtureSearchOpen || this.data.fixtureBatchOpen)
     return false
     }
-    const search = searchFixtures(
-    this.data.fixtureSearchKeyword,
-    this.data.fixtureSearchCategory,
-    )
+    this._fixtureSearchOffset = offset
+    const search = searchFixtures(this.data.fixtureSearchKeyword, fixtureSearchCategory, offset)
     this.setData({
+    fixtureSearchCategory,
     fixtureSearchResults: this.data.fixtureBatchOpen
     ? decorateBatchRows(search.rows, this.data.batchSelectedItems)
     : search.rows,
@@ -97,14 +103,7 @@ function createFixturePickerMethods({
     || fixtureSearchCategory === this.data.fixtureSearchCategory) return
     this.cancelFixtureSearch()
     vibrate('light')
-    const search = searchFixtures(this.data.fixtureSearchKeyword, fixtureSearchCategory)
-    this.setData({
-    fixtureSearchCategory,
-    fixtureSearchResults: this.data.fixtureBatchOpen
-    ? decorateBatchRows(search.rows, this.data.batchSelectedItems)
-    : search.rows,
-    fixtureSearchTotal: search.total,
-    })
+    this.applyFixtureSearch(0, fixtureSearchCategory)
     },
     flushFixtureSearch() {
     if (!this._pageAlive || !this._pageVisible || this.data.fixturePickerClosing) return
@@ -113,7 +112,8 @@ function createFixturePickerMethods({
     },
     clearFixtureSearch() {
     if (!this._pageAlive || !this._pageVisible || this.data.fixturePickerClosing) return
-    this.setData({ fixtureSearchKeyword: '' }, () => this.applyFixtureSearch())
+    this.setData({ fixtureSearchKeyword: '' })
+    this.flushFixtureSearch()
     },
     openModelPicker(event) {
     if (!this._pageAlive || !this._pageVisible || now() < (Number(this._suppressFloatingOpenUntil) || 0)) return

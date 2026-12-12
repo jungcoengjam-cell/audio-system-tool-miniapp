@@ -214,7 +214,7 @@ async function renderFromOnReady(page, owner, renderer) {
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.strictEqual(page.data.diagramError, '', 'the real onReady draw path must finish without a renderer error')
   assert.strictEqual(renderer.getDiagramHeight(page.data.diagramCanvasWidth, page.data.model, {
-    layout: 'solder-wiring', avoidRail: true, selectedId: page.data.selectedId, theme: page.data.theme, showTitle: false,
+    layout: 'solder-wiring', selectedId: page.data.selectedId, theme: page.data.theme, showTitle: false,
   }), page.data.diagramCanvasHeight)
   return { recorder, canvas }
 }
@@ -287,7 +287,7 @@ async function main() {
   const coldMetricsRecorder = makeCanvasRecorder()
   const warmMetricsRecorder = makeCanvasRecorder()
   const diagramOptions = (page) => ({
-    layout: 'solder-wiring', avoidRail: true, selectedId: page.data.selectedId,
+    layout: 'solder-wiring', selectedId: page.data.selectedId,
     theme: page.data.theme, showTitle: false,
   })
   const coldMetrics = renderer.drawWiringDiagram(coldMetricsRecorder.context, cold.data.model,
@@ -344,7 +344,7 @@ async function main() {
   global.__audioWiringGeometryBuilderBehavior = 'normal'
   const reorderedMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, reorderedCold.data.model,
     reorderedCold.data.diagramCanvasWidth, reorderedCold.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, selectedId: '', theme: reorderedCold.data.theme, showTitle: false })
+    { layout: 'solder-wiring', selectedId: '', theme: reorderedCold.data.theme, showTitle: false })
   assertRouteEndpoints(reorderedMetrics, reorderedCold.data.model, 'reordered cold row result')
   const reorderedHot = makePage(definition)
   const beforeReorderedHit = global.__audioWiringGeometryBuilderCalls
@@ -353,7 +353,7 @@ async function main() {
     'stable connection IDs must hit both on-load slots regardless of row array order')
   const reorderedHotMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, reorderedHot.data.model,
     reorderedHot.data.diagramCanvasWidth, reorderedHot.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, selectedId: '', theme: reorderedHot.data.theme, showTitle: false })
+    { layout: 'solder-wiring', selectedId: '', theme: reorderedHot.data.theme, showTitle: false })
   assertRouteEndpoints(reorderedHotMetrics, reorderedHot.data.model, 'reordered warm row cache result')
   assert.deepStrictEqual(routeGeometry(reorderedHotMetrics), routeGeometry(reorderedMetrics),
     'the cache must preserve each route’s actual physical endpoint pins after order normalization')

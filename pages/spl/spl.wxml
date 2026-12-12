@@ -2,115 +2,64 @@
   <view class="page-scroll">
     <view class="page-content">
       <view class="result-pane">
-        <view class="result-card result-card-tabs" style="{{canUseResultActions && !isCalculationPending ? '' : resultAreaStyle}}">
-          <view class="result-tabs" role="tablist" aria-label="声压级结果分类">
-            <view id="splTabResult" class="result-tab {{resultTab === 'spl' ? 'result-tab-active' : ''}} {{!canUseResultActions || isCalculationPending ? 'result-tab-disabled' : ''}}" role="tab" aria-selected="{{resultTab === 'spl'}}" aria-disabled="{{!canUseResultActions || isCalculationPending}}" aria-controls="splPanelResult" data-tab="spl" bindtap="onResultTabTap">声压级</view>
-            <view id="splTabDistance" class="result-tab {{resultTab === 'distance' ? 'result-tab-active' : ''}} {{!canUseResultActions || isCalculationPending ? 'result-tab-disabled' : ''}}" role="tab" aria-selected="{{resultTab === 'distance'}}" aria-disabled="{{!canUseResultActions || isCalculationPending}}" aria-controls="splPanelDistance" data-tab="distance" bindtap="onResultTabTap">不同距离</view>
-            <view id="splTabReference" class="result-tab {{resultTab === 'reference' ? 'result-tab-active' : ''}} {{!canUseResultActions || isCalculationPending ? 'result-tab-disabled' : ''}}" role="tab" aria-selected="{{resultTab === 'reference'}}" aria-disabled="{{!canUseResultActions || isCalculationPending}}" aria-controls="splPanelReference" data-tab="reference" bindtap="onResultTabTap">参考</view>
+        <view class="result-card" style="{{canUseResultActions && !isCalculationPending ? '' : resultAreaStyle}}" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
+          <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+          <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{canUseResultActions && !isCalculationPending ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
+            <button id="splReset" class="action-button" aria-label="清空输入" disabled="{{!canReset || isResetPending}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
+            <button id="splShare" class="action-button" aria-label="生成并分享结果图片" disabled="{{!canUseResultActions || isGeneratingResultReport || isCheckingResultReportCache}}" bindtap="openSharePreview"><view class="action-icon icon-share"></view></button>
+            <button id="splFavorite" class="action-button" aria-label="收藏当前估算" aria-pressed="{{currentFavorite}}" disabled="{{!canUseResultActions}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
+            <button id="splProject" class="action-button" aria-label="选择项目保存" disabled="{{!canUseResultActions}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"></view></button>
           </view>
-
-          <view class="result-body">
-            <view class="action-rail" aria-label="结果操作">
-              <button id="splReset" class="action-button" aria-label="清空输入" disabled="{{!canReset || isResetPending}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
-              <button id="splShare" class="action-button" aria-label="生成并分享结果图片" disabled="{{!canUseResultActions || isGeneratingResultReport || isCheckingResultReportCache}}" bindtap="openSharePreview"><view class="action-icon icon-share"></view></button>
-              <button id="splFavorite" class="action-button" aria-label="收藏当前估算" aria-pressed="{{currentFavorite}}" disabled="{{!canUseResultActions}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
-              <button id="splProject" class="action-button" aria-label="选择项目保存" disabled="{{!canUseResultActions}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"></view></button>
-            </view>
-
-          <view wx:if="{{isCalculationPending}}" id="splPanelResult" class="result-tab-panel result-state" role="tabpanel" aria-labelledby="splTabResult" aria-live="polite" aria-busy="true">
-            <view class="result-label">当前距离理论声压级</view>
-            <view class="spl-value">—<text class="spl-unit"> dB SPL</text></view>
-            <view class="result-subtitle">参数变化后正在重新计算</view>
+          <view class="result-label">理论声压级</view>
+          <view wx:if="{{isCalculationPending || !result}}" class="result-state" aria-live="polite" aria-busy="{{isCalculationPending}}">
+            <view class="spl-value">—<text class="spl-unit">dB SPL</text></view>
+            <view class="result-subtitle">{{isCalculationPending ? '参数变化后正在重新计算' : (distanceError || '请选择音箱型号、数量并输入距离。')}}</view>
           </view>
-          <view wx:elif="{{!result}}" id="splPanelResult" class="result-tab-panel result-state" role="tabpanel" aria-labelledby="splTabResult" aria-live="polite">
-            <view class="result-label">当前距离理论声压级</view>
-            <view class="spl-value">—<text class="spl-unit"> dB SPL</text></view>
-            <view class="result-subtitle">{{distanceError || '请选择音箱型号、数量并输入距离。'}}</view>
-          </view>
-
-          <view wx:elif="{{resultTab === 'spl'}}" id="splPanelResult" class="result-tab-panel result-tab-spl" role="tabpanel" aria-labelledby="splTabResult">
-            <view class="result-spl-core">
-              <view class="result-primary result-primary-home">
-                <view class="result-label">当前距离理论声压级</view>
-                <view class="result-model">{{result.model}}</view>
-                <view class="result-condition">{{result.speakerCount}} 只 · {{result.distanceMeters}} m · {{result.speakerCount == 1 ? '单只基准' : result.summationModeShortLabel}}</view>
-                <view class="spl-value">{{result.selectedSpl}}<text class="spl-unit"> dB SPL</text></view>
-                <view class="result-hero-caption">自由场理论估算，非现场实测</view>
+          <view wx:else class="spl-summary">
+            <view class="spl-primary" aria-label="距离 {{result.distanceMeters}} 米，理论声压级 {{result.selectedSpl}} 分贝">
+              <view class="spl-value">{{result.selectedSpl}}<text class="spl-unit">dB SPL</text></view>
+              <view class="spl-distance">
+                <view wx:if="{{result.distanceMeters <= 20}}" class="plot-key-dot" aria-hidden="true"></view>
+                <text>{{result.distanceMeters}} m</text>
               </view>
-
-              <view class="result-grid result-grid-home">
-                <view class="metric">
-                  <view class="metric-value">{{result.oneMeterSpl}} dB SPL</view>
-                  <view class="metric-label">{{result.speakerCount}} 只 · 1 m 理论值</view>
-                </view>
-                <view class="metric">
-                  <view class="metric-value">{{result.totalRatedPower}} W</view>
-                  <view class="metric-label">总额定功率</view>
-                </view>
-                <view class="metric">
-                  <view class="metric-value">{{result.sensitivityDb}} dB</view>
-                  <view class="metric-label">说明书灵敏度 @ 1W/1m</view>
-                </view>
-                <view class="metric">
-                  <view class="metric-value">+{{result.summationGainDb}} dB</view>
-                  <view class="metric-label">本次叠加增益</view>
+            </view>
+            <view wx:if="{{result.distanceMeters > 20}}" class="plot-range">当前距离超出图示范围（1–20 m）</view>
+            <view class="plot-frame" aria-label="1 至 20 米不同距离的理论声压级">
+              <view class="plot-inner {{result.hasCustomPoint ? 'plot-custom' : ''}}">
+                <view class="plot-area" aria-hidden="true"></view>
+                <view wx:for="{{result.plotPoints}}" wx:key="distanceMeters"
+                  class="plot-point {{item.standard ? 'plot-p' + item.distanceMeters : ''}} {{item.isSelected ? 'plot-now' : ''}}"
+                  style="left:{{item.x}}%;top:{{item.y}}%"
+                  aria-label="{{item.distanceMeters}} 米，{{item.spl}} 分贝{{item.isSelected ? '，当前测量距离' : ''}}">
+                  <view wx:if="{{item.standard || item.distanceMeters >= 4.5}}" class="plot-stem"></view>
+                  <view class="plot-mark"></view>
+                  <text wx:if="{{item.standard}}" class="plot-reading">{{item.spl}}</text>
+                  <text wx:if="{{item.showTick}}" class="plot-tick">{{item.distanceMeters}}{{item.distanceMeters == 20 ? ' m' : ''}}</text>
                 </view>
               </view>
             </view>
-          </view>
-
-          <view wx:elif="{{resultTab === 'distance'}}" id="splPanelDistance" class="result-tab-panel result-tab-distance" role="tabpanel" aria-labelledby="splTabDistance">
-            <view class="distance-tab-main">
-              <view class="distance-tab-condition">{{result.model}} · {{result.speakerCount}} 只 · {{result.speakerCount == 1 ? '单只基准' : result.summationModeShortLabel}} · 自由场</view>
-              <view class="distance-list">
-                <view wx:for="{{result.distanceRows}}" wx:key="distanceMeters" class="distance-row {{item.isSelected ? 'distance-row-active' : ''}}">
-                  <view class="distance-row-head">
-                    <view class="distance-value">{{item.distanceMeters}} m</view>
-                    <view wx:if="{{item.isSelected}}" class="distance-current">当前</view>
-                  </view>
-                  <view class="distance-result">
-                    <view class="distance-spl">{{item.spl}}<text> dB SPL</text></view>
-                  </view>
-                </view>
+            <view class="spl-metrics">
+              <view><view class="spl-caption">总额定功率</view><view>{{result.totalRatedPower}} W</view></view>
+              <view><view class="spl-caption">灵敏度 (1 W/1 m)</view><view>{{result.sensitivityDb}} dB</view></view>
+              <view><view class="spl-caption">叠加增益</view><view>+{{result.summationGainDb}} dB</view></view>
+            </view>
+            <view class="spl-references">
+              <view><view class="spl-caption">听感</view><view>{{result.humanReference.level}}</view></view>
+              <view><view class="spl-caption">会议参考</view><view>{{result.meetingReference.level}}</view></view>
+              <view class="notes-toggle" role="button" aria-expanded="{{notesExpanded}}" aria-controls="splNotes" catchtap="toggleResultNotes">
+                {{notesExpanded ? '收起' : '说明'}}<view class="notes-chevron {{notesExpanded ? 'notes-chevron-up' : ''}}" aria-hidden="true"></view>
               </view>
             </view>
-            <view wx:if="{{result.speakerCount > 1}}" class="distance-mode-note">单只音箱在此距离的理论声压级为 {{result.singleSelectedSpl}} dB SPL；{{result.summationModeDescription}}</view>
-            <view wx:else class="distance-mode-note">单只基准，叠加增益为 +0 dB；每增加一倍距离，理论声压级降低约 6 dB。</view>
-          </view>
-
-          <view wx:elif="{{resultTab === 'reference'}}" id="splPanelReference" class="result-tab-panel result-tab-reference" role="tabpanel" aria-labelledby="splTabReference">
-            <view class="reference-tab-core">
-              <view class="reference-tab-condition">当前 {{result.selectedSpl}} dB SPL · {{result.distanceMeters}} m</view>
-              <view class="reference-tab-main">
-                <view class="reference-tab-item">
-                  <view class="reference-heading">
-                    <view class="reference-copy"><view class="reference-title">{{result.humanReference.title}}</view></view>
-                    <view class="reference-chip">{{result.humanReference.level}}</view>
-                  </view>
-                  <view class="reference-description">{{result.humanReference.description}}</view>
-                </view>
-                <view class="reference-tab-item">
-                  <view class="reference-heading">
-                    <view class="reference-copy"><view class="reference-title">{{result.meetingReference.title}}</view></view>
-                    <view class="reference-chip">{{result.meetingReference.level}}</view>
-                  </view>
-                  <view class="reference-description">{{result.meetingReference.description}}</view>
-                </view>
+            <view wx:if="{{notesExpanded}}" id="splNotes" class="result-notes">
+              <view class="note-line"><text>听感类比</text><text>{{result.soundScene}}</text></view>
+              <view class="sound-scale" aria-label="常见听感对照">
+                <view><view class="sound-db">约 60 dB</view><view>日常交谈</view></view>
+                <view><view class="sound-db">约 80 dB</view><view>明显偏响</view></view>
+                <view><view class="sound-db">约 100 dB</view><view>高声压扩声</view></view>
               </view>
+              <view class="note-line"><text>会议门槛</text><text>一级 ≥ 98 dB · 二级 ≥ 95 dB</text></view>
+              <view class="note-line" wx:if="{{result.speakerCount > 1}}"><text>单只 {{result.singleSelectedSpl}} dB SPL</text><text>数量翻倍约增 {{result.summationMode === 'coherent' ? 6 : 3}} dB</text></view>
             </view>
-            <view class="reference-tab-footer">
-              <view class="meeting-text">仅比较最大声压级数值，不代表工程验收结论。</view>
-              <view class="reference-scale">
-                <view>约 60 dB：日常交谈</view>
-                <view>约 80 dB：明显偏响</view>
-                <view>约 100 dB：高声压扩声</view>
-              </view>
-              <view class="result-trust">
-                <view class="result-trust-badge">自由场理论估算</view>
-                <view class="result-trust-text">按说明书灵敏度、额定功率与自由场距离衰减估算；该数值不是现场实测声压级。</view>
-              </view>
-            </view>
-          </view>
           </view>
         </view>
       </view>

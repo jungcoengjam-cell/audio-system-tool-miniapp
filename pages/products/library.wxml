@@ -1,12 +1,5 @@
 <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}" lower-threshold="160" bindscrolltolower="loadMoreProducts">
   <view class="page-content">
-    <view class="hero">
-      <view class="hero-title">产品资料库</view>
-      <view class="hero-counts">
-        <text>{{types[0].count}} 功放</text><text class="hero-dot">·</text><text>{{types[1].count}} 音箱</text><text class="hero-dot">·</text><text>{{types[2].count}} 摄像机</text><text class="hero-dot">·</text><text>{{types[3].count}} 灯光设备</text>
-      </view>
-    </view>
-
     <view class="type-tabs">
       <view
         wx:for="{{types}}"

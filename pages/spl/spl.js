@@ -1,4 +1,5 @@
 const { createSplProjectData, createSplProjectMethods } = require('./spl-project')
+const resultActionMethods = require('../common/result-actions')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishSplModuleLoad = startMeasurement('声压级/脚本加载')
 const { speakers } = require('../../data/equipment')
@@ -59,6 +60,15 @@ const SELECTOR_TRANSITION_DURATION = 180
 const SELECTOR_BATCH_SIZE = 60
 const SPEAKER_COUNTS = [1, 2, 3, 4, 6, 8, 12, 16]
 const COUNT_PICKER_OPTIONS = ['请选择数量', ...SPEAKER_COUNTS.map((count) => `${count} 只`)]
+const DISTANCE_TICKS = [1, 2, 4, 8, 12, 16, 20]
+const SOUND_SCENES = {
+  较安静: '低于日常交谈',
+  清晰语音: '会议发言或演讲',
+  明显偏响: '较响的演讲或背景音乐',
+  很响: '大音量音乐播放',
+  高声压: '接近现场演出',
+  很高声压: '现场演出扩声',
+}
 const DEFAULT_SPL_PREFERENCES = {
   speakerModel: DEFAULT_SPEAKER_MODEL,
   distanceText: '4',
@@ -129,9 +139,27 @@ function calculatePageResult(state) {
     }
   }
 
+  // 图示固定在 1–20 m。只投影位置，所有读数与导出共用原始距离表。
+  const plotPoints = result.distanceRows.filter(row => row.distanceMeters <= 20).map(row => {
+    const d = row.distanceMeters
+    const standard = DISTANCE_TICKS.includes(d)
+    // 自定义刻度与相邻文字太近时只画点，精确距离仍显示在主读数旁。
+    const showTick = standard || (d >= 4 && d < 17.8 && String(d).length <= 4
+      && DISTANCE_TICKS.every(tick => Math.abs(d - tick) >= (d >= 10 ? 1.9 : 1.5)))
+    return {
+      ...row,
+      standard,
+      showTick,
+      x: (d - 1) / 19 * 100,
+      y: Math.log(d) / Math.log(20) * 100,
+    }
+  })
   return {
     result: {
       ...result,
+      plotPoints,
+      hasCustomPoint: plotPoints.length > DISTANCE_TICKS.length,
+      soundScene: SOUND_SCENES[result.humanReference.level],
       summationModeLabel: summationMode.label,
       summationModeShortLabel: summationMode.shortLabel,
       summationModeDescription: summationMode.description,
@@ -199,8 +227,10 @@ const splProjectMethods = createSplProjectMethods({
 })
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    resultActionsVisible: false,
     selectedSpeaker: speakerOptions[defaultSpeakerIndex],
     speakerCategories,
     speakerIndex: defaultSpeakerIndex,
@@ -226,7 +256,7 @@ Page({
       },
     ],
     summationModeIndex: 0,
-    resultTab: 'spl',
+    notesExpanded: false,
     result: null,
     resultAreaStyle: '',
     isCalculationPending: false,
@@ -331,6 +361,7 @@ Page({
   onReady() { measure(this) },
 
   onHide() {
+    this.hideResultActions()
     const returningFromImagePreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
     this.cancelSpeakerSelectorClose()
@@ -350,7 +381,7 @@ Page({
     }
     this.setData({
       isResetPending: false,
-      resultTab: 'spl',
+      notesExpanded: false,
       projectSheetVisible: false,
       projectSheetClosing: false,
       shareSheetVisible: false,
@@ -360,6 +391,7 @@ Page({
   },
 
   onUnload() {
+    clearTimeout(this._resultActionsTimer)
     nativeImagePreview.cancel(this)
     this._pageVisible = false
     this._isUnloaded = true
@@ -564,6 +596,7 @@ Page({
   },
 
   beginInputRevision() {
+    this.hideResultActions()
     this._inputRevision = (this._inputRevision || 0) + 1
     this.cancelDistanceCalculation()
     cancelResultReportGeneration(this)
@@ -574,7 +607,6 @@ Page({
     this.resultReportPendingSignature = ''
     this._resultReportImageTheme = ''
     this.setData({
-      resultTab: 'spl',
       shareSheetVisible: false,
       shareSheetClosing: false,
       isResetPending: false,
@@ -734,15 +766,14 @@ Page({
     return buildSplReportSignature(record)
   },
 
-  onResultTabTap(event) {
-    const tab = event?.currentTarget?.dataset?.tab
-    if (!['spl', 'distance', 'reference'].includes(tab) || tab === this.data.resultTab) return false
+  toggleResultNotes() {
     if (!this._pageVisible || this._isUnloaded || !this.data.result
       || !this.data.canUseResultActions || this.data.isCalculationPending
       || this.data.selectorVisible || this.data.shareSheetVisible || this.data.shareSheetClosing
       || this.data.projectSheetVisible || this.data.projectSheetClosing) return false
+    this.hideResultActions()
     vibrate('light')
-    this.setData({ resultTab: tab }, () => measure(this))
+    this.setData({ notesExpanded: !this.data.notesExpanded }, () => measure(this))
     return true
   },
 
@@ -1029,6 +1060,7 @@ Page({
       currentFavorite: false,
       canUseResultActions: false,
       resultAreaStyle: '',
+      notesExpanded: false,
       isCalculationPending: false,
       resetError: '',
       isResetPending: false,

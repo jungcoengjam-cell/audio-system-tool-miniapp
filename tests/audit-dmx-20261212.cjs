@@ -1,0 +1,166 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { test } = require('node:test')
+const { createRuntime, workspace, model } = require('./dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
+const records = require('../utils/records')
+const { dmxFixtures } = require('../data/stage-lighting')
+
+test('打开和切换空项目不算方案，真实设置仍须确认替换并保留版本检查', t => {
+  const r = createRuntime()
+  t.after(r.dispose)
+  r.seed()
+  const a = records.createProject('空项目甲')
+  const b = records.createProject('空项目乙')
+  const first = r.make('main', { lightingProjectId: a.id })
+  first.onHide()
+  const second = r.make('main', { lightingProjectId: b.id })
+  assert.equal(second._contextId, b.id)
+  assert.equal(second.data.projectSaveRows.find(row => row.id === a.id).hasLighting, false)
+  const current = workspace.readLightingWorkspace(a.id)
+  assert.equal(current.exists, false)
+  const back = workspace.switchLightingContext(a.id, second._scheme, second._workspaceRevision, b.id)
+  assert.ok(back.ok)
+  assert.equal(back.exists, false)
+  let projects
+  const register = global.Page
+  global.Page = page => { projects = page }
+  require('../pages/projects/projects')
+  global.Page = register
+  projects.setData = patch => Object.assign(projects.data, patch)
+  projects.onShow()
+  assert.deepEqual(projects.data.projects.map(row => row.lightingCount), [0, 0])
+
+  const source = workspace.readLightingWorkspace(workspace.TEMPORARY_CONTEXT_ID).scheme
+  first.onShow()
+  first.onLightingContextChange(r.event({}, { value: 0 }))
+  assert.equal(first._contextId, workspace.TEMPORARY_CONTEXT_ID)
+  first.onSaveNewProjectToggle()
+  first.onSaveToExistingProject(r.event({ projectId: a.id }))
+  assert.equal(r.modals.length, 0, '空项目首次保存无需替换确认')
+  assert.equal(first._contextId, a.id)
+  assert.equal(r.storage.get(workspace.WORKSPACE_KEY).backups.length, 0)
+  projects.onShow()
+  assert.equal(projects.data.projects.find(row => row.id === a.id).lightingCount, 1)
+  assert.equal(workspace.saveLightingToProject(a.id, source, {
+    replace: true, expectedRevision: current.revision,
+  }).error, 'conflict')
+  for (const scheme of [
+    source,
+    workspace.createLightingScheme({ startAddressText: '17' }),
+    workspace.createLightingScheme({ allocationMode: 'manual' }),
+    { ...workspace.createLightingScheme(), layout: model.createDefaultStageLayout('10', '6') },
+    { ...workspace.createLightingScheme(), legacySideLayout: { version: 1 } },
+  ]) {
+    const revision = workspace.readLightingWorkspace(a.id).revision
+    assert.ok(workspace.saveLightingScheme(a.id, scheme, revision).ok)
+    assert.equal(workspace.readLightingWorkspace(a.id).exists, true)
+    assert.equal(workspace.getLightingContexts().rows.find(row => row.id === a.id).hasLighting, true)
+    assert.equal(workspace.saveLightingToProject(a.id, source, { expectedRevision: revision + 1 }).error, 'exists')
+  }
+})
+
+test('灯具触底分批加载全部匹配项，返回保留进度，切换分类和关键词重置', t => {
+  const r = createRuntime()
+  t.after(r.dispose)
+  r.seed()
+  const page = r.make('main')
+  page.addGroup()
+  const data = page.data
+  assert.equal(data.fixtureSearchResults.length, 36)
+  assert.equal(data.fixtureSearchTotal, dmxFixtures.length)
+  const wxml = fs.readFileSync(require.resolve('../pages/dmx-address/dmx-address.wxml'), 'utf8')
+  assert.ok(/<scroll-view[^>]*fixture-search-content-scroll[^>]*bindscrolltolower="loadMoreFixtures"/.test(wxml))
+  assert.ok(/fixture-search-count[^\n]*fixtureSearchResults\.length[^\n]*fixtureSearchTotal/.test(wxml))
+  page.loadMoreFixtures()
+  assert.equal(data.fixtureSearchResults.length, 72)
+  page.onHide()
+  page.loadMoreFixtures()
+  page.onShow()
+  assert.equal(data.fixtureSearchResults.length, 72)
+  page.loadMoreFixtures()
+  page.loadMoreFixtures()
+  assert.deepEqual(data.fixtureSearchResults.map(row => row.model), dmxFixtures.map(row => row.model))
+  const patches = page._qaPatches.length
+  page.loadMoreFixtures()
+  assert.equal(page._qaPatches.length, patches)
+  page.onFixtureSearchInput(r.event({}, { value: 'TL-SL' }))
+  page.flushFixtureSearch()
+  assert.equal(data.fixtureSearchResults.length, 36)
+  page.loadMoreFixtures()
+  page.loadMoreFixtures()
+  const matching = dmxFixtures.filter(row => row.model.includes('TL-SL'))
+  assert.ok(matching.length > 72)
+  assert.deepEqual(data.fixtureSearchResults.map(row => row.model), matching.map(row => row.model))
+  page.selectFixtureCategory(r.event({ category: '摇头灯' }))
+  assert.ok(data.fixtureSearchResults.every(row => row.category === '摇头灯'))
+  page.selectFixtureCategory(r.event({ category: '全部' }))
+  assert.equal(data.fixtureSearchResults.length, 36)
+  page.onFixtureSearchInput(r.event({}, { value: 'SV3103' }))
+  page.loadMoreFixtures()
+  assert.equal(data.fixtureSearchResults.length, 36)
+  page.onHide()
+  page.onShow()
+  assert.deepEqual(data.fixtureSearchResults.map(row => row.model), ['TL-SV3103'])
+  page.clearFixtureSearch()
+  assert.equal(data.fixtureSearchResults.length, 36)
+})
+
+test('选择已有项目与输入同名项目均保留确认、失败提示和备份', t => {
+  const r = createRuntime()
+  t.after(r.dispose)
+  r.seed()
+  records.getWorkspaceSnapshot({ forceRefresh: true })
+  const target = records.createProject('已有灯光')
+  const empty = records.createProject('同名空项目')
+  const original = workspace.createLightingScheme({ startAddressText: '7' })
+  assert.ok(workspace.saveLightingScheme(target.id, original, 0).ok)
+  const page = r.make('main')
+  page.onSaveNewProjectToggle()
+  for (const project of [null, target, empty]) {
+    if (project) {
+      page.onNewProjectNameEntry()
+      page.onProjectNameInput(r.event({}, { value: project.name }))
+      page.saveLightingAsNewProject()
+    } else {
+      page.onSaveToExistingProject(r.event({ projectId: target.id }))
+    }
+    const modal = r.modals.shift()
+    assert.ok(modal.confirmText.length <= 4)
+    assert.equal(modal.content.includes('替换'), project !== empty)
+    modal.fail({ errMsg: 'showModal:fail' })
+    assert.match(page.data.projectSaveError, /重试/)
+    assert.equal(page.data.projectSaveBusy, false)
+    assert.equal(page.data.pendingProjectSaveId, '')
+    assert.equal(workspace.readLightingWorkspace(target.id).revision, 1)
+  }
+  page.saveLightingAsNewProject()
+  r.answer(false)
+  assert.equal(workspace.readLightingWorkspace(empty.id).exists, false)
+  page.saveLightingAsNewProject()
+  assert.ok(workspace.saveLightingScheme(empty.id, original, 0).ok)
+  r.answer(true)
+  assert.match(page.data.projectSaveError, /更新/)
+  assert.deepEqual(workspace.readLightingWorkspace(empty.id).scheme, original)
+  page.onProjectNameInput(r.event({}, { value: target.name }))
+  page.saveLightingAsNewProject()
+  r.answer(false)
+  assert.equal(workspace.readLightingWorkspace(target.id).revision, 1)
+  assert.equal(page.data.pendingProjectSaveId, '')
+  page.saveLightingAsNewProject()
+  const newer = workspace.createLightingScheme({ startAddressText: '23' })
+  assert.ok(workspace.saveLightingScheme(target.id, newer, 1).ok)
+  r.answer(true)
+  assert.match(page.data.projectSaveError, /更新/)
+  assert.deepEqual(workspace.readLightingWorkspace(target.id).scheme, newer)
+  page.retryProjectSave()
+  r.answer(true)
+  assert.equal(page._contextId, target.id)
+  assert.deepEqual(r.storage.get(workspace.WORKSPACE_KEY).backups[0].scheme, newer)
+  page.onHide()
+  page.onShow()
+  page.onLightingContextChange(r.event({}, { value: 0 }))
+  page.onSaveNewProjectToggle()
+  assert.equal(page.data.pendingProjectSaveId, '', '成功后再次打开不应显示重试')
+})

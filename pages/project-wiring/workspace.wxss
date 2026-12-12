@@ -68,6 +68,8 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .workspace-group-chevron-collapsed{transform:rotate(180deg)}
 .workspace-line-row{display:flex;box-sizing:border-box;min-height:100rpx;align-items:center;gap:18rpx;padding:15rpx 18rpx;border-top:1px solid transparent}
 .workspace-line-row:first-child{border-top:0}
+.workspace-line-located{background:var(--workspace-soft);box-shadow:inset 3px 0 var(--workspace-accent)}
+.workspace-line-located .workspace-circle{border-color:var(--theme-primary-fill);background:var(--theme-primary-fill);color:#fff}
 .workspace-circle{display:flex;box-sizing:border-box;width:auto;min-width:32px;max-width:128rpx;min-height:32px;flex:0 0 auto;align-items:center;justify-content:center;padding:1rpx 9rpx;border:1.25px solid var(--workspace-accent);border-radius:999rpx;background:transparent;color:var(--workspace-accent);font-size:39rpx;font-weight:400;line-height:1.2;overflow-wrap:anywhere;word-break:break-all;text-align:center}
 .workspace-circle-numeric{white-space:nowrap;word-break:normal;overflow-wrap:normal}
 .workspace-line-ports{display:flex;min-width:0;flex:1;align-items:center;gap:18rpx}
@@ -88,7 +90,7 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .workspace-field-label{margin:0 0 14rpx;color:var(--workspace-muted);font-size:28rpx;line-height:1.3}
 .workspace-field-label-spaced{margin-top:30rpx}
 .workspace-control{display:block;box-sizing:border-box;width:100%;min-width:0;min-height:44px;height:88rpx;margin:0;padding:0 18rpx;border:1px solid var(--workspace-border);border-radius:11rpx;background:var(--workspace-surface);color:var(--workspace-text);font-size:32rpx;line-height:1.4}
-.workspace-control-error{border-color:#d74a40}
+.workspace-control-error{border:2px solid var(--theme-danger)}
 .workspace-picker-control{display:flex;align-items:center;justify-content:space-between;gap:12rpx}
 .workspace-picker-control text:first-child{min-width:0;overflow:hidden;flex:1;white-space:nowrap;text-overflow:ellipsis}
 .workspace-picker-arrow{flex:0 0 auto;color:var(--workspace-muted);font-size:27rpx}
@@ -133,31 +135,42 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .workspace-cable-connectors{display:flex;align-items:flex-start;justify-content:space-between;gap:24rpx;margin-top:23rpx;color:var(--workspace-muted);font-size:28rpx;line-height:1.4}
 .workspace-cable-connectors view{min-width:0;max-width:46%;word-break:break-word}
 .workspace-cable-connectors view:last-child{text-align:right}
-.workspace-editor-sheet{max-height:96vh}
-.workspace-editor-heading{position:relative;display:block;box-sizing:border-box;min-height:70px;flex:0 0 auto;padding:10px 52px}
-.workspace-editor-title-copy{display:block;box-sizing:border-box;width:100%;min-width:0;text-align:center}
-.workspace-editor-title{display:flex;min-width:0;align-items:center;justify-content:center;gap:16rpx;color:var(--workspace-text);font-size:40rpx;font-weight:650;line-height:1.3}
+.workspace-editor-sheet{max-height:96vh;font-variant-numeric:tabular-nums}
+.workspace-editor-heading{position:relative;display:block;box-sizing:border-box;min-height:70px;flex:0 0 auto;padding:10px 52px 10px 0}
+.workspace-editor-title-copy{display:block;box-sizing:border-box;width:100%;min-width:0;text-align:left}
+.workspace-editor-title{display:flex;min-width:0;align-items:center;gap:8px;color:var(--workspace-text);font-size:20px;font-weight:600;line-height:1.3}
 .workspace-editor-project{overflow:hidden;margin-top:10rpx;color:var(--workspace-muted);font-size:27rpx;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}
 .workspace-editor-heading-space{display:none}
 .workspace-sheet-heading.workspace-centered-sheet-heading{position:relative;display:block;box-sizing:border-box;min-height:78px;padding:10px 52px}
 .workspace-centered-heading-copy{min-width:0;text-align:center}
-.workspace-editor-section{margin-bottom:40rpx}
-.workspace-location-fields{margin-top:0}
-.workspace-connection-heading{margin-top:30rpx}
+.workspace-editor-section{margin-bottom:16px}
+.workspace-editor-section+.workspace-editor-section{border-top:1px solid var(--workspace-border);padding-top:8px}
+.workspace-editor-sheet .workspace-section-title{font-size:18px;font-weight:600}
+.workspace-editor-sheet .workspace-editor-project{font-size:14px}
+.workspace-editor-sheet .workspace-field-label{font-size:14px;margin:0 0 8px}
+.workspace-editor-sheet .workspace-control{border-radius:var(--tool-control-radius);padding:0 10px;font-size:16px}
+.workspace-editor-sheet .workspace-sheet-save{font-size:16px}
+.workspace-editor-sheet .workspace-location-fields{gap:24px;margin-top:8px}
+.workspace-editor-sheet .workspace-location-fields>.workspace-field{margin-right:0}
+.workspace-editor-sheet .workspace-endpoint-pickers{gap:4px;margin-top:8px}
+.workspace-editor-sheet .workspace-endpoint-arrow{flex-basis:16px}
+.workspace-connection-heading{margin-top:16px}
 .workspace-endpoint-pickers{display:flex;min-width:0;align-items:flex-end;gap:14rpx;margin-top:26rpx}
 .workspace-endpoint-picker{min-width:0;flex:1}
 .workspace-endpoint-arrow{display:flex;min-height:44px;flex:0 0 20rpx;align-items:center;justify-content:center;color:var(--workspace-muted);font-size:26rpx}
 .workspace-no-devices{margin-top:14rpx;color:var(--workspace-muted);font-size:26rpx;line-height:1.4}
-.workspace-section-heading{display:flex;min-height:44px;align-items:center;justify-content:space-between;gap:16rpx;margin-top:-12rpx}
+.workspace-section-heading{display:flex;min-height:44px;align-items:center;justify-content:space-between;gap:16rpx}
 .workspace-continuous-button{font-size:28rpx}
-.workspace-port-labels{display:flex;gap:48rpx;margin:12rpx 0 14rpx;color:var(--workspace-muted);font-size:28rpx;line-height:1.3}
+.workspace-port-labels{display:flex;gap:24px;margin:4px 0 8px;color:var(--workspace-muted);font-size:14px;line-height:1.3}
+.workspace-port-labels-removable{padding-right:44px}
 .workspace-port-labels text{min-width:0;flex:1}
-.workspace-pair-row{display:flex;min-width:0;align-items:center;gap:8rpx;margin-bottom:20rpx}
-.workspace-pair-fields{display:flex;min-width:0;flex:1;align-items:center;gap:14rpx}
+.workspace-pair-error{margin:6px 0 8px;color:var(--theme-danger);font-size:14px;font-weight:600;line-height:1.45}
+.workspace-pair-row{display:flex;min-width:0;align-items:center;margin-bottom:8px}
+.workspace-pair-fields{display:flex;min-width:0;flex:1;align-items:center;gap:4px}
 .workspace-pair-fields .workspace-control{min-width:0;flex:1}
-.workspace-pair-arrow{flex:0 0 20rpx;color:var(--workspace-muted);font-size:26rpx;text-align:center}
-.workspace-pair-remove{display:flex;box-sizing:border-box;width:44px;min-width:44px;min-height:44px;flex:0 0 auto;align-items:center;justify-content:center;margin:0 -8rpx 0 0;padding:0;border:0;background:transparent;color:#d94940;font-size:40rpx;line-height:1}
-.workspace-add-pair{display:flex;box-sizing:border-box;width:100%;min-height:44px;align-items:center;justify-content:center;margin:0;padding:0 20rpx;border:0;border-radius:11rpx;background:var(--workspace-soft);color:var(--workspace-accent);font-size:29rpx;line-height:1.4}
+.workspace-pair-arrow{flex:0 0 16px;color:var(--workspace-muted);font-size:26rpx;text-align:center}
+.workspace-pair-remove{display:flex;box-sizing:border-box;width:44px;min-width:44px;min-height:44px;flex:0 0 auto;align-items:center;justify-content:center;margin:0;padding:0;border:0;background:transparent;color:#d94940;font-size:40rpx;line-height:1}
+.workspace-add-pair{display:flex;box-sizing:border-box;width:100%;min-height:44px;align-items:center;justify-content:center;margin:0;padding:0 20rpx;border:0;font-size:15px;font-weight:600;line-height:1.4}
 .workspace-two-fields{display:flex;min-width:0;gap:0;margin-top:26rpx}
 .workspace-two-fields>.workspace-field{width:0;min-width:0;flex:1;margin-right:24rpx}
 .workspace-two-fields>.workspace-field:last-child{margin-right:0}
@@ -188,10 +201,10 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 }
 .workspace-control,.workspace-step-input{font-size:max(32rpx,14px)}
 .workspace-field-label,.workspace-preview-label,.workspace-continuous-hint,.workspace-device-meta,.workspace-editor-project,.workspace-group-count,.workspace-cable-connectors,.workspace-no-devices{font-size:max(28rpx,14px)}
-.workspace-text-button,.workspace-connect-button,.workspace-add-pair,.workspace-delete-button,.workspace-port-labels,.workspace-continuous-preview-row,.workspace-group-name{font-size:max(29rpx,14px)}
+.workspace-text-button,.workspace-connect-button,.workspace-delete-button,.workspace-continuous-preview-row,.workspace-group-name{font-size:max(29rpx,14px)}
 .workspace-stepper-row .workspace-field-label,.workspace-port-cell,.workspace-search-input{font-size:max(31rpx,14px)}
 .workspace-section-title{font-size:max(35rpx,18px)}
-.workspace-sheet-title,.workspace-editor-title{font-size:max(40rpx,20px)}
+.workspace-sheet-title{font-size:max(40rpx,20px)}
 .workspace-circle{font-size:max(39rpx,19px)}
 .workspace-device-name{font-size:max(34rpx,16px)}
 .workspace-device-card{min-height:88px}
@@ -206,7 +219,6 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
   .workspace-line-row{gap:14rpx;padding-right:16rpx;padding-left:16rpx}
   .workspace-line-ports{gap:14rpx}
   .workspace-group-header{gap:10rpx;padding-right:16rpx;padding-left:16rpx}
-  .workspace-pair-fields{gap:10rpx}
   .workspace-two-fields,.workspace-spec-length-fields{gap:18rpx}
 }
 
@@ -226,7 +238,7 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .wiring-page button.workspace-type-tile:nth-last-child(-n+2){margin-bottom:0}
 .wiring-page button.workspace-step-button{display:flex;box-sizing:border-box;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;max-height:44px;flex:0 0 44px;align-items:center;justify-content:center;margin:0;padding:0;line-height:1}
 .wiring-page button.workspace-add-pair{display:flex;box-sizing:border-box;width:100%;min-width:0;max-width:none;height:44px;min-height:44px;max-height:44px;flex:0 0 auto;align-items:center;justify-content:center;margin:0;padding:0 20rpx;line-height:1.3}
-.wiring-page button.workspace-pair-remove{display:flex;box-sizing:border-box;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;flex:0 0 44px;align-items:center;justify-content:center;margin:0 -8rpx 0 0;padding:0;line-height:1}
+.wiring-page button.workspace-pair-remove{display:flex;box-sizing:border-box;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;flex:0 0 44px;align-items:center;justify-content:center;margin:0;padding:0;line-height:1}
 .wiring-page button.workspace-delete-button{display:flex;box-sizing:border-box;width:100%;min-width:0;max-width:none;min-height:44px;flex:0 0 auto;align-items:center;justify-content:center;margin:0 0 12rpx;padding:0 20rpx;line-height:1.3}
 .wiring-page button::after{border:0}
 .workspace-editor-heading>button.workspace-close-button{position:absolute;top:10px;right:0}
@@ -244,7 +256,8 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .wiring-page button.workspace-type-tile{background:var(--workspace-surface);color:var(--workspace-text)}
 .wiring-page button.workspace-type-tile.workspace-type-selected{border-color:var(--workspace-accent);background:var(--workspace-soft);color:var(--workspace-accent)}
 .wiring-page button.workspace-primary-button{background:var(--theme-primary-fill);color:#fff}
-.wiring-page button.workspace-add-pair,.wiring-page button.workspace-soft-button{background:var(--workspace-soft);color:var(--workspace-accent)}
+.wiring-page button.workspace-add-pair{background:transparent;color:var(--workspace-accent)}
+.wiring-page button.workspace-soft-button{background:var(--workspace-soft);color:var(--workspace-accent)}
 .wiring-page button.workspace-connect-button{border:0;border-radius:var(--tool-control-radius);background:var(--theme-accent-soft);color:var(--theme-accent-text)}
 .wiring-page button.workspace-step-button{background:var(--workspace-secondary);color:var(--workspace-accent)}
 .wiring-page button.workspace-pair-remove,.wiring-page button.workspace-delete-button{background:transparent;color:#d94940}
@@ -356,3 +369,35 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .workspace-direction-heading{box-sizing:border-box;min-height:32px;padding:6px 18px;border-top:1px solid var(--workspace-border);background:var(--workspace-secondary);color:var(--theme-text-secondary);font-size:12px;font-weight:600;line-height:1.3}
 
 .wiring-page button.workspace-close-button.panel-close-control{box-sizing:border-box;display:flex;flex:0 0 44px;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;max-height:44px;margin:0;padding:0;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--theme-panel-close-bg);color:var(--theme-panel-close-color);font-size:0;line-height:1}
+
+/* Clarify the route header and keep both port labels readable in their columns. */
+.workspace-line-group-inner .workspace-group-header {
+  min-height: 52px;
+  padding-top: 14rpx;
+  padding-bottom: 12rpx;
+  border-bottom: 1px solid var(--workspace-border);
+}
+
+.workspace-line-group-inner .workspace-group-name {
+  font-size: 30rpx;
+  font-weight: 650;
+}
+
+.workspace-line-group-inner .workspace-line-ports {
+  gap: 12rpx;
+}
+
+.workspace-line-group-inner .workspace-port-cell {
+  box-sizing: border-box;
+  min-height: 54rpx;
+  padding: 6rpx 10rpx;
+  border-radius: 10rpx;
+  background: var(--workspace-secondary);
+  text-align: center;
+}
+
+@media (max-width: 360px) {
+  .workspace-line-group-inner .workspace-line-ports {
+    gap: 10rpx;
+  }
+}

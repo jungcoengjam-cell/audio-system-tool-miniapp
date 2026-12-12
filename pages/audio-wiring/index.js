@@ -25,11 +25,13 @@ const {
   registerOnLoadSolderGeometryCacheModel,
 } = require('./wiring-renderer')
 const { vibrate } = require('../../utils/haptics')
+const resultActionMethods = require('../common/result-actions')
 const {
   syncPageFavorite,
+  saveEditorRecord: saveEditorRecordAction,
+  requestEditorLeave,
 } = require('../../utils/result-record-actions')
 const { attachResultEditor, captureEditorBaseline, createEditorNavigationMethods, finalizeResultEditor } = require('../../utils/result-record-context')
-const { saveEditorRecord: saveEditorRecordAction, requestEditorLeave } = require('../../utils/result-record-actions')
 const wiringProject = require('./wiring-project')
 const { getWiringGuide } = require('./wiring-display')
 const { getResultImageTheme } = require('../result-image-theme')
@@ -268,7 +270,7 @@ function getSafeDiagramHeight(width, model, options, fallback, timingStage) {
     return fallback
   }
   try {
-    return getDiagramHeight(width, model, { ...options, avoidRail: true })
+    return getDiagramHeight(width, model, options)
   } catch (error) {
     return fallback
   } finally {
@@ -442,8 +444,10 @@ function buildSelectorOptions(options, side, outputId) {
 }
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    resultActionsVisible: false,
     outputOptions: OUTPUT_OPTIONS,
     inputOptions: INPUT_OPTIONS,
     outputId: DEFAULT_OUTPUT_ID,
@@ -624,6 +628,7 @@ Page({
   },
 
   onHide() {
+    this.hideResultActions()
     this._pageVisible = false
     this._isWiringVisible = false
     this._wiringLifecycle.setVisible(false)
@@ -645,6 +650,7 @@ Page({
   },
 
   onUnload() {
+    this.setResultCanvas(null)
     this._pageVisible = false
     this._pageUnloaded = true
     this._isWiringVisible = false
@@ -737,7 +743,7 @@ Page({
   },
 
   persistWiringPreferences(source = this.data) {
-    if (!this._wiringStorageAvailable || typeof wx.setStorageSync !== 'function') {
+    if (!this._wiringStorageAvailable) {
       this.setData({ wiringStorageWarning: '无法保存设置，请检查本地存储后重试。' })
       return false
     }
@@ -807,11 +813,7 @@ Page({
       || this.data.viewMode !== preferences.viewMode || this.data.face !== preferences.face
       || Boolean(this.data.manualSelected && (this.data.manualSelected.output || this.data.manualSelected.input))
       || Boolean(this.data.model || this.data.resultReportImagePath || this.data.resultReportPreviewVisible)
-    if (!this._wiringStorageAvailable || typeof wx.setStorageSync !== 'function') {
-      wx.showToast({ title: '重置未保存，请检查存储后重试', icon: 'none' })
-      return false
-    }
-    if (!this.persistWiringPreferences({ ...this.data, ...preferences })) {
+    if (!this._wiringStorageAvailable || !this.persistWiringPreferences({ ...this.data, ...preferences })) {
       wx.showToast({ title: '重置未保存，请检查存储后重试', icon: 'none' })
       return false
     }
@@ -893,6 +895,7 @@ Page({
   },
 
   invalidateDiagramRender() {
+    this.setResultCanvas(null)
     this._diagramRequestRevision += 1
     this._diagramNeedsRender = true
     this._diagramTouchStart = null
@@ -905,7 +908,6 @@ Page({
     const model = this.data.model
     const options = {
       layout: 'solder-wiring',
-      avoidRail: true,
       selectedId: this.data.selectedId,
       theme: this.data.theme,
       showTitle: false,
@@ -946,6 +948,7 @@ Page({
             && !this.data.projectDialogVisible && this.data.supported && this.data.model === model
           const draw = (photos) => {
             drawWiringDiagram(rendererContext, model, width, height, { ...options, photos })
+            this.setResultCanvas(canvas)
             if (this.data.diagramError) this.setData({ diagramError: '' })
           }
           const cachedPhotos = getLoadedScreenPhotos(canvas, model)
@@ -1128,7 +1131,6 @@ Page({
       selectedConnection: null,
       diagramCanvasHeight: getSafeDiagramHeight(this.data.diagramCanvasWidth, model, {
         layout: 'solder-wiring',
-        avoidRail: true,
         viewMode: 'connectors',
         face: 'solder',
         theme: this.data.theme,
@@ -1193,6 +1195,7 @@ Page({
 
   onDiagramTap(event) {
     if (!this.isWiringPageInteractive()) return
+    if (this.data.resultActionsVisible) return this.hideResultActions()
     const model = this.data.model
     if (!model || !model.supported || !Array.isArray(model.connections)) return
     const touch = event && event.detail
@@ -1201,7 +1204,6 @@ Page({
     if (!Number.isFinite(x) || !Number.isFinite(y)) return
     const options = {
       layout: 'solder-wiring',
-      avoidRail: true,
       selectedId: this.data.selectedId,
       theme: this.data.theme,
       showTitle: false,
@@ -1241,7 +1243,7 @@ Page({
         break
       }
     }
-    if (!hit) return
+    if (!hit) return this.toggleResultActions()
     return this.selectWiringConnection(hit.id)
   },
 

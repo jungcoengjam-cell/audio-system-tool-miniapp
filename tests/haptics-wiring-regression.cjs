@@ -66,8 +66,6 @@ function resetRuntime() {
 const audio = loadPage('../pages/audio-wiring/index.js')
 const project = loadPage('../pages/project-wiring/index.js')
 const protocol = loadPage('../pages/control-protocol/detail.js')
-const knowledge = loadPage('../pages/knowledge/detail.js')
-const troubleshoot = loadPage('../pages/troubleshoot/index.js')
 
 function testAudioModeAndCopyFeedback() {
   resetRuntime()
@@ -211,45 +209,8 @@ function testProtocolSelectionAndClipboardLifecycle() {
   assert.deepEqual(runtime.vibrations, ['light', 'medium'], 'current successful command copy gives medium feedback')
 }
 
-function testKnowledgeAndTroubleshootChanges() {
-  resetRuntime()
-  const demoPage = createPage(knowledge, {
-    destroyed: false,
-    pageVisible: true,
-    cardVisible: true,
-    userPaused: false,
-    resumeIntent: false,
-  })
-  demoPage.data.demo = { steps: [{ label: 'A' }, { label: 'B' }] }
-  demoPage.data.demoIndex = 0
-  demoPage.data.demoFrame = demoPage.data.demo.steps[0]
-  demoPage.scheduleDemoStep = () => {}
-  demoPage.selectDemoStep({ currentTarget: { dataset: { index: 1 } } })
-  assert.deepEqual(runtime.vibrations, ['light'], 'choosing another demonstration step gives light feedback')
-  demoPage.selectDemoStep({ currentTarget: { dataset: { index: 1 } } })
-  assert.deepEqual(runtime.vibrations, ['light'], 'reselecting the same step is silent')
-  demoPage.toggleDemoPlayback()
-  assert.deepEqual(runtime.vibrations, ['light', 'light'], 'starting playback gives light feedback')
-  demoPage.onHide()
-  demoPage.onShow()
-  assert.deepEqual(runtime.vibrations, ['light', 'light'], 'background pause and resume do not buzz')
-
-  const flow = createPage(troubleshoot)
-  flow.onLoad({ type: 'audio' })
-  const staleAnswer = { currentTarget: { dataset: { node: flow.data.node, index: 0 } } }
-  flow.answer(staleAnswer)
-  assert.deepEqual(runtime.vibrations, ['light', 'light', 'light'], 'a valid troubleshooting choice gives light feedback')
-  flow.answer(staleAnswer)
-  assert.deepEqual(runtime.vibrations, ['light', 'light', 'light'], 'a repeated stale choice is silent')
-  flow.restart()
-  assert.deepEqual(runtime.vibrations, ['light', 'light', 'light', 'light'], 'restarting a changed flow gives light feedback')
-  flow.restart()
-  assert.deepEqual(runtime.vibrations, ['light', 'light', 'light', 'light'], 'restarting an unchanged flow is silent')
-}
-
 testAudioModeAndCopyFeedback()
 testProjectDeletionAndBatchSaveFeedback()
 testProtocolSelectionAndClipboardLifecycle()
-testKnowledgeAndTroubleshootChanges()
 
 console.log('haptics-wiring-regression: ok')

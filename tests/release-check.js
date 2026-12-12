@@ -10,7 +10,6 @@ const { amplifiers, speakers } = require('../data/equipment')
 const { amplifierInputStages } = require('../data/amplifier-input-stages')
 const { cameras } = require('../data/cameras')
 const { dmxFixtures, stageLightingProducts } = require('../data/stage-lighting')
-const { knowledgeItems, findKnowledgeById } = require('../data/knowledge')
 const { APP_VERSION, PRODUCT_DATA_DATE, PRODUCT_COUNTS } = require('../data/app-meta')
 const { speakerSpecifications } = require('../pages/products/data/speaker-specifications')
 const { calculateConstantVoltageCable, calculateProfessionalSpeakerCable } = require('../utils/cable')
@@ -283,8 +282,6 @@ const calculationChecks = createCalculationChecks({
   cameras,
   dmxFixtures,
   stageLightingProducts,
-  knowledgeItems,
-  findKnowledgeById,
   speakerSpecifications,
   speakers,
   buildProductComparison,
@@ -381,6 +378,9 @@ const {
 } = runtimeChecks
 
 checkSyntax()
+childProcess.execFileSync(process.execPath, [path.join(root, 'tests/generate-model-alias-search-index.cjs'), '--check'], { stdio: 'inherit' })
+childProcess.execFileSync(process.execPath, [path.join(root, 'tests/generate-dmx-channel-data.cjs'), '--check'], { stdio: 'inherit' })
+childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-reclaim/generate-audio-catalog.cjs'), '--check'], { stdio: 'inherit' })
 childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-reclaim/generate-stage-lighting.cjs'), '--check'], { stdio: 'inherit' })
 childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-reclaim/catalog-equivalence.cjs')], { stdio: 'inherit' })
 childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-reclaim/catalog-generator-test.cjs')], { stdio: 'inherit' })
@@ -404,6 +404,10 @@ checkLedScreenPerformanceCoverage()
 checkProjectDetailPerformanceCoverage()
 
 const auditRegressionScripts = [
+  'audit-core-20261212.cjs',
+  'audit-editor-20261212.cjs',
+  'audit-dmx-20261212.cjs',
+  'audit-wiring-20261212.cjs',
   'animation-lifecycle-check.js',
   'animation-native-page-container-check.cjs',
   'overlay-render-commit-regression.cjs',
@@ -432,8 +436,8 @@ const auditRegressionScripts = [
   'homepage-refactor-2026-10-18/revision-2/report-bridge.test.cjs',
   'led-records-regression.js',
   'led-first-use-regression.js',
-  'knowledge-demo-test.js',
-  'troubleshoot-test.js',
+  'retired-pages-regression.cjs',
+  'preview-assets-regression.cjs',
   'review-fixes-regression.js',
   'dmx-layout-model-test.js',
   'dmx-layout-renderer-test.js',

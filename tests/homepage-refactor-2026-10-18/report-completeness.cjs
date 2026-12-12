@@ -30,13 +30,16 @@ function renderedLineEntries(line) {
     return [...entries([line.leftLabel, line.rightLabel], 14), ...entries(line.leftLines || [], 17), ...entries(line.rightLines || [], 17)]
   }
   if (line.style === 'wiring-note') return entries(line.wrappedLines || [], 16)
-  if (line.style === 'wiring-group') return entries([line.groupTitle || '共用施工信息', ...(line.wrappedLines || [])], 15)
-  if (line.style === 'wiring-summary') return entries(line.wrappedLines || [], 16)
-  if (line.style === 'wiring-table-head') return entries(['线号范围 / 条数', '源端 → 目的端'], 14)
+  if (line.style === 'wiring-group') return [
+    ...entries(line.titleLines, 20), ...entries([line.count, ...line.material, ...line.connectorLines], 16),
+  ]
+  if (line.style === 'wiring-summary') return [...entries([line.text], 20), ...entries(line.statusCounts.map((row) => row.text), 17)]
+  if (line.style === 'wiring-table-head') return entries(line.cells.map((cell) => cell.label), 15)
   if (line.style === 'wiring-table-row') {
-    return entries([...(line.titleLines || []), ...(line.countLines || []), ...(line.routeLines || [])], 15)
+    return entries([...line.cells.flatMap((cell) => cell.lines), ...line.extraLines], 16)
   }
-  if (line.style === 'wiring-table-note') return entries(line.wrappedLines || [], 15)
+  if (line.style === 'wiring-table-note') return entries(line.wrappedLines, 16)
+  if (line.style === 'wiring-materials') return entries([line.text], 16)
   if (line.style === 'fixture-legend') {
     return entries((line.cells || []).flatMap((cell) => [cell.label, cell.range, cell.positionMark, cell.status]), 15)
   }
@@ -419,10 +422,13 @@ assert.deepEqual(formatPreferenceRows({ frameWidthText: '5', unitKey: 'module' }
   { label: '四周包边（cm/每边）', value: '5' },
   { label: '拼装单元', value: 'module' },
 ])
-assert(reportText.includes('调音台 A · OUT 1 → 处理器 A · IN L'),
-  'the wiring appendix retains exact endpoint ports in the compact route rows')
-assert(reportText.includes('A001 · 主扩左声道'), 'the现场线路 code remains visible')
-assert(reportText.includes('施工状态：已核对'))
+const wiringDetail = completePayload.attachments[0].pages.flatMap((page) => page.lines)
+const mixerGroup = wiringDetail.find((line) => line.style === 'wiring-group' && line.titleLines.join('') === '调音台 A → 处理器 A')
+const mixerRow = wiringDetail.find((line) => line.style === 'wiring-table-row' && line.tableKey === mixerGroup.tableKey)
+assert.deepEqual(mixerRow.cells.map((cell) => cell.lines.join('')),
+  ['A001', '主扩左声道', 'OUT 1', 'IN L', '成品线', '18.5 m', '已核对'],
+  'the device group and all seven printed cells identify the correct line and both ports')
+assert.equal(wiringDetail.filter((line) => line.style === 'wiring-table-note').flatMap((line) => line.wrappedLines).join(''), longNote)
 assert(!reportText.includes('line-stable-01') && !reportText.includes('device-mixer-a')
   && !reportText.includes('device-processor-a'), 'internal line and device IDs must not be shown')
 assert(reportText.includes('XLR 公头 → XLR 母头'))
@@ -615,8 +621,8 @@ const unknownConnectorReport = buildReportPayload(unknownConnectorSource, [unkno
 const unknownConnectorDetailLines = unknownConnectorReport.attachments.find((attachment) => attachment.id === 'wiring-details')
   .pages.flatMap((page) => page.lines)
 const unknownConnectorGroups = unknownConnectorDetailLines.filter((line) => line.style === 'wiring-group')
-assert(unknownConnectorGroups.some((line) => line.groupTitle.includes('custom-field-terminal')),
-  'unknown connector values remain visible verbatim in the detailed construction group title')
+assert(unknownConnectorGroups.some((line) => line.connectorLines.join('').includes('custom-field-terminal')),
+  'unknown connector values remain visible verbatim in the printed construction group')
 
 const missingStableIdentity = makeLightingEntry(projectId, 2, 'group-stable-c', '', '缺 ID 组')
 let calculateCalled = false

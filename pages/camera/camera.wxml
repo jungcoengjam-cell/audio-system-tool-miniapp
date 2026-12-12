@@ -1,8 +1,9 @@
 <view class="page-root camera-page camera-theme-{{theme}} {{resultReportPreviewClosing ? 'camera-report-preview-closing' : ''}}" style="{{resultReportPreviewStyle}}">
   <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}" aria-label="摄像机安装计算">
     <view class="page-content camera-page-content">
-      <view id="cameraResultPane" class="camera-result-pane">
-        <view id="cameraResultRail" class="camera-result-rail" aria-label="结果操作">
+      <view id="cameraResultPane" class="camera-result-pane" bindtap="toggleResultActions">
+        <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+        <view id="cameraResultRail" class="camera-result-rail result-actions {{result && resultActionsPreview ? '' : 'result-actions-compact'}} {{resultActionsVisible ? 'result-actions-visible' : ''}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
           <button id="cameraReset" class="camera-action-button" aria-label="恢复默认选项并清空输入" disabled="{{operationSnapshot || operationActive}}" bindtap="resetToDefaults"><view class="camera-action-icon icon-reset" aria-hidden="true"></view></button>
           <button id="cameraShare" class="camera-action-button" aria-label="生成结果图片" disabled="{{!result || legacyCustomUnsupported || resultUpdating || isGeneratingResultReport}}" bindtap="generateResultReportImage"><view class="camera-action-icon icon-share" aria-hidden="true"></view></button>
           <button id="cameraFavorite" class="camera-action-button" aria-label="{{currentFavorite ? '取消常用收藏' : '收藏常用'}}" aria-pressed="{{currentFavorite}}" disabled="{{!result || legacyCustomUnsupported || resultUpdating || operationSnapshot || operationActive}}" bindtap="toggleCurrentFavorite"><view class="camera-action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}" aria-hidden="true"></view></button>
@@ -11,11 +12,15 @@
 
         <view wx:if="{{result}}" id="cameraResultHero" class="camera-result-screen">
           <view class="camera-result-heading">
-            <view class="camera-summary-primary">{{result.displayModel}} · {{result.displayView}}</view>
+            <view class="camera-summary-primary" aria-label="{{result.displayModel}}，{{result.displayView}}，轻点{{resultActionsVisible ? '收起' : '显示'}}结果操作">
+              <text>{{result.displayModel}}</text>
+              <text class="camera-summary-view">{{result.displayView}}</text>
+            </view>
           </view>
 
           <view class="camera-chart-panel">
-            <canvas type="2d" id="cameraFovCanvas" class="camera-fov-canvas" aria-label="{{result.displayModel}}，统一正交三维示意。{{result.distanceReferenceText}} {{result.presentationDistanceText}}；{{result.heightDisplayLabel}} {{result.presentationHeightText}}；{{result.presentationPitchLabel}}；取景余量 {{result.marginPercent}}%。{{result.presentationStatusText}}"></canvas>
+            <canvas type="2d" id="cameraFovCanvas" class="camera-fov-canvas" style="{{resultActionsVisible && resultActionsPreview ? 'position:absolute;left:-200vw;' : ''}}" aria-label="{{result.displayModel}}，统一正交三维示意。{{result.distanceReferenceText}} {{result.presentationDistanceText}}；{{result.heightDisplayLabel}} {{result.presentationHeightText}}；{{result.presentationPitchLabel}}；取景余量 {{result.marginPercent}}%。{{result.presentationStatusText}}"></canvas>
+            <image wx:if="{{resultActionsVisible && resultActionsPreview}}" class="camera-fov-canvas" src="{{resultActionsPreview}}" aria-hidden="true" catchtap="hideResultActions"></image>
             <view class="camera-presentation-summary">展示值：距离 {{result.presentationDistanceText}}；高度 {{result.presentationHeightText}}；{{result.presentationPitchLabel}}</view>
             <view class="camera-presentation-status {{result.presentationStatusKind == 'display-unverified' ? 'camera-presentation-status-warning' : ''}}" role="status" aria-live="polite">{{result.presentationStatusText}}</view>
           </view>
@@ -30,12 +35,12 @@
         <view wx:elif="{{legacyCustomUnsupported}}" id="cameraLegacyUnsupported" class="camera-result-empty camera-legacy-unsupported" role="status">
           <view class="camera-legacy-title">旧自定义配置暂不支持</view>
           <view class="camera-empty-message">此旧配置无法在当前版本计算，也不能用于生成图片、收藏或写入项目；既有记录会原样保留。请选择库内型号继续。</view>
-          <button id="cameraLegacySelectorButton" class="camera-legacy-selector-button" bindtap="openCameraSelector">选择库内型号</button>
+          <button id="cameraLegacySelectorButton" class="camera-legacy-selector-button" catchtap="openCameraSelector">选择库内型号</button>
         </view>
 
         <view wx:elif="{{operationUnsupportedMessage}}" id="cameraOperationUnsupported" class="camera-result-empty camera-operation-unsupported" role="status">
           <view class="camera-empty-message" role="alert">{{operationUnsupportedMessage}}</view>
-          <button class="camera-legacy-selector-button" bindtap="openCameraSelector">选择库内型号</button>
+          <button class="camera-legacy-selector-button" catchtap="openCameraSelector">选择库内型号</button>
         </view>
 
         <view wx:else id="cameraResultEmpty" class="camera-result-empty {{resultZoneReserved ? 'camera-result-empty-reserved' : ''}}" style="{{resultZoneReserved ? resultPlaceholderStyle : ''}}" role="status">

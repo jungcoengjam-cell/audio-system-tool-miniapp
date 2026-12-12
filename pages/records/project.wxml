@@ -29,11 +29,11 @@
             <input class="project-form-control" maxlength="30" value="{{projectForm.engineer}}" data-field="engineer" bindinput="onProjectFieldInput" placeholder="输入姓名或团队" />
           </view>
           <view class="project-form-field">
-            <view class="project-form-label">场地尺寸</view>
+            <view class="project-form-label">场地尺寸（m）</view>
             <view class="project-dimension-row">
-              <input class="project-form-control" type="digit" value="{{projectForm.roomLengthText}}" data-field="roomLengthText" bindinput="onProjectFieldInput" placeholder="长 m" />
-              <input class="project-form-control" type="digit" value="{{projectForm.roomWidthText}}" data-field="roomWidthText" bindinput="onProjectFieldInput" placeholder="宽 m" />
-              <input class="project-form-control" type="digit" value="{{projectForm.roomHeightText}}" data-field="roomHeightText" bindinput="onProjectFieldInput" placeholder="高 m" />
+              <view class="project-dimension"><text>长</text><input class="project-form-control" type="digit" value="{{projectForm.roomLengthText}}" data-field="roomLengthText" bindinput="onProjectFieldInput" aria-label="场地长度，单位米" /></view>
+              <view class="project-dimension"><text>宽</text><input class="project-form-control" type="digit" value="{{projectForm.roomWidthText}}" data-field="roomWidthText" bindinput="onProjectFieldInput" aria-label="场地宽度，单位米" /></view>
+              <view class="project-dimension"><text>高</text><input class="project-form-control" type="digit" value="{{projectForm.roomHeightText}}" data-field="roomHeightText" bindinput="onProjectFieldInput" aria-label="场地高度，单位米" /></view>
             </view>
           </view>
           <view class="project-form-field">
@@ -62,12 +62,16 @@
                 <view class="interior-updated">最近更新 · {{project.timeText}}</view>
               </view>
               <view class="interior-hero-actions">
-                <button class="interior-report-button" disabled="{{workspaceError}}" bindtap="openProjectReport">
-                  <text class="interior-report-icon">▤</text><text>项目报告</text>
-                </button>
+                <button class="interior-report-button" disabled="{{workspaceError}}" bindtap="openProjectReport">项目报告</button>
                 <button class="interior-menu-button" aria-label="项目管理" disabled="{{workspaceError}}" bindtap="openManagementMenu">•••</button>
               </view>
             </view>
+          </view>
+
+          <view class="interior-search-wrap">
+            <view class="interior-search-icon" aria-hidden="true"></view>
+            <input class="interior-search-input" value="{{projectSearchText}}" placeholder="搜索项目内容" placeholder-class="interior-search-placeholder" confirm-type="search" bindinput="onProjectSearchInput" />
+            <text wx:if="{{projectSearchText}}" class="interior-search-clear" aria-role="button" bindtap="clearProjectSearch">清除</text>
           </view>
 
           <view class="interior-filter-row">
@@ -80,12 +84,6 @@
             </view>
           </view>
 
-          <view class="interior-search-wrap">
-            <text class="interior-search-icon">⌕</text>
-            <input class="interior-search-input" value="{{projectSearchText}}" placeholder="搜索项目内容" confirm-type="search" bindinput="onProjectSearchInput" />
-            <text wx:if="{{projectSearchText}}" class="interior-search-clear" bindtap="clearProjectSearch">清除</text>
-          </view>
-
           <view wx:if="{{project.notes}}" class="interior-project-notes"><view class="interior-project-notes-label">现场备注</view><view class="interior-project-notes-copy">{{project.notes}}</view></view>
 
           <view wx:if="{{showCalculations && recordGroups.length}}" class="interior-section">
@@ -93,45 +91,70 @@
               <view class="interior-section-title">计算记录</view>
               <view class="interior-section-count">{{visibleRecordCount}} 条</view>
             </view>
-            <view wx:for="{{recordGroups}}" wx:key="module" wx:for-item="group" class="interior-record-group">
-              <view class="interior-group-heading">
-                <view class="interior-group-title">{{group.label}}</view>
-                <view class="interior-group-count">{{group.records.length}}</view>
-              </view>
-              <view wx:for="{{group.records}}" wx:key="id" wx:for-item="record" class="interior-swipe-row {{record.swipeOpen ? 'interior-swipe-row-open' : ''}} {{record.swipeDragging ? 'interior-swipe-row-dragging' : ''}}" data-swipe-type="record" data-swipe-id="{{record.id}}" bindtouchstart="onProjectSwipeStart" bindtouchmove="onProjectSwipeMove" bindtouchend="onProjectSwipeEnd" bindtouchcancel="onProjectSwipeCancel">
-                <view aria-role="button" wx:if="{{record.swipeOpen || (record.swipeDragging && record.swipeOffset < 0)}}" class="interior-swipe-delete" aria-label="从本项目移除{{record.title}}" data-swipe-type="record" data-swipe-id="{{record.id}}" catchtap="onProjectSwipeDelete"><text class="interior-swipe-label">移除</text></view>
-                <view class="interior-item interior-record-item interior-swipe-content" hover-class="interior-swipe-pressed" style="transform:translateX({{record.swipeOffset}}px);" data-id="{{record.id}}" bindtap="onProjectItemTap">
-                  <view class="interior-record-symbol">↗</view>
-                  <view class="interior-item-copy">
-                    <view class="interior-item-title-row">
-                      <view class="interior-item-title">{{record.title}}</view>
-                      <view class="interior-module-chip">{{record.moduleLabel}}</view>
+            <view class="interior-list">
+              <view wx:for="{{recordGroups}}" wx:key="module" wx:for-item="group" class="interior-record-group">
+                <view wx:if="{{group.records.length > 1}}" class="interior-group-heading">
+                  <view class="interior-group-title">{{group.label}}</view>
+                  <view class="interior-group-count">{{group.records.length}} 条</view>
+                </view>
+                <view wx:for="{{group.records}}" wx:key="id" wx:for-item="record" class="interior-swipe-row {{record.swipeOpen ? 'interior-swipe-row-open' : ''}} {{record.swipeDragging ? 'interior-swipe-row-dragging' : ''}}" data-swipe-type="record" data-swipe-id="{{record.id}}" bindtouchstart="onProjectSwipeStart" bindtouchmove="onProjectSwipeMove" bindtouchend="onProjectSwipeEnd" bindtouchcancel="onProjectSwipeCancel">
+                  <view aria-role="button" wx:if="{{record.swipeOpen || (record.swipeDragging && record.swipeOffset < 0)}}" class="interior-swipe-delete" aria-label="从本项目移除{{record.title}}" data-swipe-type="record" data-swipe-id="{{record.id}}" catchtap="onProjectSwipeDelete"><text class="interior-swipe-label">移除</text></view>
+                  <view class="interior-item interior-record-item interior-swipe-content" hover-class="interior-swipe-pressed" style="transform:translateX({{record.swipeOffset}}px);" data-id="{{record.id}}" bindtap="onProjectItemTap">
+                    <view class="interior-item-copy">
+                      <view class="interior-item-title-row">
+                        <view class="interior-item-title">{{record.title}}</view>
+                        <view class="interior-item-time">{{record.timeText}}</view>
+                        <view class="interior-chevron" aria-hidden="true"></view>
+                      </view>
+                      <view wx:if="{{group.records.length === 1 || record.summary}}" class="interior-item-subtitle"><text wx:if="{{group.records.length === 1}}" class="interior-module-chip">{{record.moduleLabel}}{{record.summary ? ' · ' : ''}}</text>{{record.summary}}</view>
+                      <view wx:if="{{record.projectNote}}" class="interior-item-subtitle interior-item-note">{{record.projectNote}}</view>
                     </view>
-                    <view wx:if="{{record.summary}}" class="interior-item-subtitle">{{record.summary}}</view>
-                    <view wx:if="{{record.projectNote}}" class="interior-item-subtitle interior-item-note">{{record.projectNote}}</view>
-                    <view class="interior-item-time">{{record.timeText}}</view>
                   </view>
-                  <view class="interior-chevron">›</view>
                 </view>
               </view>
             </view>
           </view>
 
-          <view wx:if="{{showWiring}}" class="interior-section">
+          <view wx:if="{{showWiring}}" class="interior-section wire-section">
             <view class="interior-section-heading">
               <view class="interior-section-title">通道与线缆</view>
-              <view class="interior-section-count">{{wiringLines.length}} 条</view>
+              <view wx:if="{{wiringPendingOnly}}" class="wire-count">{{wiringLines.length}} 条待核对</view>
+              <view wx:elif="{{hasProjectSearch}}" class="wire-count">{{wiringLines.length}} 条</view>
+              <button wx:if="{{wiringPendingCount || wiringPendingOnly}}" class="interior-quiet-button wire-filter" aria-pressed="{{wiringPendingOnly}}" aria-label="{{wiringPendingOnly ? '显示全部线路' : '只看待核对的 ' + wiringPendingCount + ' 条线路'}}" bindtap="toggleWiringPending">{{wiringPendingOnly ? '显示全部' : wiringPendingCount + ' 条待核对'}}</button>
+              <view wx:else class="wire-count">全部已核对</view>
             </view>
-            <view wx:for="{{wiringLines}}" wx:key="id" class="interior-swipe-row {{item.swipeOpen ? 'interior-swipe-row-open' : ''}} {{item.swipeDragging ? 'interior-swipe-row-dragging' : ''}}" data-swipe-type="line" data-swipe-id="{{item.id}}" bindtouchstart="onProjectSwipeStart" bindtouchmove="onProjectSwipeMove" bindtouchend="onProjectSwipeEnd" bindtouchcancel="onProjectSwipeCancel">
-              <view aria-role="button" wx:if="{{item.swipeOpen || (item.swipeDragging && item.swipeOffset < 0)}}" class="interior-swipe-delete" aria-label="删除线路{{item.displayTitle}}" data-swipe-type="line" data-swipe-id="{{item.id}}" catchtap="onProjectSwipeDelete"><text class="interior-swipe-label">删除</text></view>
-              <view class="interior-item interior-swipe-content" hover-class="interior-swipe-pressed" style="transform:translateX({{item.swipeOffset}}px);" data-id="{{item.id}}" bindtap="openProjectWiring">
-                <view class="interior-kind-symbol interior-kind-wiring">⌁</view>
-                <view class="interior-item-copy">
-                  <view class="interior-item-title">{{item.displayTitle}}</view>
-                  <view class="interior-item-subtitle">{{item.endpointSummary}}</view>
-                  <view class="interior-item-time">{{item.materialSummary}}</view>
+            <view wx:if="{{!wiringLines.length}}" class="wire-empty">没有匹配的待核对线路</view>
+            <view wx:for="{{wiringLines}}" wx:key="id" class="wire-row {{item.heading ? 'wire-start' : ''}}">
+              <view wx:if="{{item.heading}}" class="wire-heading {{collapsedWiring[item.groupId] ? 'wire-closed' : ''}}" aria-role="button" aria-expanded="{{!collapsedWiring[item.groupId]}}" hover-class="interior-swipe-pressed" data-id="{{item.groupId}}" bindtap="toggleWiringGroup">
+                <view class="wire-title">
+                  <view class="wire-route">
+                    <text>{{item.heading.from}}</text>
+                    <text wx:if="{{item.heading.to}}">→ {{item.heading.to}}</text>
+                  </view>
+                  <text class="wire-count">{{item.heading.count}} 条</text>
+                  <view class="interior-chevron" aria-hidden="true"></view>
                 </view>
-                <view class="interior-chevron">›</view>
+                <view wx:if="{{item.heading.spec}}" class="wire-spec">{{item.heading.spec}}</view>
+              </view>
+              <view wx:if="{{!collapsedWiring[item.groupId]}}" class="interior-swipe-row {{item.last ? 'wire-last' : ''}} {{item.swipeOpen ? 'interior-swipe-row-open' : ''}} {{item.swipeDragging ? 'interior-swipe-row-dragging' : ''}}" data-swipe-type="line" data-swipe-id="{{item.id}}" bindtouchstart="onProjectSwipeStart" bindtouchmove="onProjectSwipeMove" bindtouchend="onProjectSwipeEnd" bindtouchcancel="onProjectSwipeCancel">
+                <view aria-role="button" wx:if="{{item.swipeOpen || (item.swipeDragging && item.swipeOffset < 0)}}" class="interior-swipe-delete" aria-label="删除线路{{item.displayTitle}}" data-swipe-type="line" data-swipe-id="{{item.id}}" catchtap="onProjectSwipeDelete"><text class="interior-swipe-label">删除</text></view>
+                <view class="wire-line interior-swipe-content" aria-role="button" aria-label="{{item.displayTitle}}，{{item.endpointSummary}}，{{item.materialSummary}}" hover-class="interior-swipe-pressed" style="transform:translateX({{item.swipeOffset}}px);" data-id="{{item.id}}" bindtap="openProjectWiring">
+                  <view class="wire-entry">
+                    <text class="wire-no">{{item.displayTitle}}</text>
+                    <view class="wire-ports">
+                      <text>{{item.fromPort}}</text>
+                      <view class="wire-arrow" aria-hidden="true"></view>
+                      <text>{{item.toPort}}</text>
+                    </view>
+                    <text wx:if="{{!item.long}}" class="wire-len">{{item.lengthText ? item.lengthText + ' m' : '—'}}</text>
+                    <text class="wire-status {{item.checked ? '' : 'wire-wait'}}">{{item.checked ? '已核对' : '待核对'}}</text>
+                    <view class="interior-chevron" aria-hidden="true"></view>
+                  </view>
+                  <view wx:if="{{item.spec || (item.long && item.lengthText)}}" class="wire-info">
+                    <text>{{item.spec}}</text>
+                    <text wx:if="{{item.long && item.lengthText}}" class="wire-distance">{{item.lengthText}} m</text>
+                  </view>
+                </view>
               </view>
             </view>
           </view>
@@ -145,16 +168,15 @@
             <button wx:if="{{project.lightingSummaryError}}" class="interior-quiet-button interior-lighting-address interior-lighting-error-address" disabled="{{workspaceError}}" aria-label="打开灯具编址" catchtap="openProjectLightingAddress">灯具编址</button>
             <view wx:else class="interior-item interior-lighting-summary">
               <view aria-role="button" aria-label="查看灯位图，共{{project.lightingFixtureCount}}台灯具，已布置{{project.lightingPlacedCount}}台，舞台地面{{project.lightingGroundCount}}台" aria-disabled="{{workspaceError}}" class="interior-lighting-summary-main" hover-class="interior-swipe-pressed" bindtap="openProjectLighting">
-                <view class="interior-kind-symbol interior-kind-lighting">✳</view>
                 <view class="interior-item-copy">
                   <view class="interior-item-title">查看灯位图</view>
                   <view class="interior-item-subtitle">已布置 {{project.lightingPlacedCount}} / {{project.lightingFixtureCount}} 台</view>
-                  <view wx:if="{{project.lightingGroundCount}}" class="interior-item-time">含舞台地面灯 {{project.lightingGroundCount}} 台</view>
-                  <view wx:if="{{hasProjectSearch && matchedLightingFixtureCount}}" class="interior-item-time">搜索匹配 {{matchedLightingFixtureCount}} 台</view>
+                  <view wx:if="{{project.lightingGroundCount}}" class="interior-item-material">含舞台地面灯 {{project.lightingGroundCount}} 台</view>
+                  <view wx:if="{{hasProjectSearch && matchedLightingFixtureCount}}" class="interior-item-material">搜索匹配 {{matchedLightingFixtureCount}} 台</view>
                 </view>
-                <view class="interior-chevron">›</view>
+                <view class="interior-chevron" aria-hidden="true"></view>
               </view>
-              <button class="interior-quiet-button interior-lighting-address" disabled="{{workspaceError}}" aria-label="打开灯具编址" catchtap="openProjectLightingAddress"><text>灯具编址</text><text class="interior-chevron">›</text></button>
+              <button class="interior-quiet-button interior-lighting-address" disabled="{{workspaceError}}" aria-label="打开灯具编址" catchtap="openProjectLightingAddress"><text>灯具编址</text><view class="interior-chevron" aria-hidden="true"></view></button>
             </view>
           </view>
 

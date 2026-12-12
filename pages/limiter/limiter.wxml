@@ -1,12 +1,13 @@
 <view class="page-root page-scroll {{calculationState === 'invalid' ? 'page-root-validation' : ''}}">
   <view class="result-pane">
-    <view class="action-rail">
-      <button class="action-button" aria-label="重置本次计算" disabled="{{!canReset}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
-      <button class="action-button" aria-label="分享结果图片" disabled="{{!hasValidResult}}" bindtap="openSharePreview"><view class="action-icon icon-share"><view class="icon-share-box"></view></view></button>
-      <button class="action-button" aria-label="收藏当前配置" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
-      <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
-    </view>
-    <view class="result-card">
+    <view class="result-card" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
+      <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
+      <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{hasValidResult ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
+        <button class="action-button" aria-label="重置本次计算" disabled="{{!canReset}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
+        <button class="action-button" aria-label="分享结果图片" disabled="{{!hasValidResult}}" bindtap="openSharePreview"><view class="action-icon icon-share"><view class="icon-share-box"></view></view></button>
+        <button class="action-button" aria-label="收藏当前配置" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
+        <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
+      </view>
     <view class="result-heading">
       <view wx:if="{{hasValidResult}}" class="output-status result-success-status">{{outputStatus}}</view>
       <view class="threshold-copy">

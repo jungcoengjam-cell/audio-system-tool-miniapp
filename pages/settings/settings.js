@@ -59,16 +59,12 @@ Page({
       confirmText: '恢复默认',
       success: ({ confirm }) => {
         if (!confirm) return
-        try {
-          for (const key of TOOL_PREFERENCE_KEYS) {
-            if (!removePreferences(key)) throw new Error('remove preferences failed')
-          }
-          if (!resetToolVisibility()) throw new Error('reset visibility failed')
-          this.refreshToolVisibility()
+        const reset = TOOL_PREFERENCE_KEYS.every(removePreferences) && resetToolVisibility()
+        this.refreshToolVisibility()
+        if (reset) {
           vibrate('medium')
           wx.showToast({ title: '已恢复默认', icon: 'success' })
-        } catch (error) {
-          this.refreshToolVisibility()
+        } else {
           wx.showToast({ title: '部分设置未恢复，请重试', icon: 'none' })
         }
       },

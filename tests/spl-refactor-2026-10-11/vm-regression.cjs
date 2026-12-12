@@ -667,15 +667,15 @@ function testSPLSharePreviewUsesScrollableImageContract() {
   })
 }
 
-function testResultTabLifecycleAndOverlayGuards() {
+function testResultNotesAndOverlayGuards() {
   withSession(({ page, platform }) => {
-    const tap = (tab) => page.onResultTabTap({ currentTarget: { dataset: { tab } } })
+    const tap = () => page.toggleResultNotes()
     const resultIdentity = page.data.result
     const recordPayload = page.getRecordPayload()
     const reportSignature = page.getResultReportSignature()
     const reportCache = {
       signature: reportSignature,
-      imagePath: '/tmp/tab-protected-spl-report.png',
+      imagePath: '/tmp/notes-protected-spl-report.png',
       canvasHeight: 1432,
       previewVisible: true,
     }
@@ -691,117 +691,163 @@ function testResultTabLifecycleAndOverlayGuards() {
     const preferenceWriteCount = platform.writeLog.filter((entry) => entry.key === PREFERENCE_KEY).length
     const vibrationStart = platform.vibrationLog.length
 
-    assert.equal(page.data.resultTab, 'spl', 'the first usable result opens on the SPL tab')
-    assert.equal(tap('spl'), false, 'tapping the active tab is ignored')
-    assert.equal(tap('unknown'), false, 'unknown tab keys are ignored')
-    assert.equal(tap(undefined), false, 'missing tab keys are ignored')
-    assert.equal(platform.vibrationLog.length, vibrationStart, 'same and invalid tab taps do not vibrate')
-
-    assert.equal(tap('distance'), true)
-    assert.equal(page.data.resultTab, 'distance')
-    assert.deepEqual(platform.vibrationLog.slice(vibrationStart), [{ type: 'light' }],
-      'an accepted tab switch gives one light haptic')
-    assert.equal(tap('distance'), false, 'repeated taps on the selected tab do not transition')
-    assert.equal(tap('reference'), true)
-    assert.equal(tap('spl'), true)
+    assert.equal(page.data.notesExpanded, false)
+    page.toggleResultActions()
+    platform.clock.tick(2999)
+    assert.equal(page.data.resultActionsVisible, true)
+    platform.clock.tick(1)
+    assert.equal(page.data.resultActionsVisible, false, 'the floating controls hide after three seconds')
+    page.toggleResultActions()
+    assert.equal(tap(), true)
+    assert.equal(page.data.notesExpanded, true)
+    assert.equal(page.data.resultActionsVisible, false, 'expanding notes dismisses the floating controls')
+    assert.deepEqual(platform.vibrationLog.slice(vibrationStart), [{ type: 'light' }])
+    assert.equal(tap(), true)
+    assert.equal(page.data.notesExpanded, false)
+    assert.equal(tap(), true)
+    assert.equal(page.data.notesExpanded, true)
     assert.deepEqual(platform.vibrationLog.slice(vibrationStart), [
       { type: 'light' }, { type: 'light' }, { type: 'light' },
     ])
-    assert.equal(page.data.result, resultIdentity, 'tab changes do not recalculate or replace the result')
-    assert.deepEqual(page.getRecordPayload(), recordPayload, 'tab changes leave the record payload unchanged')
-    assert.equal(page.getResultReportSignature(), reportSignature, 'tab changes leave the export signature unchanged')
-    assert.deepEqual(page.getPreferences(), preferences, 'tab changes do not alter input preferences')
-    assert.deepEqual(platform.storage.get(PREFERENCE_KEY), storedPreferences, 'tab changes do not write preference state')
-    assert.deepEqual(platform.storage.get(RECORDS_KEY), storedRecords, 'tab changes do not alter saved records')
+    assert.equal(page.data.result, resultIdentity, 'notes toggles do not recalculate or replace the result')
+    assert.deepEqual(page.getRecordPayload(), recordPayload, 'notes toggles leave the record payload unchanged')
+    assert.equal(page.getResultReportSignature(), reportSignature, 'notes toggles leave the export signature unchanged')
+    assert.deepEqual(page.getPreferences(), preferences, 'notes toggles do not alter input preferences')
+    assert.deepEqual(platform.storage.get(PREFERENCE_KEY), storedPreferences, 'notes toggles do not write preference state')
+    assert.deepEqual(platform.storage.get(RECORDS_KEY), storedRecords, 'notes toggles do not alter saved records')
     assert.equal(platform.writeLog.filter((entry) => entry.key === PREFERENCE_KEY).length, preferenceWriteCount,
-      'tab changes do not call the preference writer')
+      'notes toggles do not call the preference writer')
     assert.deepEqual({
       signature: page.resultReportSignature,
       imagePath: page.data.resultReportImagePath,
       canvasHeight: page.data.resultReportCanvasHeight,
       previewVisible: page.data.resultReportPreviewVisible,
-    }, reportCache, 'tab changes preserve an existing report signature, image cache, height and preview state')
+    }, reportCache, 'notes toggles preserve an existing report signature, image cache, height and preview state')
 
     for (const overlay of [
       'selectorVisible', 'shareSheetVisible', 'shareSheetClosing', 'projectSheetVisible', 'projectSheetClosing',
     ]) {
       page.setData({ [overlay]: true })
       const before = platform.vibrationLog.length
-      assert.equal(tap('distance'), false, `tab switching is blocked while ${overlay} is active`)
+      assert.equal(tap(), false, `toggling notes is blocked while ${overlay} is active`)
       assert.equal(platform.vibrationLog.length, before, `blocked ${overlay} tap does not vibrate`)
       page.setData({ [overlay]: false })
     }
 
     page.onDistanceInput({ detail: { value: '5' } })
-    assert.equal(page.data.resultTab, 'spl', 'an input revision immediately returns to the primary result tab')
     assert.equal(page.data.isCalculationPending, true)
     const pendingVibrations = platform.vibrationLog.length
-    assert.equal(tap('reference'), false, 'tab switching is blocked during a pending recalculation')
+    assert.equal(tap(), false, 'notes cannot change during a pending recalculation')
     assert.equal(platform.vibrationLog.length, pendingVibrations)
     page.onDistanceBlur()
     assert.equal(page.data.result.distanceMeters, 5)
-    assert.equal(page.data.resultTab, 'spl')
+    assert.equal(page.data.notesExpanded, true, 'changing distance updates open notes in place')
+    assert.equal(tap(), true)
+    assert.equal(page.data.notesExpanded, false)
 
     page.onDistanceInput({ detail: { value: '0' } })
     page.onDistanceBlur()
     assert.equal(page.data.result, null)
     assert.equal(page.data.canUseResultActions, false)
-    assert.equal(tap('distance'), false, 'invalid results cannot expose a stale distance pane')
-    assert.equal(page.data.resultTab, 'spl')
+    assert.equal(tap(), false, 'invalid results cannot expose stale notes')
+    assert.equal(page.data.notesExpanded, false)
 
     page.onDistanceInput({ detail: { value: '6' } })
     page.onDistanceBlur()
-    assert.equal(tap('reference'), true)
+    assert.equal(tap(), true)
     page._pageVisible = false
     const hiddenVibrations = platform.vibrationLog.length
-    assert.equal(tap('distance'), false, 'hidden pages cannot transition result tabs')
+    assert.equal(tap(), false, 'hidden pages cannot toggle notes')
     assert.equal(platform.vibrationLog.length, hiddenVibrations)
     page.onHide()
-    assert.equal(page.data.resultTab, 'spl', 'ordinary page hide returns the selected tab to SPL')
+    assert.equal(page.data.notesExpanded, false, 'ordinary page hide collapses the notes')
     page.onShow()
-    assert.equal(page.data.resultTab, 'spl', 'showing the page does not restore a stale tab selection')
-    assert.equal(tap('distance'), true)
+    assert.equal(page.data.notesExpanded, false, 'showing the page does not expand the notes again')
+    assert.equal(tap(), true)
     page.onUnload()
     const afterUnloadVibrations = platform.vibrationLog.length
-    assert.equal(tap('reference'), false, 'unloaded pages cannot transition result tabs')
+    assert.equal(tap(), false, 'unloaded pages cannot toggle notes')
     assert.equal(platform.vibrationLog.length, afterUnloadVibrations)
   })
 
   withSession(({ page, platform }) => {
-    page.onResultTabTap({ currentTarget: { dataset: { tab: 'distance' } } })
-    assert.equal(page.data.resultTab, 'distance')
+    page.toggleResultNotes()
+    assert.equal(page.data.notesExpanded, true)
     assert.equal(page.requestReset(), true)
     assert.equal(platform.modalLog.length, 0, 'reset returns directly without a confirmation modal')
-    assert.equal(page.data.resultTab, 'spl', 'reset returns to the default tab')
+    assert.equal(page.data.notesExpanded, false, 'reset collapses the notes')
     assert.equal(page.data.result, null)
     page.onUnload()
 
     const reopened = createPage(loadPageDefinition())
     reopened.onLoad()
     reopened.onShow()
-    assert.equal(reopened.data.resultTab, 'spl', 'an explicit blank preference reopens on the default result tab')
-    assert.equal(reopened.data.result, null, 'tab selection does not restore or synthesize blank-result inputs')
+    assert.equal(reopened.data.notesExpanded, false, 'an explicit blank preference reopens with notes collapsed')
+    assert.equal(reopened.data.result, null, 'opening notes does not restore or synthesize blank-result inputs')
     assert.deepEqual(reopened.getPreferences(), EMPTY_PREFERENCES)
     reopened.onUnload()
   })
 
   withSession(({ page }) => {
-    page.onResultTabTap({ currentTarget: { dataset: { tab: 'distance' } } })
+    page.toggleResultNotes()
     page.onHide()
-    assert.equal(page.data.resultTab, 'spl', 'ordinary hide silently resets a non-default result tab')
+    assert.equal(page.data.notesExpanded, false, 'ordinary hide collapses the notes')
     page.onShow()
-    assert.equal(page.data.resultTab, 'spl')
-    page.onResultTabTap({ currentTarget: { dataset: { tab: 'reference' } } })
+    assert.equal(page.data.notesExpanded, false)
+    page.toggleResultNotes()
     page.onUnload()
 
     const reopened = createPage(loadPageDefinition())
     reopened.onLoad()
     reopened.onShow()
-    assert.equal(reopened.data.resultTab, 'spl', 'a normal page re-entry begins on the default result tab')
-    assert.equal(reopened.data.result.distanceMeters, 4, 'tab state is not persisted with otherwise-default inputs')
+    assert.equal(reopened.data.notesExpanded, false, 'a normal page re-entry begins with notes collapsed')
+    assert.equal(reopened.data.result.distanceMeters, 4, 'expanded notes are not persisted with otherwise-default inputs')
     reopened.onUnload()
   })
 }
+
+function testDistanceCurveAndReferences() {
+  withSession(({ page }) => {
+    const result = page.data.result
+    assert.equal(result.soundScene, '现场演出扩声')
+    assert.equal(result.hasCustomPoint, false)
+    assert.deepEqual(result.plotPoints.map(p => p.distanceMeters), [1, 2, 4, 8, 12, 16, 20])
+    assert.deepEqual(result.plotPoints.map(p => p.spl), result.distanceRows.map(row => row.spl))
+    assert.equal(result.plotPoints[0].spl, result.oneMeterSpl)
+    assert.equal(result.plotPoints[0].x, 0)
+    assert.equal(result.plotPoints[0].y, 0)
+    assert.equal(result.plotPoints[6].x, 100)
+    assert.equal(result.plotPoints[6].y, 100)
+    assert.equal(result.plotPoints[2].isSelected, true)
+    assert.ok(result.plotPoints.every(p => p.showTick && p.standard))
+
+    page.onCountPickerChange({ detail: { value: 4 } })
+    for (const [distance, showTick] of [[6.5, true], [4.01, false], [18.4, false]]) {
+      page.onDistanceInput({ detail: { value: String(distance) } })
+      page.onDistanceBlur()
+      const { plotPoints, hasCustomPoint, selectedSpl } = page.data.result
+      assert.equal(plotPoints.length, 8)
+      assert.equal(hasCustomPoint, true)
+      const current = plotPoints.find(p => p.isSelected)
+      assert.equal(current.distanceMeters, distance)
+      assert.equal(current.spl, selectedSpl)
+      assert.equal(current.showTick, showTick)
+      assert.equal(current.standard, false)
+      approx(current.x, 100 * (distance - 1) / 19)
+      approx(current.y, 100 * Math.log10(distance) / Math.log10(20))
+      if (distance === 6.5) assert.equal(current.spl, 109.5)
+    }
+    page.onDistanceInput({ detail: { value: '1000' } })
+    page.onDistanceBlur()
+    const far = page.data.result
+    assert.equal(far.hasCustomPoint, false)
+    assert.equal(far.plotPoints.length, 7)
+    assert.ok(far.plotPoints.every(p => p.standard && !p.isSelected))
+    assert.equal(far.distanceRows.find(r => r.isSelected).spl, far.selectedSpl)
+    assert.equal(far.soundScene, '会议发言或演讲')
+  })
+}
+
 
 function testSPLHighCountAndDistanceRowsRemainUnchanged() {
   withSession(({ page }) => {
@@ -859,7 +905,8 @@ const tests = [
   testProjectSaveFailureIsAtomic,
   testReportLifecycleAndLateCallbacks,
   testSPLSharePreviewUsesScrollableImageContract,
-  testResultTabLifecycleAndOverlayGuards,
+  testResultNotesAndOverlayGuards,
+  testDistanceCurveAndReferences,
   testSPLHighCountAndDistanceRowsRemainUnchanged,
 ]
 

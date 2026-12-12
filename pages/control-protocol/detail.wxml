@@ -11,7 +11,7 @@
       <view class="device-header">
         <view class="device-photo-touch" wx:if="{{mainPhoto && !mainPhoto.imageFailed}}" data-path="{{mainPhoto.path}}" bindtap="previewPhoto">
           <image class="device-photo" src="{{mainPhoto.path}}" mode="aspectFit" data-path="{{mainPhoto.path}}" binderror="onPhotoError" />
-          <view class="photo-zoom-mark" data-path="{{mainPhoto.path}}" catchtap="previewPhoto" aria-label="查看原图">⌕</view>
+          <view class="photo-zoom-mark" data-path="{{mainPhoto.path}}" catchtap="previewPhoto" aria-label="放大预览图">⌕</view>
         </view>
         <view wx:elif="{{mainPhoto}}" class="device-photo-failed" data-path="{{mainPhoto.path}}" catchtap="retryPhoto">
           <view class="photo-missing-mark">▧</view>
@@ -48,10 +48,15 @@
       <view wx:if="{{manualTransport && manualTransport.id == 'udp' && manualTransport.requiresDeviceMac}}" class="mac-input-card">
         <view class="mac-input-label">现场控制器 MAC 地址</view>
         <view class="mac-input-row">
-          <input class="mac-input" value="{{deviceMacInput}}" maxlength="12" placeholder="输入12位十六进制字符" confirm-type="done" bindinput="onDeviceMacInput" />
+          <input class="mac-input" aria-label="现场控制器 MAC 地址，12 位十六进制" value="{{deviceMacInput}}" maxlength="12" placeholder="输入12位十六进制字符" confirm-type="done" bindinput="onDeviceMacInput" />
           <button class="mac-clear" bindtap="clearDeviceMac">清空</button>
         </view>
         <view wx:if="{{deviceMacValid}}" class="mac-input-hint">{{deviceMacFormatted}}</view>
+        <view wx:elif="{{deviceMacInput.length === 12}}" class="mac-input-hint mac-error" role="alert">请检查字符。仅限 0–9 和 A–F，不含分隔符。</view>
+        <view wx:else class="mac-input-hint">
+          <text>输入 12 位 0–9 或 A–F 后可复制指令</text>
+          <text class="mac-progress">{{deviceMacInput.length}} / 12</text>
+        </view>
       </view>
 
       <view wx:if="{{manual}}" class="commands-section">
@@ -151,7 +156,7 @@
           <image wx:if="{{item.photoPath && !item.imageFailed}}" class="directory-photo" src="{{item.photoPath}}" mode="aspectFit" lazy-load data-key="{{item.key}}" binderror="onDirectoryPhotoError" />
           <view wx:elif="{{item.photoPath}}" class="directory-photo-failed" data-key="{{item.key}}" catchtap="retryDirectoryPhoto">照片加载失败<text>点此重试</text></view>
           <view wx:else class="directory-photo-failed">暂无照片</view>
-          <view wx:if="{{item.photoPath && !item.imageFailed}}" class="directory-zoom-mark" data-path="{{item.photoPath}}" catchtap="previewDirectoryPhoto" aria-label="查看原图">⌕</view>
+          <view wx:if="{{item.photoPath && !item.imageFailed}}" class="directory-zoom-mark" data-path="{{item.photoPath}}" catchtap="previewDirectoryPhoto" aria-label="放大预览图">⌕</view>
         </view>
         <view class="directory-copy" data-type="{{item.type}}" data-id="{{item.id}}" bindtap="selectDevice">
           <view class="directory-title device-picker-item-title">{{item.title}}</view>

@@ -2,7 +2,6 @@
 
 const {
   getModuleMetadata,
-  getProjects,
   getWorkspaceSnapshot,
   removeFavorite,
 } = require('../../utils/records')
@@ -147,7 +146,7 @@ Page({
     wx.showModal({
       title: '移入回收站？',
       content: '收藏快照会从常用列表移出，之后仍可在回收站还原。项目计算记录不会受影响。',
-      confirmText: '移入回收站',
+      confirmText: '移入',
       cancelText: '取消',
       success: ({ confirm }) => {
         if (!confirm) return
@@ -158,6 +157,7 @@ Page({
         if (this._pageVisible && !this._unloaded && this.data.favorite?.id === favorite.id) vibrate('medium')
         wx.navigateBack()
       },
+      fail: () => wx.showToast({ title: '无法打开移除确认弹窗，请重试', icon: 'none' }),
     })
   },
 })

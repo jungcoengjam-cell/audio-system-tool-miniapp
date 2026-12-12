@@ -84,6 +84,8 @@ for (const tool of BASIS_TOOLS) {
     const source = presentation.quick.parameters.find((parameter) => parameter.label === row.label)
     assert.ok(source, `${tool.id} retains the original parameter label`)
     assert.equal(joinRows(row.valueRows), source.value, `${tool.id} ${row.label} value is unchanged`)
+    assert.equal(row.numeric, Number.isFinite(Number(source.value.replace('−', '-'))),
+      `${tool.id} ${row.label} only a standalone number is right-aligned`)
   }
 
   const allFormulaSegments = [
@@ -113,8 +115,22 @@ assert.ok(wxml.includes('class="basis-equation-box basis-copy-flow"'), 'quick fo
 assert.ok(wxml.includes('data-basis-formula-id="{{segment.id}}"'), 'formula spans expose stable IDs for visual checks')
 assert.ok(wxml.includes('aria-label="{{segment.text}}"') && wxml.includes('{{segment.displayText}}'),
   'formula display uses only a soft-break copy while its accessible label keeps the source text')
+const pageStyle = styleDeclarations(wxss, '.basis-detail-page')
+assert.equal(pageStyle['max-width'], '672px', '40 Chinese characters at 16px plus two 16px gutters')
+assert.equal(pageStyle['font-weight'], '400')
+assert.equal(pageStyle['text-align'], 'left')
+assert.equal(styleDeclarations(wxss, '.basis-copy-paragraph+.basis-copy-paragraph')['margin-top'], '8px')
+assert.equal(styleDeclarations(wxss, '.basis-full-field+.basis-full-field')['margin-top'], '32px')
+for (const [selector, size] of [['.basis-detail-title', '25px'], ['.basis-reading-title', '20px'], ['.basis-full-label', '20px']]) {
+  const heading = styleDeclarations(wxss, selector)
+  assert.equal(heading['font-size'], size)
+  assert.equal(heading['font-weight'], '600')
+}
+assert.equal(styleDeclarations(wxss, '.basis-parameter-number')['text-align'], 'right')
+assert.ok(wxml.includes("item.numeric ? 'basis-parameter-number' : ''"))
 const formulaTextStyle = styleDeclarations(wxss, '.basis-formula-text')
-assert.equal(formulaTextStyle['font-size'], '15px', 'formula type stays at least 15px')
+assert.equal(formulaTextStyle['font-size'], '16px')
+assert.equal(formulaTextStyle['font-variant-numeric'], 'tabular-nums')
 assert.match(formulaTextStyle['white-space'] || '', /^(normal|pre-wrap)$/)
 assert.notEqual(formulaTextStyle['min-width'], 'max-content',
   'formula display can use its authored soft-break opportunities within the panel width')
@@ -122,23 +138,23 @@ const formulaFontRules = [...wxss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .filter(([, selector]) => selector.split(',').some((part) => ['.basis-formula-text', '.basis-equation-row'].includes(part.trim())))
   .map(([, , declarations]) => /font-size:\s*([\d.]+)px/.exec(declarations))
   .filter(Boolean)
-assert(formulaFontRules.every(([, size]) => Number(size) >= 15), 'formula typography never drops below 15px at narrow widths')
+assert(formulaFontRules.every(([, size]) => Number(size) >= 16), 'formula typography never drops below 16px at narrow widths')
 const fullCopyStyle = styleDeclarations(wxss, '.basis-full-copy')
 assert.equal(fullCopyStyle.color, 'var(--theme-text)', 'full explanation body copy uses primary text color')
-assert.equal(fullCopyStyle['font-size'], '15px', 'full explanation body copy remains readable at 15px')
+assert.equal(fullCopyStyle['font-size'], '16px', 'full explanation body copy remains readable at 16px')
 assert.equal(fullCopyStyle['line-height'], '1.7', 'full explanation body copy keeps readable line spacing')
 assert.ok(styleDeclarations(wxss, '.basis-full-reference-copy').color === 'var(--theme-text-secondary)'
   && wxml.includes('basis-full-reference-copy" data-basis-field="sourceSummary"'),
   'the complete source summary keeps secondary text styling')
-assert.equal(styleDeclarations(wxss, '.basis-full-label').color, 'var(--theme-accent-text)',
-  'full explanation subheads have a visible accent color hierarchy')
+assert.equal(styleDeclarations(wxss, '.basis-full-label').color, 'var(--theme-text)',
+  'full explanation subheads use the primary text color')
 const referenceStyle = styleDeclarations(wxss, '.basis-reference-copy')
 assert.equal(referenceStyle.color, 'var(--theme-text-secondary)', 'sources and limits use secondary text color')
-assert.equal(referenceStyle['font-size'], '15px', 'sources and limits use readable 15px text')
+assert.equal(referenceStyle['font-size'], '16px', 'sources and limits use readable 16px text')
 assert.equal(referenceStyle['line-height'], '1.7', 'sources and limits keep readable line spacing')
-const equationBoxStyle = styleDeclarations(wxss, '.basis-equation-box')
-assert.match(equationBoxStyle.border || '', /var\(--theme-divider\)/)
-assert.equal(equationBoxStyle.background, 'var(--theme-surface)', 'formula rows keep a visible surface hierarchy')
+assert.equal(styleDeclarations(wxss, '.basis-equation-row+.basis-equation-row')['border-top'],
+  '1px solid var(--theme-divider)', 'formula rows are separated with a thin divider')
+assert.doesNotMatch(wxss, /\.basis-equation-box\s*\{[^}]*(?:border-radius|box-shadow)/)
 for (const tab of ['quick', 'figure', 'full']) {
   const tabMarkup = wxml.split(/\r?\n/).find((line) => line.includes(`data-reading-tab="${tab}"`)) || ''
   const panelMarkup = wxml.split(/\r?\n/).find((line) => line.includes(`data-reading-panel="${tab}"`)) || ''

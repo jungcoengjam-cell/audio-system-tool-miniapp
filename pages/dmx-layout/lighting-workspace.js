@@ -452,7 +452,10 @@ function projectSnapshot() {
 }
 
 function hasSchemeData(scheme) {
-  return Boolean(scheme && (scheme.preferences.groups.length || scheme.legacySideLayout || scheme.layout))
+  if (!scheme) return false
+  const { groups, startAddressText = '1', allocationMode = 'auto' } = scheme.preferences
+  return Boolean(groups.length || scheme.layout || scheme.legacySideLayout
+    || Number(startAddressText) !== 1 || allocationMode !== 'auto')
 }
 
 function addBackup(envelope, contextId, entry, reason) {
@@ -658,15 +661,15 @@ function readLightingWorkspace(contextId) {
     selectedContextId: read.envelope.lastContextId,
     scheme: clone(entry.scheme),
     revision: entry.revision,
-    exists: Boolean(entry.revision || hasSchemeData(entry.scheme)),
+    exists: hasSchemeData(entry.scheme),
     orphan: Boolean(context.orphan),
   }
 }
 
-function getLightingContexts() {
+function getLightingContexts(projects) {
   const read = readEnvelope()
   if (!read.ok) return { ok: false, error: read.error, rows: [], selectedContextId: '' }
-  const snapshot = projectSnapshot()
+  const snapshot = projects === undefined ? projectSnapshot() : { ok: true, projects }
   if (!snapshot.ok) return { ok: false, error: snapshot.error, rows: [], selectedContextId: '' }
   const rows = [
     { id: TEMPORARY_CONTEXT_ID, name: '临时设置', temporary: true, hasLighting: hasSchemeData(read.envelope.contexts[TEMPORARY_CONTEXT_ID]?.scheme) },
@@ -674,20 +677,22 @@ function getLightingContexts() {
       id: project.id,
       name: project.name,
       temporary: false,
-      hasLighting: Boolean(read.envelope.contexts[project.id]?.scheme),
+      hasLighting: hasSchemeData(read.envelope.contexts[project.id]?.scheme),
       revision: read.envelope.contexts[project.id]?.revision || 0,
     })),
   ]
   const selectedProjectExists = read.envelope.lastContextId === TEMPORARY_CONTEXT_ID
     || rows.some((row) => row.id === read.envelope.lastContextId)
   if (!selectedProjectExists && read.envelope.contexts[read.envelope.lastContextId]) {
+    const entry = read.envelope.contexts[read.envelope.lastContextId]
+    const hasLighting = hasSchemeData(entry.scheme)
     rows.push({
       id: read.envelope.lastContextId,
-      name: '已删除项目（灯光数据已保留）',
+      name: hasLighting ? '已删除项目（灯光数据已保留）' : '已删除项目',
       temporary: false,
       orphan: true,
-      hasLighting: true,
-      revision: read.envelope.contexts[read.envelope.lastContextId].revision,
+      hasLighting,
+      revision: entry.revision,
     })
   }
   return { ok: true, error: '', rows, selectedContextId: read.envelope.lastContextId }
@@ -762,7 +767,7 @@ function switchLightingContext(nextContextId, currentScheme, expectedRevision, s
     selectedContextId: nextId,
     scheme: clone(targetEntry.scheme),
     revision: targetEntry.revision,
-    exists: Boolean(targetEntry.revision || hasSchemeData(targetEntry.scheme)),
+    exists: hasSchemeData(targetEntry.scheme),
   }
 }
 
@@ -774,7 +779,7 @@ function saveLightingToProject(projectId, inputScheme, options = {}) {
   const context = getContextEntry(read.envelope, id, true)
   if (!context.ok) return { ok: false, error: context.error }
   const current = context.entry || { revision: 0, scheme: createLightingScheme() }
-  const exists = Boolean(current.revision || hasSchemeData(current.scheme))
+  const exists = hasSchemeData(current.scheme)
   if (exists && options.replace !== true) {
     return { ok: false, error: 'exists', exists: true, revision: current.revision, currentScheme: clone(current.scheme) }
   }

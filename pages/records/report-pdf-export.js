@@ -6,10 +6,16 @@ const {
   MAX_PAGES,
 } = require('./report-pdf')
 
-function byteLengthOf(value) {
-  if (value instanceof ArrayBuffer) return value.byteLength
-  if (ArrayBuffer.isView(value)) return value.byteLength
-  return -1
+const getArrayBufferByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get
+
+function normalizeJpegData(value) {
+  if (ArrayBuffer.isView(value)) return value
+  try {
+    const byteLength = getArrayBufferByteLength.call(value)
+    return new Uint8Array(value, 0, byteLength)
+  } catch (_) {
+    return null
+  }
 }
 
 function canceledError() {
@@ -71,9 +77,10 @@ async function buildReportPdfFile(options = {}) {
         throw new RangeError('报告图片总大小超过 PDF 导出上限。')
       }
       totalJpegBytes += size
-      const data = await readJpeg(jpeg.path)
+      const readData = await readJpeg(jpeg.path)
       assertCurrent()
-      if (byteLengthOf(data) !== size) throw new Error(`第 ${index + 1} 页 JPEG 文件读取不完整。`)
+      const data = normalizeJpegData(readData)
+      if (!data || data.byteLength !== size) throw new Error(`第 ${index + 1} 页 JPEG 文件读取不完整。`)
       jpegPages.push({
         data,
         width: jpeg.width,

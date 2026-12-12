@@ -1,4 +1,5 @@
 const { createGainProjectData, createGainProjectMethods } = require('./gain-project')
+const resultActionMethods = require('../common/result-actions')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishGainModuleLoad = startMeasurement('增益架构/脚本加载')
 const { amplifiers } = require('../../data/equipment')
@@ -22,7 +23,6 @@ const {
   findCatalogModelIndex,
 } = require('../../utils/catalog-selector')
 const {
-  addPageToActiveProject,
   requestEditorLeave,
   saveEditorRecord: saveEditorRecordAction,
   syncPageFavorite,
@@ -384,8 +384,10 @@ const gainProjectMethods = createGainProjectMethods({
 })
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    resultActionsVisible: false,
     amplifierCategories,
     ...buildAmplifierState(-1),
     groupTabs,
@@ -495,6 +497,7 @@ Page({
   },
 
   onHide() {
+    this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
     if (!returningFromPreview) {
@@ -531,6 +534,7 @@ Page({
   },
 
   onUnload() {
+    clearTimeout(this._resultActionsTimer)
     this._pageVisible = false
     this._projectRequestId = (this._projectRequestId || 0) + 1
     this._projectSavePending = false

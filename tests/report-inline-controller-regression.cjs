@@ -349,6 +349,99 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   forceDenseLightingDetails = false
 }
 
+// A checkbox chooses export content. Folding a device pair or changing selection must
+// not change the wiring schedule, another section, or the physical connection status.
+{
+  const { page, selectedIds } = createReportPage()
+  const section = () => page.data.selectionSections.find((entry) => entry.key === 'wiring')
+  const [group] = section().groups
+  const event = (id) => ({ currentTarget: { dataset: { id } } })
+  const original = structuredClone(page.reportSource.schedule)
+  assert.equal(section().groups.length, 1)
+  assert.equal(group.title, '调音台 A → 处理器 A')
+  assert.deepEqual(group.rows.map((row) => row.statusText), ['已核对', '已连接'])
+  page.toggleWiringDetails()
+  page.toggleReportItem(event(group.rows[0].id))
+  assert.equal(section().groups[0].selectedCount, 1)
+  const partial = [...page.data.selectedItemIds]
+  page.toggleWiringGroup(event(group.id))
+  assert.deepEqual(page.data.selectedItemIds, partial)
+  page.toggleWiringGroupSelection(event(group.id))
+  assert.deepEqual(page.data.selectedItemIds, selectedIds, 'a partially selected group becomes fully selected')
+  assert.equal(page.data.collapsedWiring[group.id], true)
+  assert.equal(page.data.includeWiringDetails, true)
+  page.toggleWiringGroupSelection(event(group.id))
+  assert.deepEqual(page.data.selectedItemIds, selectedIds.filter((id) => !id.startsWith('line:')))
+  assert.equal(page.data.includeWiringDetails, false)
+  assert.equal(page.data.canIncludeWiringDetails, false)
+  assert.equal(section().selectedCount, 0)
+  page.toggleWiringGroup(event(group.id))
+  assert(!page.data.collapsedWiring[group.id])
+  assert.deepEqual(page.reportSource.schedule, original)
+}
+
+{
+  const { page } = createReportPage()
+  const [left, right] = page.reportSource.schedule.lines
+  const lines = [
+    left, right,
+    { ...left, purpose: '前区补声', lengthText: '16', notes: '' },
+    { ...left, purpose: '后区补声', lengthText: '16', notes: '' },
+    ...['pending', 'checked'].map((status) => ({
+      ...left, status, fromDevice: '功放 A', toDevice: '主扩音箱', fromDeviceId: '', toDeviceId: '',
+      cableType: 'speaker', spec: '音箱线', connectorA: 'speakon4', connectorB: 'speakon4',
+    })),
+  ].map((line, i) => ({
+    ...line, id: 'test-' + i, code: 'A00' + (i + 1), fromPort: 'OUT ' + (i + 1), toPort: 'IN ' + (i + 1),
+    notes: i === 0 || i === 4 ? '现场核对' + i : '',
+  }))
+  const build = (entries, ids = entries.map((line) => 'line:' + line.id)) => originalBuildReportPayload({
+    ok: true, project: page.reportSource.project, schedule: { ...page.reportSource.schedule, lines: entries },
+  }, ids, [], { includeWiringDetails: true })
+  const full = build(lines)
+  assert.equal(full.pages.length, 1)
+  const body = full.pages[0].lines
+  assert.deepEqual(body.filter((line) => line.style === 'wiring-group').map((line) => line.count), ['4 条', '2 条'])
+  assert.deepEqual(body.find((line) => line.style === 'wiring-summary').statusCounts.map((entry) => entry.text),
+    ['已核对 4', '已连接 1', '待施工 1'])
+  assert.deepEqual(body.filter((line) => line.style === 'wiring-table-row').map((line) => line.columns.code),
+    lines.map((line) => line.code))
+  assert.match(body.find((line) => line.style === 'wiring-materials').text, /4 条 XLR.*2 条 Speakon NL4/)
+  const subset = build(lines, ['line:test-0', 'line:test-3'])
+  assert.equal(subset.selectedSchedule.lines.length, 2)
+  assert(!JSON.stringify([subset.pages, subset.attachments]).includes('现场核对4'))
+  const detail = subset.attachments[0].pages[0].lines
+  const noteIndex = detail.findIndex((line) => line.style === 'wiring-table-note')
+  assert.equal(detail[noteIndex - 1].columns.code, 'A001')
+  assert.equal(detail[noteIndex].text, '现场核对0')
+
+  const mixed = build([lines[0], { ...lines[1], spec: '不同规格', connectorB: 'terminal' },
+    { ...lines[2], fromLocation: '机柜间' },
+    { ...lines[3], fromDeviceId: left.toDeviceId, toDeviceId: left.fromDeviceId }])
+  const printed = mixed.pages.flatMap((sheet) => sheet.lines)
+  assert.equal(printed.filter((line) => line.style === 'wiring-group' && !line.repeated).length, 3)
+  assert.match(printed.find((line) => line.columns?.code === 'A002').extraLines.join(''), /不同规格.*接线端子/)
+
+  const many = Array.from({ length: 200 }, (_, i) => ({
+    ...lines[i % 2], code: 'A' + String(i + 1).padStart(3, '0'), id: 'many-' + i, notes: '检查接线'.repeat(i % 3),
+  }))
+  const paged = build(many)
+  const printedRows = paged.pages.flatMap((sheet) => sheet.lines.filter((line) => line.style === 'wiring-table-row'))
+  assert.deepEqual(printedRows.map((row) => row.cells[0].lines.join('').endsWith('*')),
+    many.map((line) => Boolean(line.notes)), 'a long note index is marked on the affected line numbers')
+  for (const sheets of [paged.pages, paged.attachments[0].pages]) {
+    assert(sheets.length > 1)
+    assert.deepEqual(sheets.flatMap((sheet) => sheet.lines.filter((line) => line.style === 'wiring-table-row')
+      .map((line) => line.columns.code)), many.map((line) => line.code))
+    for (const sheet of sheets) {
+      const heading = sheet.lines.findIndex((line) => line.style === 'wiring-group')
+      assert(heading >= 0 && heading < sheet.lines.findIndex((line) => line.style === 'wiring-table-row'))
+      assert.equal(sheet.height, reportModel.REPORT_A4_PAGE_HEIGHT)
+      assert(sheet.top + sheet.header.height + sheet.lines.reduce((n, line) => n + line.lineHeight, 0) <= sheet.height - 56)
+    }
+  }
+}
+
 // Initial projects with only calculation records keep the previous all-selected flow,
 // and neither attachment is enabled without its corresponding selected content.
 {

@@ -136,40 +136,49 @@
         <view class="settings-section">
           <view class="settings-section-title">场地尺寸</view>
           <view class="dimension-fields">
-            <view class="dimension-field"><text>宽度</text><view class="dimension-input-wrap"><input type="digit" value="{{layoutDraft.stageWidthText}}" data-key="stageWidthText" bindinput="onDraftStageInput"/><text>m</text></view></view>
-            <view class="dimension-field"><text>进深</text><view class="dimension-input-wrap"><input type="digit" value="{{layoutDraft.stageDepthText}}" data-key="stageDepthText" bindinput="onDraftStageInput"/><text>m</text></view></view>
+            <view class="dimension-field"><text>宽度</text><view class="dimension-input-wrap"><input type="digit" aria-label="场地宽度，米" value="{{layoutDraft.stageWidthText}}" data-key="stageWidthText" bindinput="onDraftStageInput"/><text>m</text></view></view>
+            <view class="dimension-field"><text>进深</text><view class="dimension-input-wrap"><input type="digit" aria-label="场地进深，米" value="{{layoutDraft.stageDepthText}}" data-key="stageDepthText" bindinput="onDraftStageInput"/><text>m</text></view></view>
           </view>
           <view class="settings-section-title apron-title">台口 / 观众方向</view>
           <view class="direction-grid">
             <view wx:for="{{draftDirectionOptions}}" wx:key="value" class="direction-choice {{layoutDraft.apronDirection === item.value ? 'direction-choice-active' : ''}}"
+              aria-role="radio" aria-label="台口朝{{item.text}}" aria-checked="{{layoutDraft.apronDirection === item.value}}"
               data-direction="{{item.value}}" bindtap="onDraftDirectionTap"><view class="direction-arrow">{{item.text === '上' ? '↑' : item.text === '下' ? '↓' : item.text === '左' ? '←' : '→'}}</view>{{item.text}}</view>
           </view>
         </view>
 
         <view class="settings-section">
           <view class="rod-editor-heading"><view class="settings-section-title">舞台内灯杆</view></view>
-          <view class="rod-count-control"><text>灯杆数量</text><view class="count-stepper"><button data-kind="internalRods" data-delta="-1" bindtap="changeDraftRodCount">−</button><text>{{layoutDraft.internalRods.length}}</text><button data-kind="internalRods" data-delta="1" bindtap="changeDraftRodCount">＋</button></view></view>
+          <view class="rod-count-control"><text>灯杆数量</text><view class="count-stepper">
+            <button data-kind="internalRods" data-delta="-1" aria-label="减少一根舞台内灯杆" bindtap="changeDraftRodCount">−</button>
+            <text>{{layoutDraft.internalRods.length}}</text>
+            <button data-kind="internalRods" data-delta="1" aria-label="增加一根舞台内灯杆" bindtap="changeDraftRodCount">＋</button>
+          </view></view>
           <block wx:for="{{layoutDraft.internalRods}}" wx:key="id"><view class="rod-editor-row">
             <view class="rod-editor-label">灯杆{{index + 1}}</view>
             <text class="rod-distance-caption">距台口</text>
-            <view class="rod-distance-input"><input type="digit" value="{{item.distanceText}}" data-kind="internalRods" data-index="{{index}}" bindinput="onDraftDistanceInput"/><text>m</text></view>
+            <view class="rod-distance-input"><input type="digit" aria-label="灯杆{{index + 1}}距台口，米" value="{{item.distanceText}}" data-kind="internalRods" data-index="{{index}}" bindinput="onDraftDistanceInput"/><text>m</text></view>
           </view><view wx:if="{{layoutValidationErrorsById[item.id]}}" id="rod-error-{{item.id}}" class="rod-inline-error">{{layoutValidationErrorsById[item.id]}}</view></block>
         </view>
 
         <view class="settings-section">
           <view class="rod-editor-heading"><view class="settings-section-title">面光杆</view></view>
-          <view class="rod-count-control"><text>面光杆数量</text><view class="count-stepper"><button data-kind="frontRods" data-delta="-1" bindtap="changeDraftRodCount">−</button><text>{{layoutDraft.frontRods.length}}</text><button data-kind="frontRods" data-delta="1" bindtap="changeDraftRodCount">＋</button></view></view>
+          <view class="rod-count-control"><text>面光杆数量</text><view class="count-stepper">
+            <button data-kind="frontRods" data-delta="-1" aria-label="减少一根面光杆" bindtap="changeDraftRodCount">−</button>
+            <text>{{layoutDraft.frontRods.length}}</text>
+            <button data-kind="frontRods" data-delta="1" aria-label="增加一根面光杆" bindtap="changeDraftRodCount">＋</button>
+          </view></view>
           <block wx:for="{{layoutDraft.frontRods}}" wx:key="id"><view class="rod-editor-row">
             <view class="rod-editor-label">面光杆{{index + 1}}</view>
             <text class="rod-distance-caption">台口外</text>
-            <view class="rod-distance-input"><input type="digit" value="{{item.distanceText}}" data-kind="frontRods" data-index="{{index}}" bindinput="onDraftDistanceInput"/><text>m</text></view>
+            <view class="rod-distance-input"><input type="digit" aria-label="面光杆{{index + 1}}距台口外，米" value="{{item.distanceText}}" data-kind="frontRods" data-index="{{index}}" bindinput="onDraftDistanceInput"/><text>m</text></view>
           </view><view wx:if="{{layoutValidationErrorsById[item.id]}}" id="rod-error-{{item.id}}" class="rod-inline-error">{{layoutValidationErrorsById[item.id]}}</view></block>
         </view>
         <view class="settings-section">
           <view class="settings-section-title">灯具排列</view>
           <view class="arrangement-options">
-            <view class="arrangement-choice {{arrangementMode === 'preserve' ? 'arrangement-choice-active' : ''}}" data-mode="preserve" bindtap="onDraftArrangementTap">保留现有位置</view>
-            <view class="arrangement-choice {{arrangementMode === 'uniform' ? 'arrangement-choice-active' : ''}}" data-mode="uniform" bindtap="onDraftArrangementTap">重新均匀排列</view>
+            <view class="arrangement-choice {{arrangementMode === 'preserve' ? 'arrangement-choice-active' : ''}}" aria-role="radio" aria-checked="{{arrangementMode === 'preserve'}}" data-mode="preserve" bindtap="onDraftArrangementTap">保留现有位置</view>
+            <view class="arrangement-choice {{arrangementMode === 'uniform' ? 'arrangement-choice-active' : ''}}" aria-role="radio" aria-checked="{{arrangementMode === 'uniform'}}" data-mode="uniform" bindtap="onDraftArrangementTap">重新均匀排列</view>
           </view>
         </view>
         <view class="settings-bottom-space"></view>

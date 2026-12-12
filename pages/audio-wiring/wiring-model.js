@@ -251,10 +251,6 @@ function monoConnections(outputId, inputId) {
   ]
 }
 
-function monoOutputBalancedInput(outputId, inputId) {
-  return MONO_IDS.has(outputId) && BALANCED_IDS.has(inputId)
-}
-
 function monoOutputDualInput(outputId, inputId) {
   return MONO_IDS.has(outputId) && DUAL_IDS.has(inputId)
 }
@@ -427,17 +423,6 @@ function notesFor(outputId, inputId, status) {
     ...common,
   ]
   return ['请按两台设备的具体型号说明书确认接口用途。', ...common]
-}
-
-function unconnected(side, pinInfo, reason) {
-  return { side, pin: pinInfo[0], label: pinInfo[1], reason }
-}
-
-function addUnselectedDestination(unconnectedPins, inputId, selected) {
-  const unselected = selected === 'left' ? 'right' : 'left'
-  const label = unselected === 'left' ? '左' : '右'
-  unconnectedPins.push(unconnected('input', pin(inputId, 'signal', unselected), `${label}声道未选择，保持未接。`))
-  unconnectedPins.push(unconnected('input', pin(inputId, 'return', unselected), `${label}声道未选择，回路保持未接。`))
 }
 
 function monoToDualConnections(outputId, inputId) {

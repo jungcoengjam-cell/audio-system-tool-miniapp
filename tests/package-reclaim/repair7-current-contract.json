@@ -7,7 +7,10 @@
   "previousPlacementFlowExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "364a454a6ba43f233dbe4c6ac9d7f2a30c0cb0c3f174fcdefcb00c8c732e081d"
   },
-  "approvedExpandedWxmlSha256": {
+  "previousLayoutControlsExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "a3cc25bac054fc2e2c992e0f80ffdac90134618140f0d4da7f7bfd69e9cdab29"
+  },
+  "approvedExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "48c1eb9a3f8bbee01257831d1381f4332af84e43411cfe0403fd3263f442a933"
   }
 }

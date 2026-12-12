@@ -282,6 +282,7 @@ function buildBasisPresentation(tool) {
   const quickParameterRows = quick ? quick.parameters.map((parameter, index) => ({
     id: `parameter-${index + 1}`,
     label: parameter.label,
+    numeric: /^[+−-]?\d+(?:\.\d+)?$/.test(parameter.value),
     valueRows: makeMarkedRows(parameter.value, quickMarkers('quickParameter'), `quick-parameter-${index + 1}`),
   })) : []
   return {

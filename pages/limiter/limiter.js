@@ -1,4 +1,5 @@
 const { createLimiterProjectData, createLimiterProjectMethods } = require('./limiter-project')
+const resultActionMethods = require('../common/result-actions')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishLimiterModuleLoad = startMeasurement('限幅器/脚本加载')
 const { amplifiers, speakers } = require('../../data/equipment')
@@ -12,7 +13,7 @@ const {
   resetStaleResultReport,
 } = require('../../utils/result-report-controller')
 const {
-  buildCatalogCategories, buildCatalogOptions, filterCatalogItems, findCatalogModelIndex,
+  buildCatalogCategories, buildCatalogOptions, filterCatalogItems,
 } = require('../../utils/catalog-selector')
 const {
   requestEditorLeave,
@@ -266,8 +267,10 @@ const limiterProjectMethods = createLimiterProjectMethods({
 })
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    resultActionsVisible: false,
     selectedAmplifier: null, selectedSpeaker: null,
     counts: [1, 2, 3, 4],
     wirings: [{ value: 'parallel', label: '并联' }, { value: 'series', label: '串联' }],
@@ -373,6 +376,7 @@ Page({
   },
 
   onHide() {
+    this.hideResultActions()
     nativeImagePreview.onHide(this)
     this._pageVisible = false
     const pendingFallbackClose = this._pendingPageContainerFallbackClose
@@ -413,6 +417,7 @@ Page({
   },
 
   onUnload() {
+    clearTimeout(this._resultActionsTimer)
     nativeImagePreview.cancel(this)
     this._isUnloaded = true
     this._pageVisible = false

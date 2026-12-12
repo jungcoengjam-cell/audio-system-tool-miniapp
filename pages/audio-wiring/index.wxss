@@ -32,7 +32,7 @@
 
 .endpoint-row {
   display: flex;
-  gap: 12rpx;
+  gap: var(--tool-gap);
   margin-bottom: var(--tool-gap);
 }
 
@@ -40,12 +40,11 @@
   box-sizing: border-box;
   min-width: 0;
   flex: 1;
-  padding: 10px 10px 12px;
+  padding: var(--tool-gap);
   overflow: hidden;
   border: 1px solid var(--theme-divider);
   border-radius: var(--tool-list-radius);
   background: var(--theme-surface);
-  box-shadow: 0 4px 14px var(--theme-shadow);
 }
 
 .endpoint-card-pressed {
@@ -53,43 +52,29 @@
   transform: scale(.99);
 }
 
-.endpoint-card-heading {
-  color: var(--theme-text-secondary);
-  font-size: 29rpx;
+.endpoint-card-heading,
+.endpoint-device {
+  color: var(--theme-text);
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.endpoint-selection-state {
-  margin-top: 2rpx;
-  color: var(--theme-accent-text);
-  font-size: 22rpx;
-  line-height: 1.25;
+.endpoint-selection-state,
+.endpoint-device-hint {
+  margin-top: 4px;
+  color: var(--theme-text-secondary);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .endpoint-image {
   display: block;
   width: 100%;
-  height: 196rpx;
-  margin: 4rpx auto 3rpx;
-}
-
-.endpoint-device {
-  min-width: 0;
-  color: var(--theme-text);
-  font-size: 34rpx;
-  font-weight: 680;
-  line-height: 1.28;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.endpoint-device-hint {
-  overflow: hidden;
-  color: var(--theme-text-tertiary);
-  font-size: 21rpx;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  height: 80px;
+  margin: 8px auto;
 }
 
 .endpoint-meta-row {
@@ -98,33 +83,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 4rpx;
-  margin-top: 5rpx;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--theme-divider);
 }
 
 .endpoint-meta {
   flex: 1;
   min-width: 0;
   color: var(--theme-text-secondary);
-  font-size: 29rpx;
+  font-size: 13px;
   line-height: 1.35;
-}
-
-.endpoint-signal {
-  margin-top: 2rpx;
-  color: var(--theme-text-tertiary);
-  overflow: hidden;
-  font-size: 25rpx;
-  line-height: 1.32;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .endpoint-signal-type {
-  margin-top: 2rpx;
-  color: var(--theme-text-secondary);
-  font-size: 23rpx;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  margin-top: 2px;
 }
 
 .endpoint-chevron {
@@ -150,11 +124,6 @@
   }
 }
 
-.diagram-body {
-  display: block;
-  min-height: 204px;
-}
-
 .diagram-main {
   min-width: 0;
   display: flex;
@@ -162,36 +131,14 @@
 }
 
 .diagram-heading {
-  display: flex;
-  order: 0;
-  min-height: 44px;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-right: 54px;
+  padding-bottom: 8px;
 }
 
 .diagram-title {
-  flex: 0 0 auto;
   color: var(--theme-text);
-  font-size: 38rpx;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 600;
   line-height: 1.35;
-}
-
-.wiring-action-rail {
-  position: absolute;
-  z-index: 2;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  box-sizing: border-box;
-  width: 44px;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
 }
 
 .action-button.action-button {
@@ -350,6 +297,7 @@
 
 .diagram-canvas-wrap {
   position: relative;
+  z-index: 0;
   order: 1;
   box-sizing: border-box;
   width: 100%;
@@ -366,17 +314,19 @@
 
 .wiring-route-guide {
   order: 3;
-  margin: 8rpx 56px 0 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--theme-divider);
   color: var(--theme-text-secondary);
-  font-size: 23rpx;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .unsupported-state {
   display: flex;
   order: 1;
   min-height: 300rpx;
-  margin-right: 56px;
   padding: 32rpx 18rpx;
   flex-direction: column;
   align-items: center;
@@ -856,14 +806,9 @@
 
 @media (max-width: 360px) {
   .endpoint-card {
-    padding-right: 13rpx;
-    padding-left: 13rpx;
+    padding-right: 8px;
+    padding-left: 8px;
   }
-
-  .endpoint-image {
-    height: 174rpx;
-  }
-
 }
 
 .diagram-error {

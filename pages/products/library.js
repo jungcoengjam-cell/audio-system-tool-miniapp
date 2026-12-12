@@ -95,10 +95,14 @@ Page({
 
   onTypeTap(event) {
     const typeIndex = Number(event.currentTarget.dataset.index)
-    const changed = Number.isInteger(typeIndex) && Boolean(this.data.types[typeIndex])
-      && typeIndex !== this.data.typeIndex
+    if (!this.data.types[typeIndex]) return
+    const keyword = this.pendingSearchKeyword ?? this.data.keyword
     this.cancelSearchRefresh()
     this.pendingSearchKeyword = null
+    if (typeIndex === this.data.typeIndex) {
+      this.refresh(false, false, { keyword })
+      return
+    }
     this.refresh(true, true, {
       typeIndex,
       keyword: '',
@@ -107,7 +111,7 @@ Page({
       compareSelectedModels: [],
       productComparison: null,
     })
-    if (changed) vibrate('light')
+    vibrate('light')
   },
 
   onSearchInput(event) {
@@ -299,6 +303,11 @@ Page({
     const patch = {
       compareSelectedModels: next,
       productComparison: next.length >= 2 ? buildProductComparison(type, next) : null,
+    }
+    if (type === 'amplifier' && patch.productComparison) {
+      for (const row of patch.productComparison.rows) {
+        for (const value of row.values) value.text = value.text.replace(/W \/ /g, 'W\n')
+      }
     }
     this.data.products.forEach((product, index) => {
       const compareSelected = next.includes(product.model)

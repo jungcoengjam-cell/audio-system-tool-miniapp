@@ -126,19 +126,21 @@ function consumeProjectSwipeTap(page, type, id) {
   return false
 }
 
-function prepareProjectNavigation(page) {
+function resetProjectInteraction(page) {
   page._projectInteractionToken = (page._projectInteractionToken || 0) + 1
   invalidateProjectDeletion(page)
   closeProjectSwipe(page)
 }
 
 function filterProjectRows(page) {
+  const wiringPendingOnly = page.data.wiringPendingOnly && page.data.project.wiringPendingCount > 0
   const view = buildProjectContentView({
     projectId: page.projectId,
     records: page.rawRecords || [],
     filter: page.data.projectViewFilter,
     searchText: page.data.projectSearchText,
     wiringSchedule: page._projectWiringSchedule,
+    wiringPendingOnly,
     lightingFixtures: page._projectLightingFixtures,
     hasLightingContext: Boolean(page.data.project && page.data.project.hasLighting),
     lightingSummaryError: page.data.project?.lightingSummaryError,
@@ -160,6 +162,8 @@ function filterProjectRows(page) {
     recordGroups: view.showCalculations ? recordGroups : [],
     visibleRecordCount: view.visibleRecords.length,
     wiringLines,
+    wiringPendingOnly,
+    wiringPendingCount: view.wiringPendingCount,
     lightingFixtures,
     matchedLightingFixtureCount: view.visibleLightingFixtures.length,
     hasProjectSearch: Boolean(String(page.data.projectSearchText || '').trim()),
@@ -291,6 +295,9 @@ Page({
     records: [],
     recordGroups: [],
     wiringLines: [],
+    wiringPendingOnly: false,
+    wiringPendingCount: 0,
+    collapsedWiring: {},
     lightingFixtures: [],
     moduleProgress: [],
     moduleOptions: [],
@@ -444,17 +451,17 @@ Page({
       this._projectLightingFixtures,
     )
 
-    const rawRecords = allRecords.filter((record) => record.projectIds?.includes(project.id))
-      .map((record) => getProjectRecordView(record, project.id))
-    this._canonicalProjectRecordSnapshots = new Map(allRecords
-      .filter((record) => record.projectIds?.includes(project.id))
+    const projectRecords = allRecords.filter((record) => record.projectIds?.includes(project.id))
+    const rawRecords = projectRecords.map((record) => getProjectRecordView(record, project.id))
+    this._canonicalProjectRecordSnapshots = new Map(projectRecords
       .map((record) => [String(record.id), projectRecordFingerprint(record)]))
-    const { wiringSchedule, ...projectViewFields } = project
+    const projectViewFields = { ...project }
+    delete projectViewFields.wiringSchedule
     const wiringSummary = getProjectWiringSummary(project)
     const viewSignature = JSON.stringify({
       project: projectViewFields,
       wiringSummary,
-      wiringRevision: Number(wiringSchedule && wiringSchedule.revision) || 0,
+      wiringRevision: Number(project.wiringSchedule?.revision) || 0,
       lightingRevision: Number(lightingState.revision) || 0,
       lightingScheme: lightingState.ok ? lightingState.scheme : null,
       records: rawRecords.map((record) => {
@@ -578,7 +585,7 @@ Page({
   launchProjectModule(moduleKey) {
     if (this.data.workspaceError) return false
     if (!this.projectId || !MODULES[moduleKey]) return false
-    prepareProjectNavigation(this)
+    resetProjectInteraction(this)
     if (moduleKey === 'dmxAddress') {
       wx.navigateTo({ url: `${MODULES.dmxAddress.path}?lightingProjectId=${encodeURIComponent(this.projectId)}` })
       return true
@@ -741,20 +748,20 @@ Page({
     const fixtureId = String(event?.currentTarget?.dataset?.id || '')
     if (fixtureId && consumeProjectSwipeTap(this, 'lighting', fixtureId)) return
     if (this.data.workspaceError || !this.projectId) return
-    prepareProjectNavigation(this)
+    resetProjectInteraction(this)
     wx.navigateTo({ url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this.projectId)}` })
   },
 
   openProjectLightingAddress() {
     if (this.data.workspaceError || !this.projectId) return
-    prepareProjectNavigation(this)
+    resetProjectInteraction(this)
     const module = MODULES.dmxAddress
     wx.navigateTo({ url: `${module.path}?lightingProjectId=${encodeURIComponent(this.projectId)}` })
   },
 
   openProjectReport() {
     if (!this.projectId || this.data.workspaceError) return
-    prepareProjectNavigation(this)
+    resetProjectInteraction(this)
     wx.navigateTo({ url: `/pages/records/report?id=${encodeURIComponent(this.projectId)}` })
   },
 
@@ -762,25 +769,35 @@ Page({
     const projectViewFilter = String(event.currentTarget.dataset.key || 'all')
     const changed = PROJECT_VIEW_FILTERS.some((item) => item.key === projectViewFilter)
       && projectViewFilter !== this.data.projectViewFilter
-    this._projectInteractionToken = (this._projectInteractionToken || 0) + 1
-    invalidateProjectDeletion(this)
-    closeProjectSwipe(this)
-    this.setData({ projectViewFilter }, () => filterProjectRows(this))
+    resetProjectInteraction(this)
+    this.setData({ projectViewFilter, wiringPendingOnly: false }, () => filterProjectRows(this))
     if (changed) vibrate('light')
   },
 
   onProjectSearchInput(event) {
-    this._projectInteractionToken = (this._projectInteractionToken || 0) + 1
-    invalidateProjectDeletion(this)
-    closeProjectSwipe(this)
-    this.setData({ projectSearchText: event.detail.value || '' }, () => filterProjectRows(this))
+    resetProjectInteraction(this)
+    this.setData({ projectSearchText: event.detail.value || '', collapsedWiring: {} }, () => filterProjectRows(this))
   },
 
   clearProjectSearch() {
-    this._projectInteractionToken = (this._projectInteractionToken || 0) + 1
-    invalidateProjectDeletion(this)
-    closeProjectSwipe(this)
-    this.setData({ projectSearchText: '' }, () => filterProjectRows(this))
+    resetProjectInteraction(this)
+    this.setData({ projectSearchText: '', collapsedWiring: {} }, () => filterProjectRows(this))
+  },
+
+  toggleWiringPending() {
+    resetProjectInteraction(this)
+    this.setData({ wiringPendingOnly: !this.data.wiringPendingOnly, collapsedWiring: {} }, () => filterProjectRows(this))
+    vibrate('light')
+  },
+
+  toggleWiringGroup(event) {
+    const id = event.currentTarget.dataset.id
+    resetProjectInteraction(this)
+    const collapsed = { ...this.data.collapsedWiring }
+    if (collapsed[id]) delete collapsed[id]
+    else collapsed[id] = true
+    this.setData({ collapsedWiring: collapsed })
+    vibrate('light')
   },
 
   onProjectSwipeStart(event) {
@@ -1090,7 +1107,7 @@ Page({
     if (this.data.workspaceError) return
     const record = this.rawRecords.find((item) => item.id === recordId)
     if (!record) return
-    prepareProjectNavigation(this)
+    resetProjectInteraction(this)
     if (getModuleMetadata(record.module)?.retired) {
       showStoredLegacyResult(record)
       return
@@ -1104,8 +1121,11 @@ Page({
     const lineId = String(event?.currentTarget?.dataset?.id || '')
     if (consumeProjectSwipeTap(this, 'line', lineId)) return
     if (!this.projectId || this.data.workspaceError) return
-    prepareProjectNavigation(this)
-    wx.navigateTo({ url: `/pages/project-wiring/index?id=${encodeURIComponent(this.projectId)}` })
+    resetProjectInteraction(this)
+    wx.navigateTo({
+      url: `/pages/project-wiring/index?id=${encodeURIComponent(this.projectId)}`
+        + (lineId ? `&lineId=${encodeURIComponent(lineId)}` : ''),
+    })
   },
 
   saveProjectDetails() {

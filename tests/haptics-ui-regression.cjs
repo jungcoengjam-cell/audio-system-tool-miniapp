@@ -125,21 +125,36 @@ function testProductSelectionsAndImport() {
   let refreshCount = 0
   library.refresh = (_a, _b, patch) => { refreshCount += 1; Object.assign(library.data, patch) }
   library.onTypeTap(event({ index: 1 }))
+  const comparison = { models: ['A', 'B'] }
+  Object.assign(library.data, {
+    categoryIndex: 1, capabilityFilterIndex: 1, compareSelectedModels: comparison.models, productComparison: comparison,
+  })
+  library.pendingSearchKeyword = 'KT'
   library.onTypeTap(event({ index: 1 }))
   assert.equal(refreshCount, 2, '重复类型点击保留原刷新语义')
   assert.deepEqual(vibrations, ['light'], '类型筛选重复值不重复反馈')
+  assert.equal(library.data.keyword, 'KT')
+  assert.equal(library.data.categoryIndex, 1)
+  assert.equal(library.data.capabilityFilterIndex, 1)
+  assert.deepEqual(library.data.compareSelectedModels, ['A', 'B'])
+  assert.equal(library.data.productComparison, comparison)
+  library.onTypeTap(event({ index: 0 }))
+  assert.equal(library.data.keyword, '')
+  assert.deepEqual(library.data.compareSelectedModels, [])
+  assert.equal(library.data.productComparison, null)
+  assert.deepEqual(vibrations, ['light', 'light'], '真正切换产品类型时保留触感')
   library.onCategoryTap(event({ index: 1 }))
   library.onCategoryTap(event({ index: 1 }))
   library.onCapabilityTap(event({ index: 1 }))
-  assert.deepEqual(vibrations, ['light', 'light', 'light'], '类型、类别和能力只在变化时反馈')
+  assert.deepEqual(vibrations, ['light', 'light', 'light', 'light'], '类型、类别和能力只在变化时反馈')
   library.toggleProductCompare(event({ model: 'A' }))
   library.toggleProductCompare(event({ model: 'A' }))
-  assert.equal(vibrations.length, 5, '比较勾选和取消各反馈一次')
+  assert.equal(vibrations.length, 6, '比较勾选和取消各反馈一次')
   library.clearProductComparison()
-  assert.equal(vibrations.length, 5, '空比较列表清除不反馈')
+  assert.equal(vibrations.length, 6, '空比较列表清除不反馈')
   library.data.compareSelectedModels = ['A']
   library.clearProductComparison()
-  assert.equal(vibrations.length, 6, '清空有效比较选择反馈一次')
+  assert.equal(vibrations.length, 7, '清空有效比较选择反馈一次')
 
   let importResult = { ok: true }
   const detail = loadPage('pages/products/detail.js', {

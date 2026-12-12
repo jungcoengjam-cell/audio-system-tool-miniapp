@@ -31,8 +31,8 @@ function preparePreview(page, imagePath = '/tmp/spl-preview-return.png') {
 
 function testOriginalImageReturnKeepsPreview() {
   withSession(({ page, platform }) => {
-    assert.equal(page.onResultTabTap({ currentTarget: { dataset: { tab: 'reference' } } }), true)
-    assert.equal(page.data.resultTab, 'reference', 'the preview-return case starts from a non-default result tab')
+    assert.equal(page.toggleResultNotes(), true)
+    assert.equal(page.data.notesExpanded, true, 'the preview-return case starts with notes expanded')
     const imagePath = preparePreview(page)
     assert.equal(page.previewResultReportImage(), true)
     assert.equal(platform.wx.previewRequest.current, imagePath)
@@ -45,14 +45,14 @@ function testOriginalImageReturnKeepsPreview() {
     assert.equal(page.data.shareSheetVisible, true, 'opening the native original-image viewer preserves the share sheet')
     assert.equal(page.data.resultReportPreviewVisible, true)
     assert.equal(page.data.resultReportImagePath, imagePath)
-    assert.equal(page.data.resultTab, 'reference', 'opening the original image preserves the selected result tab')
+    assert.equal(page.data.notesExpanded, true, 'opening the original image keeps notes expanded')
 
     page.onShow()
     assert.equal(page._nativeImagePreview, null)
     assert.equal(page.data.shareSheetVisible, true)
     assert.equal(page.data.resultReportPreviewVisible, true)
     assert.equal(page.data.resultReportImagePath, imagePath)
-    assert.equal(page.data.resultTab, 'reference', 'returning from the original image preserves the selected result tab')
+    assert.equal(page.data.notesExpanded, true, 'returning from the original image keeps notes expanded')
     page.onUnload()
   })
 }
@@ -135,7 +135,7 @@ function testOldTimeoutCannotClearNewPreview() {
 function testLateFailureRunsTargetedHideCleanup() {
   withSession(({ page, platform }) => {
     preparePreview(page, '/tmp/spl-preview-late-fail.png')
-    page.setData({ resultTab: 'reference' })
+    page.setData({ notesExpanded: true })
     const calls = []
     platform.wx.previewImage = (request) => calls.push(request)
     let flushes = 0
@@ -152,7 +152,7 @@ function testLateFailureRunsTargetedHideCleanup() {
     assert.equal(page.data.shareSheetVisible, false, 'late failure performs the skipped report-layer cleanup')
     assert.equal(page.data.resultReportPreviewVisible, false)
     assert.equal(page.data.resultReportImagePath, imagePath, 'late failure preserves the cached image path')
-    assert.equal(page.data.resultTab, 'reference', 'late failure does not replay unrelated onHide state resets')
+    assert.equal(page.data.notesExpanded, true, 'late failure does not replay unrelated onHide state resets')
     assert.equal(flushes, 0, 'late failure does not replay distance-calculation cleanup')
     assert.equal(saves, 0, 'late failure does not replay project-save invalidation')
     assert.equal(platform.writeLog.length, writesBeforeFailure, 'late failure does not repeat persistence')

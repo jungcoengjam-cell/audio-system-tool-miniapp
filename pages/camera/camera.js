@@ -1,4 +1,5 @@
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
+const resultActionMethods = require('../common/result-actions')
 const finishCameraModuleLoad = startMeasurement('摄像机/脚本加载')
 const { cameras } = require('../../data/cameras')
 const { findModelAliasMatches, formatModelAliasMatches } = require('../../utils/model-alias-search')
@@ -488,8 +489,10 @@ function addCameraMountGuidance(result) {
 }
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    resultActionsVisible: false,
     inputTabs: CAMERA_INPUT_TABS,
     inputTabIndex: 0,
     previewViewOptions: PREVIEW_VIEW_OPTIONS,
@@ -681,6 +684,7 @@ Page({
     })
   },
   onHide() {
+    this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisibilityRevision = (this._pageVisibilityRevision || 0) + 1
     this._pageVisible = false
@@ -692,6 +696,7 @@ Page({
     this.flushPendingCalculation()
   },
   onUnload() {
+    this.setResultCanvas(null)
     disposeOperation(this)
     if (this._cameraUnloaded) return
     this._cameraUnloaded = true
@@ -1364,6 +1369,7 @@ Page({
     const finishCanvasDrawing = startMeasurement('摄像机/Canvas绘制', { source })
     canvasCache.rawContext.clearRect(0, 0, canvasCache.width, canvasCache.height)
     this.drawPreviewAtSize(canvasCache.context, canvasCache.width, canvasCache.height, result)
+    this.setResultCanvas(canvasCache.canvas)
     finishCanvasDrawing({ width: canvasCache.width, height: canvasCache.height })
   },
 
@@ -1372,6 +1378,7 @@ Page({
   },
 
   invalidatePreviewCanvas({ keepCache = false } = {}) {
+    this.setResultCanvas(null)
     this._canvasRevision = (this._canvasRevision || 0) + 1
     this._canvasQueryPending = false
     if (!keepCache) this._canvasCache = null

@@ -14,6 +14,7 @@ const CATEGORIES = [
 
 const visualCheck = '主代理实际查看原图：型号标识可读，未见客户姓名、地址、联系人、二维码、MAC、账号或序列号；APP1=0，未见 EXIF/XMP。该检查用于记录本次公开用途判断，不构成严格身份识别来源或具名复核。'
 
+// photo.sha256 对应包内预览图。archivedSha256 和 visualCheck 对应 docs/asset-source/control-protocol/ 下的同名原图。
 const referenceManuals = [
   {
     id: 'reference-smartplc-f300-01',
@@ -35,7 +36,8 @@ const referenceManuals = [
       id: 'reference-smartplc-f300-photo',
       path: '/pages/control-protocol/assets/smartplc-f300-reference.jpg',
       angleLabel: 'SmartPLC-F300 型号与控制卡外观',
-      sha256: '2F4EEDFE79FDF8D7334970D7A4A5827D05A33C475FA1B48E5B7F5186D6AD9960',
+      sha256: 'CE828B094C4082768967938CC04A8AE21E028EA79CB476DBDDEDFF64BBE4F1AF',
+      archivedSha256: '2F4EEDFE79FDF8D7334970D7A4A5827D05A33C475FA1B48E5B7F5186D6AD9960',
       purpose: '仅供人工辨认控制卡标识，不用于自动识别或协议准入。',
       publicUseBasis: 'user-request-2026-10-05',
       visualCheck,
@@ -62,7 +64,8 @@ const referenceManuals = [
       id: 'reference-kylin-k100r-photo',
       path: '/pages/control-protocol/assets/kylin-k100r-reference.jpg',
       angleLabel: '麒麟 Kylin K100R 型号与控制卡外观',
-      sha256: 'B32D37BDE592DB722F9F20E5BD68C0AF562F6ADA06A840FC23C3D3CD0E4695CF',
+      sha256: '3F886F958E8DEF22755753E40ED8CBFD1D4390D9FF4A150CA817D82307A6CB4B',
+      archivedSha256: 'B32D37BDE592DB722F9F20E5BD68C0AF562F6ADA06A840FC23C3D3CD0E4695CF',
       purpose: '仅供人工辨认控制卡标识，不用于自动识别或协议准入。',
       publicUseBasis: 'user-request-2026-10-05',
       visualCheck,
@@ -90,7 +93,8 @@ const referenceManuals = [
       id: 'reference-six-channel-power-cabinet-photo',
       path: '/pages/control-protocol/assets/power-cabinet-reference.jpg',
       angleLabel: '用户提供的六路智能配电箱正面',
-      sha256: '076B5FF035A9A893278D1BCA215AA146B8083963B360C061778DA2E02ABF4085',
+      sha256: '77104CAB89FCBBD28DB6D8901CFA6992E9A823F2CD40DD956133BE60876275E9',
+      archivedSha256: '076B5FF035A9A893278D1BCA215AA146B8083963B360C061778DA2E02ABF4085',
       sourceFileName: '1-Photo-1.jpg',
       sourceSha256: '7D636B51E6F20D2C1012D5B4ABB6A1775CC80BC25B3A964BBAE1F14617B01409',
       purpose: '仅供人工核对本次现场样本，不用于自动识别或协议准入。',

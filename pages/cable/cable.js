@@ -1,4 +1,5 @@
 const { createCableProjectData, createCableProjectMethods } = require('./cable-project')
+const resultActionMethods = require('../common/result-actions')
 const {
   calculateConstantVoltageCable,
   calculateProfessionalSpeakerCable,
@@ -125,8 +126,10 @@ const cableProjectMethods = createCableProjectMethods({
   })
 
 Page({
+  ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    resultActionsVisible: false,
     modes: [
       { key: 'constant', label: '定压广播', subtitle: '100 V 广播喇叭线' },
       { key: 'professional', label: '专业音箱', subtitle: '定阻金银线' },
@@ -215,6 +218,7 @@ Page({
   },
 
   onHide() {
+    this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
     cancelProjectCloseTimer(this)
@@ -226,6 +230,7 @@ Page({
   },
 
   onUnload() {
+    clearTimeout(this._resultActionsTimer)
     this._pageVisible = false
     this._isUnloaded = true
     cancelProjectCloseTimer(this)

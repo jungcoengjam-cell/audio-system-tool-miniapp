@@ -624,6 +624,7 @@ function createPageControllerChecks(context) {
     const gainPage = loadPage('pages/gain-structure/gain-structure.js')
     assertWxmlHandlers(gainPage, 'pages/gain-structure/gain-structure.wxml')
     const gainWxml = expandWxmlIncludes('pages/gain-structure/gain-structure.wxml')
+    const resultActionsCss = fs.readFileSync(path.join(root, 'styles/result-actions.wxss'), 'utf8').replace(/\s+/g, '')
     const gainWxss = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxss'), 'utf8').replace(/\s+/g, '')
     for (const [file, tool] of [
       ['pages/cable/cable.wxml', 'cable'],
@@ -642,7 +643,8 @@ function createPageControllerChecks(context) {
       && !gainWxml.includes('/pages/basis/detail?tool=gainStructure')
       && /\.result-pane\{[^}]*display:flex;[^}]*flex-direction:column;/.test(gainWxss)
       && /\.result-card\{[^}]*width:100%;/.test(gainWxss)
-      && /\.action-rail\{[^}]*position:absolute;/.test(gainWxss),
+      && gainWxml.includes('class="action-rail result-actions ')
+      && /\.page-root\.result-actions\{[^}]*position:absolute;/.test(resultActionsCss),
     '增益结构结果区应纵向占满结果面板，操作栏悬浮，页面不放计算依据入口')
     assert(gainWxml.includes('0 dBFS = +18.4 dBu'), '增益结构页面未显示当前 DSP 校准值')
     assert(!gainWxml.includes('功放输入旋钮'), '增益结构页面仍使用不适用于屏幕或软件控制的旧称呼')
@@ -1876,7 +1878,6 @@ function createPageControllerChecks(context) {
       ['pages/products/library.wxss', '.capability-chip-active', 'background:var(--theme-accent-soft)'],
       ['pages/records/project.wxss', '.interior-report-button', 'color:var(--theme-accent-text)'],
       ['pages/led-screen/led-screen.wxss', '.led-report-save', 'color:var(--theme-accent-text)'],
-      ['pages/knowledge/detail.wxss', '.distance-action-button', 'background:var(--theme-control)'],
       ['pages/limiter/limiter.wxss', '.selector-detail', 'background:var(--theme-accent-soft)'],
       ['pages/spl/spl.wxss', '.selector-detail.selector-detail', 'background:var(--theme-accent-soft)'],
     ].forEach(([file, selector, declaration]) => {
@@ -1899,20 +1900,12 @@ function createPageControllerChecks(context) {
       ['pages/spl/spl.wxss', '.spl-value', 'color:var(--theme-accent-text)', ['color:#1d1d1f']],
       ['pages/spl/spl.wxss', '.spl-unit', 'color:var(--theme-text-secondary)', ['color:#1d1d1f']],
       ['pages/products/detail.wxss', '.module-action', 'background:var(--theme-primary-fill)', ['background:#007aff']],
-      ['pages/knowledge/detail.wxss', '.knowledge-error-button.knowledge-error-button', 'background:var(--tp)', ['background:#007aff']],
-      ['pages/knowledge/detail.wxss', '.knowledge-error', 'background:var(--theme-page-bg)', ['background:#edf5ff']],
-      ['pages/knowledge/detail.wxss', '.knowledge-error-title', 'color:var(--tx)', ['color:#1d1d1f']],
-      ['pages/knowledge/detail.wxss', '.knowledge-error-text', 'color:var(--ts)', ['color:#6e6e73']],
-      ['pages/spl/spl.wxss', '.result-label', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
-      ['pages/spl/spl.wxss', '.reference-scale', 'background:var(--theme-surface-muted)', ['background:#ffffff']],
-      ['pages/spl/spl.wxss', '.distance-tag', 'background:var(--theme-accent-soft)', ['background:#ffffff']],
+      ['pages/spl/spl.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
+      ['pages/spl/spl.wxss', '.sound-scale', 'color:var(--theme-text-secondary)', ['color:#ffffff']],
+      ['pages/spl/spl.wxss', '.plot-tick', 'color:var(--theme-text-secondary)', ['color:#ffffff']],
       ['pages/gain-structure/gain-structure.wxss', '.page-root .result-card .status-chip', 'color:var(--theme-success)', ['color:#087f70']],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)', ['background:#fff']],
       ['pages/records/project.wxss', '.interior-project-notes-copy', 'color:var(--theme-text)', ['color:#3a3a3c']],
-      ['pages/knowledge/detail.wxss', '.distance-visual-title', 'color:var(--theme-text)', ['color:#1d1d1f']],
-      ['pages/knowledge/detail.wxss', '.distance-conclusion-main', 'color:var(--theme-text)', ['color:#4c4c52']],
-      ['pages/knowledge/detail.wxss', '.distance-formula-line', 'color:var(--theme-accent-text)', ['color:#075aa8']],
-      ['pages/knowledge/detail.wxss', '.distance-formula-note', 'color:var(--theme-text-secondary)', ['color:#5f6772']],
       ['pages/products/detail.wxss', '.module-description', 'color:var(--theme-text-secondary)', ['color:#818188']],
       ['pages/products/detail.wxss', '.module-info', 'color:var(--theme-text-secondary)', ['color:#8e8e93']],
       ['pages/products/detail.wxss', '.source-label', 'color:var(--theme-accent-text)', ['color:#007aff']],
@@ -1920,7 +1913,7 @@ function createPageControllerChecks(context) {
       ['pages/products/detail.wxss', '.source-extra', 'color:var(--theme-text-secondary)', ['color:#74747b']],
       ['pages/products/detail.wxss', '.source-review', 'color:var(--theme-text-secondary)', ['color:#8e8e93']],
       ['pages/led-screen/led-screen.wxss', '.screen-dimension', 'color:var(--theme-accent-text)', ['color:#1d1d1f']],
-      ['pages/led-screen/led-screen.wxss', '.result-label', 'color:var(--theme-text-secondary)', ['color:#7d7d83']],
+      ['pages/led-screen/led-screen.wxss', '.result-label', 'color:var(--theme-text)', ['color:#7d7d83']],
       ['pages/led-screen/led-screen.wxss', '.viewing-result', 'background:var(--theme-accent-soft)', ['background:#eef6ff']],
       ['pages/led-screen/led-screen.wxss', '.viewing-facts', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
       ['pages/led-screen/led-screen.wxss', '.viewing-status', 'color:var(--theme-accent-text)', ['color:#007aff']],
@@ -1929,27 +1922,23 @@ function createPageControllerChecks(context) {
       ['pages/products/detail.wxss', '.lighting-spec-list', 'background:var(--theme-control)', ['background:#f2f2f7']],
       ['pages/products/detail.wxss', '.source-card', 'background:var(--theme-surface)', ['background:#fff']],
       ['pages/spl/spl.wxss', '.distance-unit', 'color:var(--theme-text-secondary)', ['color:#667085']],
-      ['pages/spl/spl.wxss', '.reference-chip', 'background:var(--theme-accent-soft)', ['background:#dceaff']],
-      ['pages/led-screen/led-screen.wxss', '.screen-install-dimension', 'background:var(--theme-accent-soft)', ['background:#efefff']],
-      ['pages/knowledge/detail.wxss', '.distance-visual-kicker', 'color:var(--theme-accent-text)', ['color:#007aff']],
-      ['pages/knowledge/detail.wxss', '.section-number', 'color:var(--theme-accent-text)', ['color:#007aff']],
-      ['pages/knowledge/detail.wxss', '.fill-source-main-left', 'background:var(--theme-primary-fill)', ['background:#007aff']],
-      ['pages/knowledge/detail.wxss', '.fill-source-support-left', 'background:var(--theme-success)', ['background:#20a94a']],
-      ['pages/led-screen/led-screen.wxss', '.result-label', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
+      ['pages/spl/spl.wxss', '.notes-toggle', 'color:var(--theme-accent-text)', ['color:#007aff']],
+      ['pages/led-screen/led-screen.wxss', '.screen-install-dimension', 'color:var(--theme-text-secondary)', ['background:#efefff']],
+      ['pages/led-screen/led-screen.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
       ['pages/led-screen/led-screen.wxss', '.screen-layout', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
       ['pages/led-screen/led-screen.wxss', '.wall-width-label', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
       ['pages/led-screen/led-screen.wxss', '.diagram-clearances', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)', ['background:#fff']],
-      ['pages/products/library.wxss', '.hero-counts', 'color:var(--theme-text-secondary)', ['color:#2c6fae']],
-      ['pages/products/library.wxss', '.product-mark', 'background:var(--theme-accent-soft)', ['background:#eaf3ff']],
+      ['pages/products/library.wxss', '.result-count', 'color:var(--theme-text-secondary)', ['color:#2c6fae']],
+      ['pages/products/library.wxss', '.product-mark', 'background:var(--theme-surface-muted)', ['background:#eaf3ff']],
       ['pages/products/library.wxss', '.product-ability', 'background:var(--theme-accent-soft)', ['background:#f0f5ff']],
       ['pages/products/library.wxss', '.product-status-ready', 'background:var(--theme-control)', ['background:#eaf8ef']],
       ['pages/products/detail.wxss', '.hero-summary', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
       ['pages/products/detail.wxss', '.hero-status-ready', 'background:var(--theme-control)', ['background:#eaf8ef']],
       ['pages/products/detail.wxss', '.power-label', 'color:var(--theme-text-secondary)', ['color:#818188']],
-      ['pages/limiter/limiter.wxss', '.result-label', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
+      ['pages/limiter/limiter.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
       ['pages/cable/cable.wxss', '.input-unit', 'color:var(--theme-text-secondary)', ['color:#667085']],
-      ['pages/cable/cable.wxss', '.result-label', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
+      ['pages/cable/cable.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
       ['pages/records/project.wxss', '.interior-project-notes-label', 'color:var(--theme-text-secondary)', ['color:#86868b']],
     ].forEach(([file, selector, declaration, forbidden]) => {
       assertFinalThemeDeclaration(fs.readFileSync(path.join(root, file), 'utf8'), selector, declaration, `${file} 最终规则缺少 ${selector} 主题声明`, forbidden)
@@ -1960,9 +1949,6 @@ function createPageControllerChecks(context) {
     const productsLibraryWxssForTheme = fs.readFileSync(path.join(root, 'pages/products/library.wxss'), 'utf8')
     const productsLibraryWxmlForTheme = fs.readFileSync(path.join(root, 'pages/products/library.wxml'), 'utf8')
     const productsDetailWxmlForTheme = fs.readFileSync(path.join(root, 'pages/products/detail.wxml'), 'utf8')
-    const knowledgeWxssForTheme = fs.readFileSync(path.join(root, 'pages/knowledge/detail.wxss'), 'utf8')
-    const knowledgeWxmlForTheme = fs.readFileSync(path.join(root, 'pages/knowledge/detail.wxml'), 'utf8')
-    const demoScenesWxmlForTheme = fs.readFileSync(path.join(root, 'pages/knowledge/demo-scenes.wxml'), 'utf8')
     const limiterWxssForTheme = fs.readFileSync(path.join(root, 'pages/limiter/limiter.wxss'), 'utf8')
     const ledWxssForTheme = fs.readFileSync(path.join(root, 'pages/led-screen/led-screen.wxss'), 'utf8')
     assert(/\.input-wrap\s+text\{[^}]*color:var\(--theme-text-secondary\)/.test(ledWxssForTheme),
@@ -1977,16 +1963,8 @@ function createPageControllerChecks(context) {
       assertThemeCascade(fs.readFileSync(path.join(root, file), 'utf8'), selector, declaration, message, options)
     }
     ;[
-      ['pages/knowledge/detail.wxss', '.fill-source-main-left', 'background:var(--theme-primary-fill)', '知识页主声源左侧深色背景被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-main-right', 'background:var(--theme-primary-fill)', '知识页主声源右侧深色背景被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-main-left', 'color:#fff', '知识页主声源左侧文字色被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-main-right', 'color:#fff', '知识页主声源右侧文字色被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-support-left', 'background:var(--theme-success)', '知识页辅助声源左侧深色背景被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-support-right', 'background:var(--theme-success)', '知识页辅助声源右侧深色背景被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-support-left', 'color:var(--theme-surface)', '知识页辅助声源左侧文字色被覆盖'],
-      ['pages/knowledge/detail.wxss', '.fill-source-support-right', 'color:var(--theme-surface)', '知识页辅助声源右侧文字色被覆盖'],
-      ['pages/products/library.wxss', '.product-mark', 'background:var(--theme-accent-soft)', '产品标记背景被覆盖'],
-      ['pages/products/library.wxss', '.product-mark', 'color:var(--theme-accent-text)', '产品标记文字色被覆盖'],
+      ['pages/products/library.wxss', '.product-mark', 'background:var(--theme-surface-muted)', '产品标记背景被覆盖'],
+      ['pages/products/library.wxss', '.product-mark', 'color:var(--theme-text-secondary)', '产品标记文字色被覆盖'],
       ['pages/products/library.wxss', '.product-ability', 'background:var(--theme-accent-soft)', '产品能力标签背景被覆盖'],
       ['pages/products/library.wxss', '.product-ability', 'color:var(--theme-accent-text)', '产品能力标签文字色被覆盖'],
       ['pages/products/library.wxss', '.product-status-ready', 'background:var(--theme-control)', '产品就绪状态背景被覆盖'],
@@ -2048,10 +2026,6 @@ function createPageControllerChecks(context) {
     ].forEach(([selector, declaration]) => assertThemeCascade(
       productsDetailWxssForTheme, selector, declaration, `产品详情最终 ${selector} 覆盖缺失`, { darkOnly: false },
     ))
-    assert(fs.readFileSync(path.join(root, 'pages/knowledge/detail.wxml'), 'utf8').includes('knowledge-error-button')
-      && knowledgeWxssForTheme.includes('.knowledge-error-button{')
-      && !knowledgeWxssForTheme.includes('.related-card'),
-    '知识详情错误按钮或死规则校验失败')
     assert(!limiterWxssForTheme.includes('.speaker-field') && !splWxssForTheme.includes('.warning-data'),
       '限制器或 SPL 残留未使用深色选择器')
     assert(!ledWxssForTheme.includes('.screen-dimension-value') && !ledWxssForTheme.includes('.screen-size-value')
@@ -2074,13 +2048,10 @@ function createPageControllerChecks(context) {
       'fixture-channel-guide-list', 'fixture-channel-guide-row', 'fixture-channel-guide-detail', 'fixture-channel-guide-detail-close'].forEach((className) => {
       assert(dmxWxml.includes(`class="${className}`), `当前 DMX 页面缺少真实类 ${className}`)
     })
-    ;['demo-card', 'demo-caption', 'demo-step', 'kd-scene', 'kd-limit-line', 'kd-distance', 'kd-cable', 'kd-gain', 'kd-camera', 'kd-dmx', 'kd-led'].forEach((className) => {
-      assert((knowledgeWxmlForTheme + demoScenesWxmlForTheme).includes(`class="${className}`), `知识动画缺少真实类 ${className}`)
-    })
     const closeout8SemanticResult = require('./closeout8-contract-regression.cjs').runCloseout8Contracts({ log: false, failFast: true })
     assert.strictEqual(closeout8SemanticResult.failures.length, 0, `Closeout 8 semantic contracts failed: ${JSON.stringify(closeout8SemanticResult.failures)}`)
-    assertThemeCascade(limiterWxssForTheme, '.result-time-item', 'background:var(--theme-surface-muted)',
-      '限制器结果时间卡片应使用实色主题表面', { darkOnly: false })
+    assertThemeCascade(limiterWxssForTheme, '.result-timing', 'border-top:1px solid var(--theme-divider)',
+      '限幅器时间分组应使用主题分隔线', { darkOnly: false })
     ;[
       ['.result-time-label', 'color:var(--theme-text-secondary)'],
       ['.result-time-value', 'color:var(--theme-text)'],
@@ -2097,13 +2068,6 @@ function createPageControllerChecks(context) {
       { selector: '.spl-value', forbidden: ['color:#1d1d1f', 'background:#fff'] },
       { selector: '.spl-unit', forbidden: ['color:#1d1d1f', 'background:#fff'] },
     ], 'SPL 数值深色亮色尾部检查')
-    assertThemeCascade(knowledgeWxssForTheme, '.knowledge-error', 'background:var(--theme-page-bg)', '知识错误页背景存在后置亮色覆盖', { darkOnly: false })
-    assertThemeCascade(knowledgeWxssForTheme, '.knowledge-error-mark', 'background:var(--theme-accent-soft)', '知识错误页标记背景存在后置亮色覆盖', { darkOnly: false })
-    assertThemeCascade(knowledgeWxssForTheme, '.knowledge-error-mark', 'color:var(--theme-accent-text)', '知识错误页标记文字存在后置亮色覆盖', { darkOnly: false })
-    assertThemeCascade(knowledgeWxssForTheme, '.knowledge-error-title', 'color:var(--theme-text)', '知识错误页标题存在后置亮色覆盖', { darkOnly: false })
-    assertThemeCascade(knowledgeWxssForTheme, '.knowledge-error-text', 'color:var(--theme-text-secondary)', '知识错误页正文存在后置亮色覆盖', { darkOnly: false })
-    assertThemeCascade(knowledgeWxssForTheme, '.related-button.related-button', 'background:var(--theme-primary-fill)', '知识页主 CTA 背景存在后置覆盖', { darkOnly: false })
-    assertThemeCascade(knowledgeWxssForTheme, '.related-button.related-button', 'color:#fff', '知识页主 CTA 文字存在后置覆盖', { darkOnly: false })
     assert(/button\.placement-clear-button\{[^}]*background:rgba\(220,55,55,\.08\)[^}]*color:#c63a32/.test(dmxLayoutWxss)
       && hexContrast('#c63a32', '#f5f5f7') >= 4.5,
     '当前灯位图清空操作缺少可读的浅色文字对比度')
@@ -2140,10 +2104,10 @@ function createPageControllerChecks(context) {
       && dmxWxml.includes('<text wx:if="{{chip.checked}}" class="chip-check"')
       && dmxWxml.includes('>✓</text>')
       && /<text[^>]*>\{\{chip\.addressText\}\}<\/text><text wx:if="\{\{chip\.checked\}\}" class="chip-check"[^>]*>✓<\/text>/.test(dmxWxml)
-      && /\.address-chip\{[^}]*display:flex;[^}]*gap:2px;[^}]*background:var\(--group-tint\);[^}]*color:var\(--group-color\)/s.test(dmxWxss)
+      && /\.address-chip\{[^}]*display:flex;[^}]*gap:2px;[^}]*background:var\(--group-tint\);[^}]*color:var\(--text\)/s.test(dmxWxss)
       && /\.floating-chips \.chip-check\{color:var\(--text\)\}/.test(dmxWxss)
       && !/\.address-chip-checked\{[^}]*\b(?:border|background|color)\s*:/s.test(dmxWxss),
-      '当前地址格需保稳定ID、实际地址、核对状态、点按核对和长按通道入口同节点')
+      '地址格需用分组底色和主题文字色，保留稳定 ID、实际地址、核对状态、点按核对和长按通道入口同节点')
     assert(dmxWxml.includes("{{chip.checked ? 'address-chip-marked' : ''}}")
       && dmxWxml.includes('<text wx:if="{{chip.checked}}" class="chip-check chip-check-preview">✓</text>')
       && !/\.address-chip-preview\.address-chip-marked\{[^}]*\b(?:border|background|color)\s*:/s.test(dmxWxss)
@@ -2232,7 +2196,8 @@ function createPageControllerChecks(context) {
     assert.strictEqual((cameraRail.match(/<button id="camera(?:Reset|Share|Favorite|Project)"/g) || []).length, 4,
       '摄像机 overlay rail 应恰有 reset/share/favorite/project 四个动作')
     const cameraActionStyle = cameraWxss.replace(/\s+/g, '')
-    assert(/\.camera-result-rail\{[^}]*position:absolute;[^}]*right:(?:0(?:px)?|\d+px)/.test(cameraActionStyle),
+    assert(cameraRail.includes('class="camera-result-rail result-actions ')
+      && /\.page-root\.result-actions\{[^}]*position:absolute;[^}]*right:12px/.test(resultActionsCss),
       '摄像机操作 rail 应浮在结果图右侧')
     assert(/button\.camera-action-button\{[^}]*width:44px;[^}]*height:44px;[^}]*border-radius:50%/.test(cameraActionStyle),
       '摄像机 overlay 操作按钮应为 44px 圆形触控目标')
@@ -2847,8 +2812,7 @@ function createPageControllerChecks(context) {
       assert(ignoredToolJpgs.has(`assets/home/module-${id}-catalog.jpg`), `旧工具 JPG 未加入忽略：${id}`)
     })
     ;['camera', 'dmx-address', 'led-screen', 'gain-structure'].forEach((id) => {
-      assert(fs.existsSync(path.join(root, 'assets', 'home', `module-${id}-catalog.jpg`)), `文章复用 JPG 缺失：${id}`)
-      assert(!ignoredToolJpgs.has(`assets/home/module-${id}-catalog.jpg`), `文章复用 JPG 被错误忽略：${id}`)
+      assert(fs.existsSync(path.join(root, 'docs/asset-source/cutout-inputs', `module-${id}-catalog.jpg`)), `图标生成源图缺失：${id}`)
     })
     ;['cable', 'limiter', 'spl'].forEach((id) => {
       assert(fs.existsSync(path.join(root, 'assets', 'home', `module-${id}-catalog.jpg`)), `旧工具 JPG 缺失：${id}`)
@@ -2923,12 +2887,12 @@ function createPageControllerChecks(context) {
     assert(toolsWxss.includes('@import "../../styles/homepage.wxss"'))
     assert(toolsWxssCompact.includes('.home-tool-grid{display:grid;box-sizing:border-box;width:100%;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:16rpx;row-gap:16rpx}')
       && toolsWxssCompact.includes('.home-tool-card{display:flex;box-sizing:border-box;width:100%;height:200rpx;min-width:0;min-height:200rpx;flex:00auto;margin:0;padding:10rpx6rpx;')
-      && toolsWxssCompact.includes('.home-tool-title{display:flex;box-sizing:border-box;width:100%;min-height:32px;flex-direction:column;align-items:center;justify-content:center')
+      && toolsWxssCompact.includes('.home-tool-title{display:flex;box-sizing:border-box;width:100%;min-height:32px;padding-top:2px;flex-direction:column;align-items:center;justify-content:flex-start')
       && toolsWxssCompact.includes('.home-tool-title-line{display:block;box-sizing:border-box;width:100%;min-width:0;font-size:13px;line-height:1.2')
       && toolsWxssCompact.includes('background:var(--theme-surface)')
       && /\.home-tool-grid\s+\.home-tool-card\{width:100%;max-width:100%\}/.test(toolsWxss)
       && toolsWxssCompact.includes('overflow-wrap:anywhere'),
-    '工具目录需维持四列（11 项按 4/4/3 排列）、16rpx 间距、固定 200rpx 高度、13px 两行名称和主题表面')
+    '工具目录需维持四列（11 项按 4/4/3 排列）、16rpx 间距、固定 200rpx 高度、13px 两行名称首行对齐和主题表面')
     assert(toolsWxssCompact.includes('.home-header-action{')
       && toolsWxssCompact.includes('min-width:44px;min-height:44px')
       && toolsWxssCompact.includes('.tools-settings-glyph{'),
@@ -3678,48 +3642,6 @@ function createPageControllerChecks(context) {
       && !reportWxml.includes('bindtap="saveAllReportPages"')
       && !reportWxml.includes('bindtap="shareCurrentReportPage"'),
     '独立项目报告缺少选择、分页预览或 PDF 导出/分享操作，或仍暴露图片预览/保存入口')
-
-    const knowledgePage = loadPage('pages/knowledge/detail.js')
-    assertWxmlHandlers(knowledgePage, 'pages/knowledge/detail.wxml')
-    ;['gain-alignment', 'camera-fov-distance', 'dmx-address-basics'].forEach((id) => {
-      knowledgePage.onLoad({ id })
-      assert.strictEqual(knowledgePage.data.article.id, id)
-    })
-    const knowledgeWxml = fs.readFileSync(path.join(root, 'pages/knowledge/detail.wxml'), 'utf8')
-    const knowledgeWxss = fs.readFileSync(path.join(root, 'pages/knowledge/detail.wxss'), 'utf8')
-    const demoScenesWxss = fs.readFileSync(path.join(root, 'pages/knowledge/demo-scenes.wxss'), 'utf8')
-    assert(!knowledgeWxml.includes('article.category') && !knowledgeWxml.includes('article.readTime'),
-      '文章封面仍显示容易误认为媒体类型和播放时长的分类与分钟信息')
-    assert(!knowledgeWxml.includes('article-meta') && !knowledgeWxss.includes('.article-meta'),
-      '文章封面仍保留已移除的分类时长节点或样式')
-    assert(!knowledgeWxml.includes('扩声现场笔记'), '知识详情仍硬编码旧文章分类')
-    const demoScenes = require('../pages/knowledge/demo-scenes').demos
-    assert.deepStrictEqual(Object.keys(demoScenes).sort(), ['cable', 'camera', 'distance', 'dmx', 'gain', 'led', 'limiter'])
-    Object.keys(demoScenes).forEach((type) => {
-      assert(demoScenes[type].steps.length >= 3, `${type} 动画步骤不足`)
-      assert(demoScenes[type].steps.every((step) => step.label && step.caption), `${type} 动画步骤缺少标签或说明`)
-    })
-    assert(knowledgeWxml.includes('<include src="./demo-scenes.wxml" />')
-      && knowledgeWxml.includes('demoFrame')
-      && knowledgeWxml.includes('demoIndex')
-      && knowledgeWxml.includes('demoPlaying')
-      && knowledgeWxml.includes('class="fill-scene"'),
-    '知识详情缺少新播放器接口或 fill 场景')
-    assert(knowledgeWxss.includes('@import "./demo-scenes.wxss";')
-      && knowledgeWxss.includes('.demo-card')
-      && /@media \(prefers-reduced-motion:\s*reduce\)/.test(demoScenesWxss),
-    '知识详情缺少新场景样式或减少动态规则')
-    assert(/\.fill-scene\{[^}]*height:342rpx[^}]*border-color:var\(--ty\)[^}]*background:var\(--as\)/.test(knowledgeWxss),
-      'fill 场景缺少专用高度与接力主题底色')
-    assert(!knowledgeWxml.match(/class="(?:limiter-scene|distance-scene|cable-scene|gain-scene|camera-principle-scene|dmx-scene|led-scene)/),
-      '知识详情仍保留旧七场景节点')
-    knowledgePage.onLoad({ id: 'led-screen-fit' })
-    assert.strictEqual(knowledgePage.data.article.category, '视频')
-    knowledgePage.openRelatedTool()
-    assert.strictEqual(navigatedUrl, '/pages/led-screen/led-screen')
-    knowledgePage.onLoad({ id: 'invalid-id' })
-    assert.strictEqual(knowledgePage.data.article, null)
-    assert.strictEqual(navigationTitle, '内容不存在')
 
     const preferenceKeys = [
       'audioTool.limiter.preferences',

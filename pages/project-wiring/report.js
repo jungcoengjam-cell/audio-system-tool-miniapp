@@ -4,7 +4,7 @@ const {
   CONNECTOR_OPTIONS,
   STATUS_OPTIONS,
 } = require('../../utils/project-wiring')
-const { buildMaterialSummary, buildScheduleText } = require('./schedule-summary')
+const { buildScheduleSummary } = require('./schedule-summary')
 const { buildWorkspace } = require('./workspace-model')
 
 const REPORT_WIDTH = 720
@@ -818,10 +818,6 @@ function projectReportEndpointLabel(value, side) {
   return location ? joinProjectEndpoint(location, device) : device
 }
 
-function projectDeviceLabel(value, side) {
-  return cleanProjectLabel(value[side + 'DeviceLabel'] || value[side + 'DeviceName'] || value[side + 'Device'])
-}
-
 function projectGroupRow(group, directionMark = '\u2192', options = {}) {
   const longImage = Boolean(options.longImage)
   const fromDevice = cleanProjectLabel(options.fromLabel !== undefined
@@ -1392,15 +1388,15 @@ function buildScheduleReportPages(projectName, scheduleValue, type = 'lines') {
   if (type === 'project') return buildProjectWiringReportPages(projectName, scheduleValue)
   const normalizedType = ['lines', 'materials', 'labels'].includes(type) ? type : 'lines'
   const schedule = normalizeSchedule(scheduleValue)
-  const summary = buildMaterialSummary(schedule)
   const name = String(projectName || '').trim() || '未命名项目'
+  const { summary, text: scheduleText } = buildScheduleSummary(name, schedule)
   const titles = { lines: '线路明细', materials: '材料清单', labels: '双端线号标签' }
   const summaryLine = normalizedType === 'materials'
     ? `已知总长 ${summary.knownLengthText} · ${summary.unknownLengthCount} 条长度待确认`
     : normalizedType === 'labels'
       ? `共 ${summary.labels.length} 张标签 · 每条线路两端各一张`
       : `共 ${summary.lineCount} 条 · 已核对 ${summary.checkedCount} 条 · 待核对 ${summary.lineCount - summary.checkedCount} 条`
-  const text = buildScheduleText(name, schedule).replace(/规格待填写/g, '规格待确认')
+  const text = scheduleText.replace(/规格待填写/g, '规格待确认')
   const rows = buildRows(schedule, summary, normalizedType)
   const pages = rows.length
     ? (normalizedType === 'lines'

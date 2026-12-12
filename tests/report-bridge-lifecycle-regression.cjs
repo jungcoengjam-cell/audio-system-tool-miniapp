@@ -276,12 +276,17 @@ function createRecordFixture(version) {
     {
       key: 'wiring',
       title: '接线记录',
-      items: [{ id: 'wire-1', type: 'wiring', title: '线路一', subtitle: '两端设备', ignored: 'not rendered' }],
+      items: [{
+        id: 'wire-1', type: 'wiring', fromDeviceName: '调音台', toDeviceName: '处理器', statusText: '已连接',
+        line: { code: 'A001', fromPort: 'L', toPort: 'IN 1', lengthText: '3', spec: '平衡线', status: 'connected' },
+        ignored: 'not rendered',
+      }],
     },
   ]
   const source = { ok: true, project: { id: 'project-1', name: '测试工程' } }
   const reportModel = {
     REPORT_WIDTH: 720,
+    groupReportWiring: require('../pages/records/report-model').groupReportWiring,
     buildReportPayload() { return {} },
     getProjectReportSections() {
       sectionCalls += 1
@@ -363,8 +368,8 @@ function runSnapshot(version) {
 
 const current = runSnapshot('current')
 const recordCurrent = current.records
-assert.equal(recordCurrent.calls, 2,
-  'the selection page should build source sections once and selection sections once')
+assert.equal(recordCurrent.calls, 1,
+  'the selection page should reuse the same section build for selection rows')
 assert.deepEqual(recordCurrent.selectionSections, [
   {
     key: 'calculation', title: '计算记录', items: [
@@ -373,9 +378,15 @@ assert.deepEqual(recordCurrent.selectionSections, [
     ],
   },
   {
-    key: 'wiring', title: '接线记录', items: [
-      { id: 'wire-1', type: 'wiring', title: '线路一', subtitle: '两端设备', checked: true, imageError: '' },
-    ],
+    key: 'wiring', title: '接线记录', selectedCount: 1,
+    items: [{ id: 'wire-1', type: 'wiring', checked: true }],
+    groups: [{
+      id: 'wire-1', title: '调音台 → 处理器', spec: '平衡线', selectedCount: 1,
+      rows: [{
+        id: 'wire-1', checked: true, code: 'A001', fromPort: 'L', toPort: 'IN 1', lengthText: '3',
+        status: 'connected', statusText: '已连接', spec: '', long: false, imageError: '',
+      }],
+    }],
   },
 ], 'selection sections must retain the rendered output')
 assert.deepEqual(recordCurrent.selectedItemIds, ['wire-1'])
@@ -424,7 +435,7 @@ if (process.argv.includes('--compare-before')) {
   const { calls: beforeCalls, ...beforeRecordsOutput } = before.records
   const { calls: currentCalls, ...currentRecordsOutput } = current.records
   assert.equal(beforeCalls, 3, 'the frozen baseline should show the duplicate unused section build')
-  assert.equal(currentCalls, 2, 'the refactor should remove exactly one unused section build')
+  assert.equal(currentCalls, 1, 'the refactor should reuse the same section build within the selection update')
   assert.deepEqual(current.bridges, before.bridges,
     'bridge event traces and state must match the start-manifest source snapshot')
   assert.deepEqual(currentRecordsOutput, beforeRecordsOutput,

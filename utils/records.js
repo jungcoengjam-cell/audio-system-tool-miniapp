@@ -241,8 +241,7 @@ function makeIndependentDataSnapshot(snapshot) {
   const rawRecovery = readArray(RECOVERY_KEY)
   if (!Array.isArray(projects) || projects.some((project) => !isPlainObject(project)
     || typeof project.id !== 'string' || !project.id || typeof project.name !== 'string' || !project.name)) return null
-  if (!Array.isArray(rawRecords) || rawRecords.some((record) => !normalizeRecord(record))) return null
-  if (!Array.isArray(rawFavorites) || rawFavorites.some((favorite) => !normalizeFavorite(favorite))) return null
+  if (!Array.isArray(rawRecords) || !Array.isArray(rawFavorites)) return null
   if (!Array.isArray(rawRecovery) || rawRecovery.some((entry) => !isPlainObject(entry))) return null
 
   const projectRecords = []
@@ -250,12 +249,13 @@ function makeIndependentDataSnapshot(snapshot) {
   const legacyRecent = []
   for (const favorite of rawFavorites) {
     const normalized = normalizeFavorite(favorite)
+    if (!normalized) return null
     if (favoriteById.has(normalized.id)
       && JSON.stringify(favoriteById.get(normalized.id)) !== JSON.stringify(normalized)) return null
     favoriteById.set(normalized.id, normalized)
   }
   for (const rawRecord of rawRecords) {
-    const record = normalizeRecord(rawRecord)
+    if (!normalizeRecord(rawRecord)) return null
     const projectIds = Array.isArray(rawRecord.projectIds)
       ? [...new Set(rawRecord.projectIds.filter((id) => typeof id === 'string' && id))]
       : []
@@ -1054,7 +1054,7 @@ function removeRecordFromProject(recordId, projectId) {
   ))
   const recoveryBefore = getRecoveryEntries()
   const saved = writeValuesAtomically([
-    { key: RECOVERY_KEY, value: recovery.entries, previousValue: getRecoveryEntries() },
+    { key: RECOVERY_KEY, value: recovery.entries, previousValue: recoveryBefore },
     { key: RECORDS_KEY, value: nextRecords, previousValue: records },
     { key: PROJECTS_KEY, value: nextProjects, previousValue: projects },
   ])

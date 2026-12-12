@@ -90,7 +90,7 @@ input.wiring-control{display:block;padding-top:0;padding-bottom:0}
 .wiring-option-grid{display:grid;grid-template-columns:1fr 1fr;gap:2rpx 11rpx}
 .wiring-field-wide{grid-column:1 / -1}
 .wiring-notes-control{display:block;min-height:135rpx;padding:15rpx 16rpx;line-height:1.5}
-.wiring-form-error,.wiring-save-error{margin:10rpx 4rpx;color:#c0392b;font-size:24rpx;line-height:1.5}
+.wiring-form-error,.wiring-save-error{margin:10rpx 4rpx;color:var(--theme-danger);font-size:24rpx;line-height:1.5}
 .wiring-save-error{margin:5rpx 13rpx}
 .wiring-sheet-bottom-space{height:12rpx}
 .wiring-sheet-keyboard-space{flex-shrink:0}

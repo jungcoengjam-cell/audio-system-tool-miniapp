@@ -237,7 +237,8 @@ test('layout address chips have a 44px touch box and text-distinguishable select
   assert(Number.parseInt(finalValueIn(addressWxss, '.floating-chips .address-chip', 'min-height'), 10) >= 44)
   const darkAddressStyles = addressWxss.slice(addressWxss.indexOf('@media (prefers-color-scheme:dark)'))
   assert.match(darkAddressStyles, /\.address-chip\{background:var\(--group-tint\)\}/)
-  assert.match(addressWxss, /\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--group-color\)/)
+  assert.match(addressWxss, /\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--text\)/)
+  assert.equal(finalValueIn(addressWxss, '.address-chip', 'color'), 'var(--text)')
   assert.match(addressWxss, /\.floating-chips \.chip-check\{color:var\(--text\)\}/)
   assert.doesNotMatch(addressWxss, /\.address-chip-checked\{[^}]*\b(?:border|background|color)\s*:/s)
   assert.match(fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8'),

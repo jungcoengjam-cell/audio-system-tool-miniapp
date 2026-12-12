@@ -27,6 +27,47 @@ assert.equal(all.visibleWiringLines[0].endpointSummary, '调音台 · OUT-01 →
 assert.equal(all.visibleLightingFixtures[0].addressSummary, '域 A · A:0013–A:0024')
 assert.equal(all.visibleCount, 4)
 
+const wire = wiringSchedule.lines[0]
+const groupedSchedule = {
+  devices: [
+    { id: 'source-a', type: 'custom', name: '调音台' },
+    { id: 'source-b', type: 'custom', name: '调音台' },
+  ],
+  lines: [
+    { ...wire, fromDeviceId: 'source-a' },
+    { ...wire, id: 'return', code: 'A022', toDeviceId: 'source-a', fromDevice: '功放', toDevice: '调音台' },
+    { ...wire, id: 'pending', code: 'A023', fromDeviceId: 'source-a', status: 'pending' },
+    { ...wire, id: 'other', code: 'A024', fromDeviceId: 'source-b', status: 'connected' },
+    { ...wire, id: 'room', code: 'A025', fromDeviceId: 'source-a', fromLocation: '二楼' },
+    { ...wire, id: 'long', code: 'A026', fromDeviceId: 'source-a', fromLocation: '二楼', spec: '另一规格', toPort: 'BALANCED IN 01' },
+  ],
+}
+const snapshot = JSON.stringify(groupedSchedule)
+const groupedView = (options) => buildProjectContentView({ filter: 'wiring', wiringSchedule: groupedSchedule, ...options })
+const grouped = groupedView()
+assert.deepEqual(grouped.visibleWiringLines.map((row) => row.id), ['line-stable', 'pending', 'return', 'other', 'room', 'long'])
+const [head, next, reverse, other, room, long] = grouped.visibleWiringLines
+assert.deepEqual(head.heading, { from: '调音台 · 1', to: '功放', count: 2, spec: wire.spec })
+assert.equal(head.spec, '')
+assert.equal(next.groupId, head.id)
+assert.equal(next.last, true)
+assert.deepEqual([reverse.heading.from, reverse.heading.to], ['功放', '调音台 · 1'])
+assert.equal(other.heading.from, '调音台 · 2')
+assert.equal(room.heading.from, '二楼 / 调音台 · 1')
+assert.equal(room.heading.spec, '')
+assert.equal(room.spec, wire.spec)
+assert.equal(room.long, false, '长端口不影响同组短端口的列宽')
+assert.equal(long.long, true)
+assert.equal(grouped.wiringPendingCount, 2)
+const pending = groupedView({ wiringPendingOnly: true })
+assert.deepEqual(pending.visibleWiringLines.map((row) => row.id), ['pending', 'other'])
+assert.equal(pending.visibleWiringLines[0].heading.count, 1)
+assert.equal(groupedView({ wiringPendingOnly: true, searchText: 'A024' }).wiringPendingCount, 1)
+const emptyPending = groupedView({ wiringPendingOnly: true, searchText: 'A021' })
+assert.equal(emptyPending.showWiring, true, '没有待核对匹配项时仍可退出筛选')
+assert.equal(emptyPending.visibleCount, 0)
+assert.equal(JSON.stringify(groupedSchedule), snapshot)
+
 const calculations = buildProjectContentView({ projectId, records, wiringSchedule, lightingFixtures, filter: 'calculations' })
 assert.deepEqual(calculations.visibleRecords.map(({ id }) => id), ['record-a', 'record-b'])
 assert.equal(calculations.visibleWiringLines.length, 0)

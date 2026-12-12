@@ -714,7 +714,7 @@ function testWiringMainScreenStructure() {
   const diagram = wxml.slice(diagramStart, diagramEnd)
   const headingStart = wxml.indexOf('<view class="diagram-heading">', diagramStart)
   const headingEnd = findViewBlockEnd(wxml, headingStart)
-  const actionStart = wxml.indexOf('<view class="wiring-action-rail"', headingStart)
+  const actionStart = wxml.indexOf('<view class="wiring-action-rail result-actions ', headingStart)
   const actionEnd = findViewBlockEnd(wxml, actionStart)
   const mainStart = wxml.indexOf('<view class="diagram-main">', diagramStart)
   const mainEnd = findViewBlockEnd(wxml, mainStart)
@@ -751,22 +751,22 @@ function testWiringMainScreenStructure() {
   assert.deepStrictEqual([...actionBlock.matchAll(/aria-label="([^"]+)"/g)].slice(1).map((match) => match[1]),
     ['重置接线方案', '分享接线方案图片', '收藏当前接线方案', '保存接线方案到项目'],
     'the right rail preserves the original four-button order')
-  const actionStyle = wxss.match(/\.wiring-action-rail\s*\{([^}]*)\}/)
+  const actionStyle = fs.readFileSync(require.resolve('../styles/result-actions.wxss'), 'utf8').match(/\.page-root \.result-actions\s*\{([^}]*)\}/)
   const buttonStyle = wxss.match(/\.action-button\.action-button\s*\{([^}]*)\}/)
   const headingStyle = wxss.match(/\.diagram-heading\s*\{([^}]*)\}/)
   assert(actionStyle && /position:\s*absolute/.test(actionStyle[1])
-    && /top:\s*8px/.test(actionStyle[1]) && /right:\s*8px/.test(actionStyle[1])
-    && /width:\s*44px/.test(actionStyle[1]) && /flex-direction:\s*column/.test(actionStyle[1]),
-  'the action rail returns to the 44px vertical overlay at the diagram right edge')
+    && /top:\s*12px/.test(actionStyle[1]) && /right:\s*12px/.test(actionStyle[1])
+    && /gap:\s*12px/.test(actionStyle[1]) && /flex-direction:\s*column/.test(actionStyle[1]),
+  'the action rail floats at the top right with 12px gaps')
   assert(buttonStyle && /width:\s*44px/.test(buttonStyle[1]) && /height:\s*44px/.test(buttonStyle[1])
     && buttonStyle && /min-height:\s*44px/.test(buttonStyle[1]) && /max-height:\s*44px/.test(buttonStyle[1])
-    && headingStyle && /padding-right:\s*54px/.test(headingStyle[1]),
-  'all action controls retain 44px touch targets and the title reserves the rail width')
+    && headingStyle && !/padding-right:\s*54px/.test(headingStyle[1]),
+  'all action controls retain 44px touch targets and the title spans the full card')
   const guideStyle = wxss.match(/\.wiring-route-guide\s*\{([^}]*)\}/)
   const unsupportedStyle = wxss.match(/\.unsupported-state\s*\{([^}]*)\}/)
-  assert(guideStyle && /56px/.test(guideStyle[1])
-    && unsupportedStyle && /margin-right:\s*56px/.test(unsupportedStyle[1]),
-  'the guide and unsupported state reserve space for the restored right rail')
+  assert(guideStyle && !/56px/.test(guideStyle[1])
+    && unsupportedStyle && !/margin-right:\s*56px/.test(unsupportedStyle[1]),
+  'the guide and unsupported state use the full result width')
   assert(!wxml.includes('wiring-state-banner') && !wxml.includes('explanation-card')
     && !wxml.includes('diagram-footnote') && !wxml.includes('wiring-actions-safe-area')
     && !wxml.includes('导出方案图片') && !wxml.includes('复制接法'),
@@ -969,7 +969,7 @@ function testWiringResetInvalidatesPendingWork() {
   choose(page, 'input', 'tsMono')
   const { getWiringHitAreas } = require('../pages/audio-wiring/wiring-renderer')
   const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, selectedId: '', showTitle: false })
+    { layout: 'solder-wiring', selectedId: '', showTitle: false })
   assert(areas.length)
   const linePoint = pointOnArea(areas[0])
   page.onDiagramTap({ detail: linePoint })
@@ -1590,7 +1590,7 @@ function testSupportedOptionsAndCopy(page, runtime) {
   assert.strictEqual(runtime.clipboard.at(-1), buildWiringText(page.data.model))
 
   const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, showTitle: false })
+    { layout: 'solder-wiring', showTitle: false })
   assert(Array.isArray(areas[0].pathPoints) && areas[0].pathPoints.length >= 2,
     'Canvas exposes the complete physical wire path as its hit target')
   const point = pointOnArea(areas[0])
@@ -1630,7 +1630,7 @@ function testFixedWiringRules(page, runtime) {
   page.closeResultReportPreview(true)
 
   const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, showTitle: false })
+    { layout: 'solder-wiring', showTitle: false })
   const point = pointOnArea(areas[0])
   page.onDiagramTap({ detail: point })
   assert(page.data.selectedConnection)
@@ -1640,7 +1640,7 @@ function testFixedWiringRules(page, runtime) {
   const writesBeforeCanvasSelection = getPreferenceWriteCount(runtime)
   const vibrationsBeforeCanvasSelection = runtime.vibrations
   const canvasAreas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, selectedId: '', showTitle: false })
+    { layout: 'solder-wiring', selectedId: '', showTitle: false })
   const canvasArea = canvasAreas.find((area) => area.id === canvasConnection.id)
   assert(canvasArea, 'every visible connection has a Canvas hit target')
   const canvasPoint = pointOnArea(canvasArea)
@@ -2387,7 +2387,7 @@ function testReportUsesCurrentView() {
   const runtime = createRuntime()
   const page = createPage(runtime)
   const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, selectedId: '', showTitle: false })
+    { layout: 'solder-wiring', selectedId: '', showTitle: false })
   assert(areas.length > 0)
   const point = pointOnArea(areas[0])
   page.onDiagramTap({ detail: point })
@@ -2481,7 +2481,7 @@ function testModalAndLateInteractionCallbacks() {
   page.closeEndpointSelector(true)
   const areas = require('../pages/audio-wiring/wiring-renderer').getWiringHitAreas(
     page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
-    { layout: 'solder-wiring', avoidRail: true, showTitle: false },
+    { layout: 'solder-wiring', showTitle: false },
   )
   const point = pointOnArea(areas[0])
   page.onDiagramTouchStart({ touches: [{ x: point.x, y: point.y }] })
