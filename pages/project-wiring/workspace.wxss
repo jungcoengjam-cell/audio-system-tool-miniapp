@@ -123,12 +123,18 @@ page .wiring-page{--workspace-bg:var(--theme-page-bg);--workspace-surface:var(--
 .workspace-sheet-save{flex:0 0 auto;margin-top:24rpx}
 .workspace-detail-sheet{height:auto!important;max-height:90vh;padding-bottom:calc(30rpx + env(safe-area-inset-bottom))!important}
 .workspace-detail-title{display:flex;min-width:0;align-items:center;gap:18rpx}
-.workspace-detail-route{display:flex;min-width:0;align-items:center;gap:20rpx;padding:28rpx 0 32rpx;border-bottom:1px solid var(--workspace-border)}
+.workspace-detail-route{display:flex;min-width:0;align-items:flex-end;gap:20rpx;padding:28rpx 0 32rpx;border-bottom:1px solid var(--workspace-border)}
 .workspace-detail-endpoint-column{min-width:0;flex:1}
-.workspace-detail-endpoint{width:100%;color:var(--workspace-text);font-size:35rpx;font-weight:500;line-height:1.5}
-.workspace-endpoint-dot{color:var(--workspace-muted)}
-.workspace-detail-direction{flex:0 0 24rpx;margin-top:38rpx;color:var(--workspace-muted);font-size:30rpx;text-align:center;line-height:1}
-.workspace-detail-cable{padding:40rpx 5rpx 48rpx}
+.workspace-detail-endpoint{width:100%;color:var(--workspace-text);font-size:15px;line-height:22px}
+.workspace-detail-port{width:100%;margin-top:4px;color:var(--workspace-text);font-size:18px;font-weight:600;line-height:26px}
+.workspace-detail-direction{flex:0 0 24rpx;color:var(--workspace-muted);font-size:16px;text-align:center;line-height:26px}
+.workspace-detail-cable{padding:32rpx 5rpx}
+.workspace-detail-scroll{min-height:0;max-height:calc(90vh - 160px - env(safe-area-inset-bottom));margin-bottom:16px}
+.workspace-status{display:flex;gap:6px}
+.wiring-page .workspace-status button.workspace-soft-button{min-width:44px;min-height:44px;flex:1 1 0;margin:0;padding:0 2px;font-size:14px;white-space:nowrap;background:var(--workspace-secondary);color:var(--workspace-text)}
+.wiring-page .workspace-status button.workspace-soft-button.workspace-type-selected{border:0;background:var(--theme-primary-fill);color:#fff;font-weight:600}
+.workspace-detail-notes{margin-top:14px;white-space:pre-wrap;word-break:break-all;font-size:15px;line-height:1.5}
+.workspace-editor-sheet .workspace-control.workspace-notes{height:88px;padding:8px 10px}
 .workspace-cable-spec{padding:0 12rpx 18rpx;color:var(--workspace-accent);font-size:30rpx;line-height:1.5;word-break:break-word;text-align:center}
 .workspace-cable-stroke{position:relative;display:flex;height:2px;align-items:center;justify-content:space-between;margin:7rpx 7rpx 0;background:var(--workspace-accent)}
 .workspace-cable-dot{width:8px;height:8px;flex:0 0 auto;border-radius:50%;background:var(--workspace-accent)}

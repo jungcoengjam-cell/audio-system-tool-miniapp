@@ -1,3 +1,4 @@
+const { filterProjects } = require('../common/project-save')
 // Project save flow for the limiter calculator page.
 
 function createLimiterProjectData() {
@@ -235,9 +236,7 @@ function createLimiterProjectMethods(runtime = {}) {
     },
 
     updateProjectList(projects = (this._projectSnapshot && this._projectSnapshot.projects) || []) {
-      const keyword = this.data.projectSearch.trim().toLocaleLowerCase()
-      this.setData({ projectItems: projects.filter((project) => !keyword || project.name.toLocaleLowerCase().includes(keyword))
-        .map(({ id, name }) => ({ id, name })) })
+      this.setData({ projectItems: filterProjects(projects, this.data.projectSearch) })
     },
 
     onProjectSearch(event) {

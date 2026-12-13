@@ -93,7 +93,6 @@ const pageDefinition = {
     lineCount: 0,
     statusCounts: { pending: 0, connected: 0, checked: 0 },
     searchText: '',
-    visibleLines: [],
     buildOptions: BUILD_OPTIONS,
     cableOptions: CABLE_OPTIONS,
     specOptions: [],
@@ -408,7 +407,6 @@ const pageDefinition = {
         loadError: '',
         canRetry: false,
         lineCount: 0,
-        visibleLines: [],
       })
       return false
     }
@@ -439,7 +437,6 @@ const pageDefinition = {
       const error = result && result.error ? String(result.error) : '读取项目布线失败，请重试。'
       const missing = hasMissingProject(error) || (result && result.ok === true && result.project && result.project.id !== expectedProjectId)
       this._schedule = emptySchedule()
-      this._decoratedLines = []
       this.setData({
         loading: false,
         project: null,
@@ -448,7 +445,6 @@ const pageDefinition = {
         loadError: missing ? '请在本页重新选择一个项目后继续。' : error,
         canRetry: !missing,
         lineCount: 0,
-        visibleLines: [],
         statusCounts: { pending: 0, connected: 0, checked: 0 },
       })
       return false
@@ -459,7 +455,6 @@ const pageDefinition = {
     if (this._loadedSignature && signature !== this._loadedSignature) this.invalidateExport(true)
     this._loadedSignature = signature
     this._schedule = schedule
-    this._decoratedLines = schedule.lines.map(decorateLine)
     const statusCounts = schedule.lines.reduce((counts, line) => {
       if (Object.prototype.hasOwnProperty.call(counts, line.status)) counts[line.status] += 1
       return counts
@@ -471,7 +466,6 @@ const pageDefinition = {
       loadError: '',
       canRetry: false,
       lineCount: schedule.lines.length,
-      visibleLines: this.filterLines(this.data.searchText),
       statusCounts,
     })
     if (typeof wx !== 'undefined' && typeof wx.setNavigationBarTitle === 'function') wx.setNavigationBarTitle({ title: '通道与线缆' })
@@ -604,14 +598,10 @@ const pageDefinition = {
       this.setData({ projectPickerVisible: false, projectPickerLoading: false, projectPickerError: '' })
       return
     }
-    this._searchRevision += 1
-    if (this._searchTimer) clearTimeout(this._searchTimer)
-    this._searchTimer = null
     this.resetFormKeyboardAvoidance()
     this.invalidateExport(true)
     this.projectId = projectId
     this._loadedSignature = ''
-    this._decoratedLines = []
     this._schedule = emptySchedule()
     this.setData({
       projectPickerVisible: false,
@@ -626,7 +616,6 @@ const pageDefinition = {
       lineCount: 0,
       statusCounts: { pending: 0, connected: 0, checked: 0 },
       searchText: '',
-      visibleLines: [],
       reportImages: [],
       reportImagePath: '',
       reportPageIndex: 0,
@@ -636,43 +625,6 @@ const pageDefinition = {
 
   retryLoad() {
     this.refreshProjectWiring()
-  },
-
-  filterLines(query) {
-    const value = String(query || '').trim().toLocaleLowerCase()
-    if (!value) return (this._decoratedLines || []).slice()
-    return (this._decoratedLines || []).filter((line) => [
-      line.code, line.purpose, line.fromDevice, line.fromPort, line.toDevice, line.toPort,
-    ].some((item) => String(item || '').toLocaleLowerCase().includes(value)))
-  },
-
-  applySearch() {
-    const event = arguments[0]
-    this._searchRevision += 1
-    if (this._searchTimer) clearTimeout(this._searchTimer)
-    this._searchTimer = null
-    const query = event && event.detail && typeof event.detail.value === 'string'
-      ? event.detail.value
-      : this.data.searchText
-    this.setData({ searchText: query, visibleLines: this.filterLines(query) })
-  },
-
-  onSearchInput(event) {
-    const value = event.detail.value || ''
-    const requestRevision = ++this._searchRevision
-    this.setData({ searchText: value })
-    if (this._searchTimer) clearTimeout(this._searchTimer)
-    this._searchTimer = setTimeout(() => {
-      this._searchTimer = null
-      if (!this._destroyed && requestRevision === this._searchRevision) this.setData({ visibleLines: this.filterLines(value) })
-    }, 180)
-  },
-
-  clearSearch() {
-    this._searchRevision += 1
-    if (this._searchTimer) clearTimeout(this._searchTimer)
-    this._searchTimer = null
-    this.setData({ searchText: '', visibleLines: this.filterLines('') })
   },
 
   acceptSavedSchedule(result) {

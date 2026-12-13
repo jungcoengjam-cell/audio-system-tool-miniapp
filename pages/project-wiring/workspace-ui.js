@@ -1,4 +1,4 @@
-const { DEVICE_OPTIONS, CONNECTOR_OPTIONS } = require('../../utils/project-wiring')
+const { DEVICE_OPTIONS, CONNECTOR_OPTIONS, STATUS_OPTIONS } = require('../../utils/project-wiring')
 const { createProject, getProjectWiring, getProjects, saveProjectWiring } = require('../../utils/records')
 const { buildWorkspace, circleLabel } = require('./workspace-model')
 const { isPerformanceMeasurementEnabled, startMeasurement, measureJsonPayloadBytes } = require('../../utils/performance')
@@ -10,6 +10,7 @@ const { createWorkspaceDeletionMethods } = require('./workspace-deletion')
 
 const WORKSPACE_ROW_ENTER_MS = 16
 const WORKSPACE_ROW_EXIT_CLEANUP_MS = 240
+const statusLabels = new Map(STATUS_OPTIONS.map(({ id, label }) => [id, label]))
 const connectorOptions = [{ id: '', label: '待补' }, ...CONNECTOR_OPTIONS]
 const text = (value) => String(value === undefined || value === null ? '' : value)
 const dataset = (event) => event && event.currentTarget && event.currentTarget.dataset || {}
@@ -154,7 +155,7 @@ function createWorkspaceUI(base) {
         this.projectId = ''
         this.setData({
           loading: false, project: null, selectionRequired: true, loadError: '',
-          canRetry: false, lineCount: 0, visibleLines: [],
+          canRetry: false, lineCount: 0,
           statusCounts: { pending: 0, connected: 0, checked: 0 },
         })
         return false
@@ -388,12 +389,14 @@ function createWorkspaceUI(base) {
           swipeOffset: openSwipeKey === `group:${group.key}` && this._workspaceOpenSwipe ? this._workspaceOpenSwipe.offset : 0,
           lines: group.lines.filter((line) => !query || [line.code, line.fromLocation, line.toLocation,
             line.fromEndpointLabel, line.toEndpointLabel, line.fromDeviceName, line.toDeviceName,
-            line.fromPort, line.toPort]
+            line.fromPort, line.toPort, line.notes, statusLabels.get(line.status),
+            line.status !== 'checked' ? '待核对' : '']
             .some((value) => text(value).toLocaleLowerCase().includes(query)))
             .map((line, lineIndex) => ({
-              ...line,
+              id: line.id, code: line.code, fromPort: line.fromPort, toPort: line.toPort,
+              circleLabel: line.circleLabel, circleNumeric: line.circleNumeric,
+              ...(group.bidirectional ? { directionKey: line.directionKey, fromEndpointLabel: line.fromEndpointLabel, toEndpointLabel: line.toEndpointLabel } : {}),
               lineIndex,
-              swipeKey: `line:${line.id}`,
               swipeOpen: openSwipeKey === `line:${line.id}`,
               swipeOffset: openSwipeKey === `line:${line.id}` ? this._workspaceOpenSwipe.offset : 0,
             })),
@@ -449,6 +452,10 @@ function createWorkspaceUI(base) {
         deviceChoices: sourceChoices, fromDeviceChoices: sourceChoices, toDeviceChoices: destinationChoices,
         fromDeviceIndex: resolveEndpointChoiceIndex(sourceChoices, 'from', this.data.draft),
         toDeviceIndex: resolveEndpointChoiceIndex(destinationChoices, 'to', this.data.draft) }
+      if (this.data.detailVisible && this.data.detailLine) {
+        payload.detailLine = workspace.lines.find((line) => line.id === this.data.detailLine.id) || null
+        if (!payload.detailLine) payload.detailVisible = false
+      }
       const payloadMeasurement = profilingEnabled ? measureJsonPayloadBytes('D1.workspace.setData-payload', payload) : null
       const finishSetData = profilingEnabled ? startMeasurement('D1.workspace.setData-callback') : null
       const sameProjectReturnFinish = profilingEnabled ? this._d1SameProjectReturnFinish : null
@@ -597,7 +604,7 @@ function createWorkspaceUI(base) {
       }
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
-      base.applySearch.call(this, event)
+      this.setData({ searchText: event && event.detail ? inputValue(event) : this.data.searchText })
       this.refreshWorkspace()
     },
 
@@ -610,10 +617,9 @@ function createWorkspaceUI(base) {
       const finishSearchInput = profilingEnabled ? startMeasurement('D1.workspace.search-to-setData-callback', {
         lineCount: this._schedule && this._schedule.lines ? this._schedule.lines.length : 0,
       }) : null
-      // Retain the original cancellable search revision for project transitions.
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
-      base.onSearchInput.call(this, event)
+      this.setData({ searchText: inputValue(event) })
       if (finishSearchInput) this.refreshWorkspace(() => finishSearchInput({ status: 1 }))
       else this.refreshWorkspace()
     },
@@ -625,7 +631,7 @@ function createWorkspaceUI(base) {
       }
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
-      base.clearSearch.call(this)
+      this.setData({ searchText: '' })
       this.refreshWorkspace()
     },
 
@@ -658,6 +664,17 @@ function createWorkspaceUI(base) {
       if (!line) return
       this.invalidateExport(false)
       this.beginWorkspaceOverlay('lineDetails', { detailVisible: true, detailLine: line })
+    },
+
+    selectLineStatus(event) {
+      const { id, status } = dataset(event)
+      const line = this.data.detailLine
+      if (!this.data.detailVisible || !line || line.id !== id || this.data.saving || line.status === status
+        || !statusLabels.has(status)) return
+      this.saveCommand({ type: 'upsert', line: { id, status } }, (result) => {
+        this.acceptSavedSchedule(result)
+        if (!this._hidden) vibrate('medium')
+      })
     },
 
     closeLineDetails(onFinished) {

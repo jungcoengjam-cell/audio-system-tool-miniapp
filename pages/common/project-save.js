@@ -1,8 +1,20 @@
+function projectChoice({ id, name, venueName }) {
+  return venueName ? { id, name, venueName } : { id, name }
+}
+
 function filterProjects(projects, search) {
   const keyword = String(search || '').trim().toLocaleLowerCase()
-  return projects
-    .filter((item) => !keyword || item.name.toLocaleLowerCase().includes(keyword))
-    .map(({ id, name }) => ({ id, name }))
+  const items = []
+  for (const { id, name, venueName = '' } of projects) {
+    const match = keyword ? venueName.toLocaleLowerCase().indexOf(keyword) : -1
+    if (match >= 0) {
+      const start = Math.max(0, match - 6)
+      const end = match + keyword.length + 6
+      const venueHint = (start ? '…' : '') + venueName.slice(start, end) + (end < venueName.length ? '…' : '')
+      items.push({ id, name, venueHint })
+    } else if (!keyword || name.toLocaleLowerCase().includes(keyword)) items.push({ id, name })
+  }
+  return items
 }
 
 function captureProjectResult(payload, revision) {
@@ -107,4 +119,4 @@ function createProjectSave({ getProjectRecordView, getRecordById, getRecordByPay
   return { projectListMethods, readProjectSnapshot, getProjectRecordMetadataState, getProjectKeyboardHeight, getProjectKeyboardField }
 }
 
-module.exports = { createProjectSave, captureProjectResult, matchesProjectResult }
+module.exports = { projectChoice, filterProjects, createProjectSave, captureProjectResult, matchesProjectResult }

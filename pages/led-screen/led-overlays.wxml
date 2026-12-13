@@ -26,13 +26,13 @@
     </view>
 
     <view wx:if="{{projectDialogStep == 'select'}}" class="led-project-body project-select-body" aria-label="选择项目">
-      <input id="ledProjectSearchText" class="led-project-search" type="text" value="{{projectSearchText}}" placeholder="搜索项目" placeholder-class="led-project-placeholder result-placeholder" disabled="{{projectSaving}}" data-field="projectSearchText" data-step="select" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectSearch" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
+      <input id="ledProjectSearchText" class="led-project-search" type="text" value="{{projectSearchText}}" placeholder="搜索项目名称或场地" placeholder-class="led-project-placeholder result-placeholder" disabled="{{projectSaving}}" data-field="projectSearchText" data-step="select" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectSearch" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
       <view wx:if="{{projectLoadFailed}}" class="led-project-read-error">{{projectError || '读取项目列表失败，请重试。'}}</view>
       <view wx:elif="{{projectProjects.length}}" class="led-project-list-wrap">
         <scroll-view wx:if="{{filteredProjects.length}}" class="led-project-list project-select-list" scroll-y enhanced show-scrollbar="{{filteredProjects.length > 1}}" aria-label="项目列表">
         <view wx:for="{{filteredProjects}}" wx:key="id" class="led-project-row project-select-row result-row" data-id="{{item.id}}" data-dialog-revision="{{projectDialogRevision}}" bindtap="selectProjectTarget">
           <view class="led-project-row-copy">
-            <view class="led-project-row-name result-row-name">{{item.name}}</view>
+            <view class="led-project-row-name result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view>
           </view>
           <view class="led-project-row-mark">›</view>
         </view>

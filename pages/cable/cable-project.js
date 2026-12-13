@@ -1,3 +1,4 @@
+const { projectChoice, filterProjects } = require('../common/project-save')
 // Project save flow for the cable calculator page.
 
 function createCableProjectData() {
@@ -64,12 +65,6 @@ function createCableProjectMethods(runtime = {}) {
     } catch (error) {
       return null
     }
-  }
-
-  function getFilteredProjects(projects, query) {
-    const normalizedQuery = String(query || '').trim().toLocaleLowerCase()
-    if (!normalizedQuery) return projects
-    return projects.filter((project) => String(project.name || '').toLocaleLowerCase().includes(normalizedQuery))
   }
 
   function finishProjectDialogClose(page) {
@@ -160,10 +155,10 @@ function createCableProjectMethods(runtime = {}) {
         return null
       }
 
-      const projects = snapshot.projects.map((project) => ({ ...project }))
+      const projects = snapshot.projects.map(projectChoice)
       this.setData({
         projectProjects: projects,
-        filteredProjects: getFilteredProjects(projects, this.data.projectSearchText),
+        filteredProjects: filterProjects(projects, this.data.projectSearchText),
         projectLoadFailed: false,
         projectError: '',
       })
@@ -186,7 +181,7 @@ function createCableProjectMethods(runtime = {}) {
       const projectSearchText = event.detail.value
       this.setData({
         projectSearchText,
-        filteredProjects: getFilteredProjects(this.data.projectProjects, projectSearchText),
+        filteredProjects: filterProjects(this.data.projectProjects, projectSearchText),
       })
     },
 
@@ -361,8 +356,8 @@ function createCableProjectMethods(runtime = {}) {
         projectNoteError: '',
         projectError: '',
         projectLoadFailed: false,
-        projectProjects: snapshot.projects.map((item) => ({ ...item })),
-        filteredProjects: getFilteredProjects(snapshot.projects, this.data.projectSearchText),
+        projectProjects: snapshot.projects.map(projectChoice),
+        filteredProjects: filterProjects(snapshot.projects, this.data.projectSearchText),
       })
       return true
     },
@@ -395,14 +390,14 @@ function createCableProjectMethods(runtime = {}) {
     },
 
     moveProjectToSelection(snapshot, error) {
-      const projects = snapshot.projects.map((project) => ({ ...project }))
+      const projects = snapshot.projects.map(projectChoice)
       this._projectFocusEpisode = (this._projectFocusEpisode || 0) + 1
       this._projectFocusContext = null
       this.setData({
         projectDialogStep: 'select',
         projectFocusEpisode: this._projectFocusEpisode,
         projectProjects: projects,
-        filteredProjects: getFilteredProjects(projects, this.data.projectSearchText),
+        filteredProjects: filterProjects(projects, this.data.projectSearchText),
         projectTarget: null,
         projectConfigName: '',
         projectConfigNote: '',

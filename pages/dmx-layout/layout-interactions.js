@@ -1,6 +1,6 @@
 'use strict'
 
-const { findModelAliasMatches } = require('../../utils/model-alias-search')
+const { filterLightingFixtures } = require('../common/lighting-workspace')
 const { UNIVERSE_LABELS } = require('../../utils/dmx-address')
 
 const PLACEMENT_TAP_DELAY = 320
@@ -1091,12 +1091,12 @@ function createLayoutPlacementMethods(dependencies = {}) {
 function createLayoutLocateMethods(dependencies = {}) {
   const { LOCATE_RESULT_ROW_HEIGHT, classifyFixtureVisualType, fixtureSort, layoutFixturePoint, rodName, vibrate, wx, Date, setTimeout, clearTimeout } = dependencies
   return {
-    openLocatePanel() {
+    openLocatePanel(searchText = '') {
       this.suspendStageCanvas()
       this.setData({
         locateVisible: true,
         locateClosing: false,
-        searchText: '',
+        searchText,
         searchResults: [],
         locateResultsHeight: 0,
         searchErrorText: '',
@@ -1128,9 +1128,7 @@ function createLayoutLocateMethods(dependencies = {}) {
         this.setData({ searchErrorText: '请输入地址、灯具组或型号' })
         return
       }
-      const matches = this._fixtures.filter((fixture) => [fixture.addressText, fixture.groupName, fixture.fixtureModel, fixture.name]
-        .some((value) => String(value || '').toLocaleLowerCase().includes(keyword))
-        || findModelAliasMatches(fixture.fixtureModel, keyword).length > 0)
+      const matches = filterLightingFixtures(this._fixtures, keyword, this._scheme?.preferences?.groups)
         .sort(fixtureSort)
         .map((fixture) => {
           const id = String(fixture.stableId)
@@ -1152,6 +1150,8 @@ function createLayoutLocateMethods(dependencies = {}) {
       })
     },
     animateViewTo(target) {
+      this._viewAutoFit = false
+      this._viewManuallyAdjusted = true
       const size = this.canvasDimensions()
       const start = { ...this._view }
       const scale = Math.min(5, Math.max(start.s, 1.65))
@@ -1175,34 +1175,28 @@ function createLayoutLocateMethods(dependencies = {}) {
       step()
     },
     onLocateResultTap(event) {
-      const id = String(event.currentTarget.dataset.fixtureId || '')
+      if (this.data.locateClosing) return
+      this.closeLocatePanel()
+      this.locateFixture(String(event.currentTarget.dataset.fixtureId || ''))
+    },
+    locateFixture(id) {
       const fixture = this._fixtures.find((item) => String(item.stableId) === id)
-      if (!fixture) return
-      const position = this._layout.positionsById[id]
-      this.setData({
-        locateClosing: true,
-        selectedFixtureId: id,
-        highlightFixtureId: position ? id : '',
-      })
-      const visibilityToken = this._visibilityToken
-      setTimeout(() => {
-        if (this._alive && this._visible && this._visibilityToken === visibilityToken) {
-          this.setData({ locateVisible: false, locateClosing: false }, () => this.restoreStageCanvas())
-        }
-      }, 180)
-      if (position && (position.rodId || isGroundPosition(position))) {
-        const geometry = this.getGeometry()
-        const rod = position.rodId
-          ? geometry.rods.find((item) => String(item.id) === String(position.rodId))
-          : null
-        if (rod || isGroundPosition(position)) {
-          if (rod) this._activeRodId = String(position.rodId)
-          this.animateViewTo(layoutFixturePoint(geometry, rod, position))
-        }
-      } else {
-        wx.showToast({ title: fixture.addressText + ' 尚未上杆，当前没有画布位置', icon: 'none' })
-        this.drawLayout()
+      if (!fixture) {
+        wx.showToast({ title: '灯具已变更，请重新查找', icon: 'none' })
+        return
       }
+      const position = this._layout.positionsById[id]
+      const geometry = this.getGeometry()
+      const rod = position?.rodId && geometry.rods.find((item) => String(item.id) === String(position.rodId))
+      if (!rod && !isGroundPosition(position)) {
+        this.setData({ selectedFixtureId: '', highlightFixtureId: '' })
+        wx.showToast({ title: fixture.addressText + ' 尚未布置', icon: 'none' })
+        this.drawLayout()
+        return
+      }
+      this.setData({ selectedFixtureId: id, highlightFixtureId: id })
+      if (rod) this._activeRodId = String(position.rodId)
+      this.animateViewTo(layoutFixturePoint(geometry, rod, position))
       if (this._highlightTimer) clearTimeout(this._highlightTimer)
       const highlightVisibilityToken = this._visibilityToken
       this._highlightTimer = setTimeout(() => {

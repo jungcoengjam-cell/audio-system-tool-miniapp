@@ -1,3 +1,4 @@
+const { projectChoice, filterProjects } = require('../common/project-save')
 const {
   addRecordToProject,
   createProject,
@@ -33,13 +34,6 @@ function snapshotProjects() {
   } catch (error) {
     return null
   }
-}
-
-function filterProjects(projects, query) {
-  const normalized = String(query || '').trim().toLocaleLowerCase()
-  return normalized
-    ? projects.filter((project) => String(project.name || '').toLocaleLowerCase().includes(normalized))
-    : projects
 }
 
 function isCurrentProjectEvent(page, event, step) {
@@ -168,7 +162,7 @@ function createLedProjectMethods() {
         })
         return null
       }
-      const projects = snapshot.projects.map((project) => ({ ...project }))
+      const projects = snapshot.projects.map(projectChoice)
       this.setData({
         projectProjects: projects,
         filteredProjects: filterProjects(projects, this.data.projectSearchText),
@@ -327,7 +321,7 @@ function createLedProjectMethods() {
       }
       this._ledCreatedProjectTarget = !before
       this.setData({
-        projectProjects: snapshot.projects.map((item) => ({ ...item })),
+        projectProjects: snapshot.projects.map(projectChoice),
         filteredProjects: filterProjects(snapshot.projects, this.data.projectSearchText),
       })
       return this.continueLedProjectSave(current)
@@ -344,7 +338,7 @@ function createLedProjectMethods() {
 
     moveProjectToSelection(snapshot, error = '') {
       if (!this.isLedProjectDialogCurrent()) return false
-      const projects = snapshot.projects.map((project) => ({ ...project }))
+      const projects = snapshot.projects.map(projectChoice)
       this.setData({
         projectDialogStep: 'select',
         projectProjects: projects,

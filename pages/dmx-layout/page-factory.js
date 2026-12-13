@@ -448,6 +448,9 @@ function createDmxLayoutPage(options = {}) {
       this._measureToken = 0
       this._workspaceLoadToken = 0
       this._requestedContextId = String(options.lightingContextId || options.lightingProjectId || '')
+      this._projectLocate = this._requestedContextId && (options.fixtureId || options.fixtureQuery)
+        ? { contextId: this._requestedContextId, id: decodeRouteDisplayLabel(options.fixtureId), query: decodeRouteDisplayLabel(options.fixtureQuery) }
+        : null
       this._requestedContextLabel = String(options.lightingContextName || options.lightingProjectName || '')
       this._openExportOnLoad = String(options.openExport || '') === '1'
       this._contextId = ''
@@ -806,6 +809,9 @@ function createDmxLayoutPage(options = {}) {
       this.setData({
         layoutPanelVisible: false,
         layoutPanelClosing: false,
+        highlightFixtureId: '',
+        locateVisible: false,
+        locateClosing: false,
         placementVisible: false,
         placementClosing: false,
         reductionConfirm: null,
@@ -928,7 +934,16 @@ function createDmxLayoutPage(options = {}) {
         this.measureCanvas(() => {
           if (!activeLoad()) return
           this.drawLayout()
-          if (migrated && migrated.migrated) this.saveLayoutOnly(layout)
+          const locate = this._projectLocate
+          if (locate && locate.contextId === this._contextId) {
+            if (!this._visibilityToken) return
+            this._projectLocate = null
+            if (locate.id) this.locateFixture(locate.id)
+            else {
+              this.openLocatePanel(locate.query)
+              this.searchFixture()
+            }
+          } else if (migrated && migrated.migrated) this.saveLayoutOnly(layout)
           if (this._openExportOnLoad) {
             this._openExportOnLoad = false
             this.generateLayoutImage()
@@ -1483,6 +1498,7 @@ function createDmxLayoutPage(options = {}) {
         return
       }
       if (String(switched.contextId || nextId) !== String(current.contextId)) {
+        this._projectLocate = null
         this._placementOrderSnapshot = null
         this._unfilteredPlacementGroups = null
         this.cancelPlacementTransfer()
@@ -1503,6 +1519,12 @@ function createDmxLayoutPage(options = {}) {
         this.setData({
           selectedFixtureId: '',
           highlightFixtureId: '',
+          locateVisible: false,
+          locateClosing: false,
+          searchText: '',
+          searchResults: [],
+          searchErrorText: '',
+          locateResultsHeight: 0,
           manipulationText: '',
           scrollEnabled: true,
           layoutPanelVisible: false,

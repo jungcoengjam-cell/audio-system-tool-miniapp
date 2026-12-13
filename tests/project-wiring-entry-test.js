@@ -1173,8 +1173,8 @@ function runProjectDetailLightingSwipeRegression() {
       page.onLoad({ id: 'project-a' })
       page.onShow()
       assert.strictEqual(page.data.project.id, 'project-a', '灯位滑动测试必须经过真实页面onLoad')
-      assert.strictEqual(page.data.lightingFixtures.length, 2, '详情页保留项目内全部有效灯具行')
-      assert(page.data.lightingFixtures.every((item) => item.isPlaced), '初始两个灯具均显示为已上杆')
+      assert.strictEqual(page._visibleLightingFixtures.length, 2, '详情页保留项目内全部有效灯具行')
+      assert(page._visibleLightingFixtures.every((item) => item.isPlaced), '初始两个灯具均显示为已上杆')
       writeAttempts.length = 0
       modalRequests.length = 0
       return { page, projectAFixtures }
@@ -1200,7 +1200,7 @@ function runProjectDetailLightingSwipeRegression() {
     function assertLightingDeleteWaitsForSwipeEnd() {
       const { page, projectAFixtures } = createPage()
       const id = projectAFixtures.targetId
-      const row = page.data.lightingFixtures.find((item) => item.stableId === id)
+      const row = page._visibleLightingFixtures.find((item) => item.stableId === id)
       page.onProjectSwipeStart({ ...rowEvent('lighting', id), touches: [{ clientX: 120, clientY: 20 }] })
       page.onProjectSwipeMove({ touches: [{ clientX: 48, clientY: 20 }] })
       assert.strictEqual(row.swipeDragging, true, '灯位最大位移拖动期间保留手势状态')
@@ -1247,7 +1247,7 @@ function runProjectDetailLightingSwipeRegression() {
     const before = lightingWorkspace.readLightingWorkspace('project-a')
     const beforeProjectB = lightingWorkspace.readLightingWorkspace('project-b')
     const originalFixtureCount = page.data.project.lightingFixtureCount
-    const originalRows = page.data.lightingFixtures.map((item) => ({ id: item.stableId, address: item.addressSummary }))
+    const originalRows = page._visibleLightingFixtures.map((item) => ({ id: item.stableId, address: item.addressSummary }))
     const expectedScheme = clone(before.scheme)
     delete expectedScheme.layout.positionsById[projectAFixtures.targetId]
     const initialWorkspaceWrites = workspaceWrites()
@@ -1271,11 +1271,11 @@ function runProjectDetailLightingSwipeRegression() {
     assert.deepStrictEqual(after.scheme.layout.frontRods, before.scheme.layout.frontRods, '前沿灯杆定义保留')
     assert.deepStrictEqual(after.scheme.legacySideLayout, before.scheme.legacySideLayout, 'legacy布局字段保留')
     assert.strictEqual(page.data.project.lightingFixtureCount, originalFixtureCount, '项目灯具数量不变')
-    assert.deepStrictEqual(page.data.lightingFixtures.map((item) => ({ id: item.stableId, address: item.addressSummary })),
+    assert.deepStrictEqual(page._visibleLightingFixtures.map((item) => ({ id: item.stableId, address: item.addressSummary })),
       originalRows, '移出后所有灯位行和地址仍保留')
-    assert.strictEqual(page.data.lightingFixtures.find((item) => item.stableId === projectAFixtures.targetId).isPlaced,
+    assert.strictEqual(page._visibleLightingFixtures.find((item) => item.stableId === projectAFixtures.targetId).isPlaced,
       false, '移出后的灯位行显示未上杆状态')
-    assert.strictEqual(page.data.lightingFixtures.find((item) => item.stableId === projectAFixtures.otherId).isPlaced,
+    assert.strictEqual(page._visibleLightingFixtures.find((item) => item.stableId === projectAFixtures.otherId).isPlaced,
       true, '其他灯具仍显示已上杆')
     assert.deepStrictEqual(afterProjectB.scheme, beforeProjectB.scheme, '移出A项目灯位不修改B项目方案')
     assert.strictEqual(afterProjectB.revision, beforeProjectB.revision, '移出A项目灯位不修改B项目版本')
@@ -1389,7 +1389,7 @@ function runProjectDetailLightingSwipeRegression() {
     assert(toasts.some((toast) => toast.title === '读取灯位失败，请重试'), '最终确认读取失败提示用户重试')
     readFailureKey = ''
     page.retryWorkspace()
-    assert.strictEqual(page.data.lightingFixtures.length, 2, '恢复读取后原灯位列表可重试')
+    assert.strictEqual(page._visibleLightingFixtures.length, 2, '恢复读取后原灯位列表可重试')
 
     page = createPage().page
     swipeOpen(page, 'lighting', projectAFixtures.targetId)
@@ -1401,7 +1401,7 @@ function runProjectDetailLightingSwipeRegression() {
     assert.strictEqual(afterWriteFailure.revision, 1, '底层workspace写入失败经journal恢复后不增加版本')
     assert(afterWriteFailure.scheme.layout.positionsById[projectAFixtures.targetId], '底层workspace写入失败保留原灯位')
     assert.strictEqual(page._projectDeletionPending, null, '底层workspace写入失败释放pending')
-    assert(page.data.lightingFixtures.some((item) => item.stableId === projectAFixtures.targetId && item.isPlaced),
+    assert(page._visibleLightingFixtures.some((item) => item.stableId === projectAFixtures.targetId && item.isPlaced),
       '底层workspace写入失败保留当前灯位行并可重试')
   } finally {
     delete require.cache[recordsModulePath]

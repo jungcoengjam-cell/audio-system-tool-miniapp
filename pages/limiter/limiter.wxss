@@ -39,7 +39,7 @@
 .result-time-source{margin-top:8px;color:var(--theme-text-secondary);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .text-action.text-action{display:flex;box-sizing:border-box;flex:0 1 auto;width:auto;max-width:100%;min-width:44px;height:auto;min-height:44px;margin:0;padding:0 8rpx;align-items:center;justify-content:center;border:0;background:transparent;color:var(--theme-accent-text);font-size:13px;line-height:1.3;text-align:center;white-space:normal;word-break:break-all}
 .text-action.text-action::after{border:0}
-.editor-heading{display:flex;box-sizing:border-box;flex:0 0 26px;height:26px;min-height:26px;align-items:center;justify-content:space-between}
+.editor-heading{display:flex;box-sizing:border-box;flex:0 0 44px;height:44px;margin-top:-12px;align-items:center;justify-content:space-between}
 .editor-title{color:var(--theme-text);font-size:20px;font-weight:600;line-height:25px}
 .group-tabs{display:flex;box-sizing:border-box;flex:0 0 52px;height:52px;min-height:52px;padding:4px;align-items:stretch;gap:4px;border:0;border-radius:14px;background:var(--theme-control)}
 .group-tab{position:relative;display:flex;box-sizing:border-box;flex:1;min-width:0;min-height:44px;margin:0;align-items:center;justify-content:center;gap:6px;border-radius:10px;background:transparent;color:var(--theme-text-secondary);font-size:15px}
@@ -160,7 +160,6 @@
 .result-report-canvas-offscreen{position:fixed;z-index:-1;top:0;left:-2000px;pointer-events:none}
 
 @media(max-height:640px){
-  .editor-heading{flex-basis:22px;height:22px;min-height:22px}
   .editor-title{line-height:22px}
   .field-row,.field-row-choice{height:51px;min-height:51px;max-height:51px;flex-basis:51px}
   .editor-group-two .field-row,.editor-group-two .field-row-choice{height:76.5px;min-height:76.5px;max-height:76.5px;flex-basis:76.5px}

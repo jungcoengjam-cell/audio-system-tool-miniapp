@@ -1,3 +1,4 @@
+const { projectChoice, filterProjects } = require('../common/project-save')
 const {
   addRecordToProject,
   createProject,
@@ -129,11 +130,6 @@ function getProjectSnapshot() {
   } catch (error) {
     return null
   }
-}
-
-function filteredProjects(projects, query) {
-  const search = String(query || '').trim().toLocaleLowerCase()
-  return search ? projects.filter((project) => String(project.name || '').toLocaleLowerCase().includes(search)) : projects
 }
 
 function getWindowHeight() {
@@ -288,7 +284,7 @@ const methods = {
     this._projectSaveRequestId = (this._projectSaveRequestId || 0) + 1
     this._projectSavePending = false
     const snapshot = getProjectSnapshot()
-    const projects = snapshot ? snapshot.projects.map((project) => ({ ...project })) : []
+    const projects = snapshot ? snapshot.projects.map(projectChoice) : []
     this.invalidateDiagramRender()
     this.setData({
       ...initialData,
@@ -297,7 +293,7 @@ const methods = {
       projectDialogRevision: this._projectDialogRevision,
       projectFocusEpisode: focusEpisode,
       projectProjects: projects,
-      filteredProjects: projects,
+      filteredProjects: filterProjects(projects),
       projectFrozenTitle: payload.title,
       projectFrozenSummary: payload.summary,
       projectFrozenResultText: payload.resultText,
@@ -315,10 +311,10 @@ const methods = {
       this.setData({ projectLoadFailed: true, projectError: '读取项目列表失败，请检查本地存储后重试。' })
       return null
     }
-    const projects = snapshot.projects.map((project) => ({ ...project }))
+    const projects = snapshot.projects.map(projectChoice)
     this.setData({
       projectProjects: projects,
-      filteredProjects: filteredProjects(projects, this.data.projectSearchText),
+      filteredProjects: filterProjects(projects, this.data.projectSearchText),
       projectLoadFailed: false,
       projectError: '',
     })
@@ -342,7 +338,7 @@ const methods = {
     const projectSearchText = String(event?.detail?.value || '')
     this.setData({
       projectSearchText,
-      filteredProjects: filteredProjects(this.data.projectProjects, projectSearchText),
+      filteredProjects: filterProjects(this.data.projectProjects, projectSearchText),
     })
   },
 
@@ -471,8 +467,8 @@ const methods = {
       projectTarget: { id: created.id, name: created.name, createdInDialog: true },
       ...projectMetadataDefaults(this._projectFrozenPayload, created.id, this._resultEditorSession?.recordId),
       projectNameError: '', projectNoteError: '', projectError: '', projectLoadFailed: false,
-      projectProjects: updated.projects.map((item) => ({ ...item })),
-      filteredProjects: filteredProjects(updated.projects, this.data.projectSearchText),
+      projectProjects: updated.projects.map(projectChoice),
+      filteredProjects: filterProjects(updated.projects, this.data.projectSearchText),
     })
     return true
   },
@@ -496,11 +492,11 @@ const methods = {
   },
 
   moveWiringProjectToSelection(snapshot, error) {
-    const projects = snapshot.projects.map((project) => ({ ...project }))
+    const projects = snapshot.projects.map(projectChoice)
     const episode = setFocusEpisode(this, false)
     this.setData({
       projectDialogStep: 'select', projectFocusEpisode: episode,
-      projectProjects: projects, filteredProjects: filteredProjects(projects, this.data.projectSearchText),
+      projectProjects: projects, filteredProjects: filterProjects(projects, this.data.projectSearchText),
       projectTarget: null,
       projectConfigName: '', projectConfigNote: '', projectNameError: '', projectNoteError: '',
       projectKeyboardOpen: false, projectKeyboardHeight: 0, projectKeyboardBottom: 0,

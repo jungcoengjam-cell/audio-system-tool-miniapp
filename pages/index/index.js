@@ -37,6 +37,10 @@ Page({
     })
   },
 
+  onBasisOpenFail() {
+    wx.showToast({ title: '依据打开失败，请重试', icon: 'none' })
+  },
+
   openSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' })
   },

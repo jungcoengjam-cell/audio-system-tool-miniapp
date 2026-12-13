@@ -156,16 +156,35 @@
       <button class="report-secondary-button report-return-selection" bindtap="backToSelection">‹ 返回选择</button>
       <view class="report-page-nav">
         <button class="report-page-arrow" aria-label="上一页" disabled="{{currentPageIndex === 0}}" bindtap="previousReportPage">‹</button>
-        <view class="report-page-counter">{{currentPageNumber}} / {{pageCount}}</view>
+        <button class="report-page-counter" bindtap="toggleReportDirectory"
+          aria-label="第 {{currentPageNumber}} 页，共 {{pageCount}} 页，{{directoryOpen ? '收起' : '展开'}}目录与跳页">
+          {{currentPageNumber}} / {{pageCount}} {{directoryOpen ? '▴' : '▾'}}
+        </button>
         <button class="report-page-arrow" aria-label="下一页" disabled="{{currentPageIndex + 1 >= pageCount}}" bindtap="nextReportPage">›</button>
       </view>
     </view>
-    <scroll-view class="report-preview-scroll" scroll-y enhanced show-scrollbar="{{false}}" scroll-top="{{previewScrollTop}}">
-      <image class="report-preview-image" src="{{currentPagePath}}" mode="widthFix" aria-label="项目报告第 {{currentPageNumber}} 页预览"></image>
+    <scroll-view wx:if="{{directoryOpen}}" class="report-directory" scroll-y style="height:{{(reportChapters.length + 1) * 44}}px">
+      <button wx:for="{{reportChapters}}" wx:key="index" class="report-jump"
+        data-index="{{item.index}}" bindtap="jumpToReportPage">
+        {{item.title}}<text>第 {{item.index + 1}} 页</text>
+      </button>
+      <picker range="{{reportPages}}" range-key="pageNumber" value="{{currentPageIndex}}" bindchange="jumpToReportPage">
+        <view class="report-jump" aria-role="button" aria-label="指定页码，当前第 {{currentPageNumber}} 页">
+          指定页码<text>第 {{currentPageNumber}} 页 ›</text>
+        </view>
+      </picker>
+    </scroll-view>
+    <scroll-view class="report-preview-scroll" scroll-y enhanced show-scrollbar="{{false}}" scroll-into-view="{{previewAnchor}}">
+      <view id="reportTopA">
+        <image id="reportTopB" class="report-preview-image" src="{{currentPagePath}}" mode="widthFix" aria-label="项目报告第 {{currentPageNumber}} 页预览"></image>
+      </view>
     </scroll-view>
     <view class="report-preview-footer">
-      <view wx:if="{{pdfStatusText || pageStatus}}" class="report-save-status">{{pdfStatusText || pageStatus}}</view>
-      <view class="report-preview-actions">
+      <view wx:if="{{pdfLimitText || pdfStatusText || pageStatus}}" class="report-save-status">{{pdfLimitText || pdfStatusText || pageStatus}}</view>
+      <view wx:if="{{pdfLimitText}}" class="report-preview-actions">
+        <button class="report-primary-button report-preview-action" bindtap="backToSelection">返回调整选项</button>
+      </view>
+      <view wx:else class="report-preview-actions">
         <button class="report-secondary-button report-preview-action" disabled="{{!reportPdfPath || isExportingPdf}}" bindtap="shareReportPdf">分享 PDF</button>
         <button class="report-primary-button report-preview-action" disabled="{{!pageCount}}" bindtap="generateReportPdf">{{isExportingPdf ? '取消生成' : reportPdfPath ? '打开 PDF' : '生成 PDF'}}</button>
       </view>

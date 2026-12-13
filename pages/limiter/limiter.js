@@ -1,5 +1,6 @@
 const { createLimiterProjectData, createLimiterProjectMethods } = require('./limiter-project')
 const resultActionMethods = require('../common/result-actions')
+const { openBasis, productDetailAfterClose } = require('../common/tool-links')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishLimiterModuleLoad = startMeasurement('限幅器/脚本加载')
 const { amplifiers, speakers } = require('../../data/equipment')
@@ -268,6 +269,7 @@ const limiterProjectMethods = createLimiterProjectMethods({
 
 Page({
   ...resultActionMethods,
+  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
@@ -368,6 +370,7 @@ Page({
   },
 
   onShow() {
+    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     if (this.data.projectSheetVisible) this.resetProjectKeyboardState({ captureBaseline: true })
@@ -894,10 +897,10 @@ Page({
     if (!this.data.selectorVisible || this._isUnloaded || this._pageContainerLeave) return
     const model = event.currentTarget.dataset.model
     const type = this.data.selectorType === 'amplifier' ? 'amplifier' : 'speaker'
+    const openDetail = productDetailAfterClose(this, type, model)
     this._selectorMatches = []
     const changes = { selectorVisible: false, selectorItems: [], selectorTotalCount: 0 }
-    const url = `/pages/products/detail?type=${type}&model=${encodeURIComponent(model)}`
-    this.closePageContainerOverlay('selector', changes, () => wx.navigateTo({ url }))
+    this.closePageContainerOverlay('selector', changes, openDetail)
   },
 
   getPreferences(state = this.data) {

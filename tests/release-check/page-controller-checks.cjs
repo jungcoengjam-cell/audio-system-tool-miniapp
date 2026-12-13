@@ -627,18 +627,22 @@ function createPageControllerChecks(context) {
     const gainWxml = expandWxmlIncludes('pages/gain-structure/gain-structure.wxml')
     const resultActionsCss = fs.readFileSync(path.join(root, 'styles/result-actions.wxss'), 'utf8').replace(/\s+/g, '')
     const gainWxss = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxss'), 'utf8').replace(/\s+/g, '')
-    for (const [file, tool] of [
-      ['pages/cable/cable.wxml', 'cable'],
-      ['pages/camera/camera.wxml', 'camera'],
-      ['pages/led-screen/led-screen.wxml', 'ledScreen'],
-      ['pages/spl/spl.wxml', 'spl'],
-      ['pages/limiter/limiter.wxml', 'limiter'],
+    for (const [file, tool, section] of [
+      ['pages/cable/cable.wxml', 'cable', 'class="input-pane"'],
+      ['pages/camera/camera.wxml', 'camera', 'id="cameraInputPanelCamera"'],
+      ['pages/led-screen/led-screen.wxml', 'ledScreen', 'class="card input-card"'],
+      ['pages/spl/spl.wxml', 'spl', 'wx:if="{{notesExpanded}}" id="splNotes"'],
+      ['pages/limiter/limiter.wxml', 'limiter', 'class="input-pane"'],
+      ['pages/gain-structure/gain-structure.wxml', 'gainStructure', 'class="input-pane"'],
     ]) {
       const source = fs.readFileSync(path.join(root, file), 'utf8')
-      assert(!source.includes('basis-detail-link')
+      const sectionStart = source.indexOf(section)
+      assert(sectionStart > 0 && !source.slice(0, sectionStart).includes('计算依据')
+        && source.indexOf(`data-tool="${tool}" catchtap="openBasis"`) > sectionStart
+        && source.split('计算依据').length === 2 && !source.includes('basis-detail-link')
         && !source.includes('/pages/basis/detail?tool=' + tool)
         && !source.includes('查看计算依据'),
-      file + ' 的结果区不应显示计算依据入口')
+      file + ' 仅在输入区或展开说明中提供计算依据，结果区不应常驻入口')
     }
     assert(!gainWxml.includes('basis-detail-link')
       && !gainWxml.includes('/pages/basis/detail?tool=gainStructure')
@@ -646,7 +650,7 @@ function createPageControllerChecks(context) {
       && /\.result-card\{[^}]*width:100%;/.test(gainWxss)
       && gainWxml.includes('class="action-rail result-actions ')
       && /\.page-root\.result-actions\{[^}]*position:absolute;/.test(resultActionsCss),
-    '增益结构结果区应纵向占满结果面板，操作栏悬浮，页面不放计算依据入口')
+    '增益结构结果区应纵向占满结果面板，操作栏悬浮，结果区不放计算依据入口')
     assert(gainWxml.includes('0 dBFS = +18.4 dBu'), '增益结构页面未显示当前 DSP 校准值')
     assert(!gainWxml.includes('功放输入旋钮'), '增益结构页面仍使用不适用于屏幕或软件控制的旧称呼')
     assert(!gainWxml.includes('bindtap="calculate"')

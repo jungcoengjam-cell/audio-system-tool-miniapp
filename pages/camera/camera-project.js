@@ -1,3 +1,4 @@
+const { projectChoice, filterProjects } = require('../common/project-save')
 const {
   addRecordToProject,
   createProject,
@@ -37,12 +38,6 @@ function getProjectSnapshot() {
   } catch (error) {
     return null
   }
-}
-
-function getFilteredProjects(projects, query) {
-  const normalizedQuery = String(query || '').trim().toLocaleLowerCase()
-  if (!normalizedQuery) return projects
-  return projects.filter((project) => String(project.name || '').toLocaleLowerCase().includes(normalizedQuery))
 }
 
 function getMetadataDefaults(payload, projectId, recordId) {
@@ -200,10 +195,10 @@ function createCameraProjectMethods() {
         })
         return null
       }
-      const projects = snapshot.projects.map((project) => ({ ...project }))
+      const projects = snapshot.projects.map(projectChoice)
       this.setData({
         projectProjects: projects,
-        filteredProjects: getFilteredProjects(projects, this.data.projectSearchText),
+        filteredProjects: filterProjects(projects, this.data.projectSearchText),
         projectLoadFailed: false,
         projectError: '',
       })
@@ -226,7 +221,7 @@ function createCameraProjectMethods() {
       const projectSearchText = String(event?.detail?.value || '')
       this.setData({
         projectSearchText,
-        filteredProjects: getFilteredProjects(this.data.projectProjects, projectSearchText),
+        filteredProjects: filterProjects(this.data.projectProjects, projectSearchText),
       })
     },
 
@@ -354,8 +349,8 @@ function createCameraProjectMethods() {
         projectNoteError: '',
         projectError: '',
         projectLoadFailed: false,
-        projectProjects: snapshot.projects.map((item) => ({ ...item })),
-        filteredProjects: getFilteredProjects(snapshot.projects, this.data.projectSearchText),
+        projectProjects: snapshot.projects.map(projectChoice),
+        filteredProjects: filterProjects(snapshot.projects, this.data.projectSearchText),
       })
       return true
     },
@@ -382,8 +377,8 @@ function createCameraProjectMethods() {
       if (!isDialogCurrent(this)) return false
       this.setData({
         projectDialogStep: 'select',
-        projectProjects: snapshot.projects.map((project) => ({ ...project })),
-        filteredProjects: getFilteredProjects(snapshot.projects, this.data.projectSearchText),
+        projectProjects: snapshot.projects.map(projectChoice),
+        filteredProjects: filterProjects(snapshot.projects, this.data.projectSearchText),
         projectTarget: null,
         projectConfigName: '',
         projectConfigNote: '',

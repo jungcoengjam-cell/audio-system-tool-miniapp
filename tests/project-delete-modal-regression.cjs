@@ -189,7 +189,7 @@ function createWorld() {
     page.onShow()
     assert.equal(page.data.project.id, project.id, 'delete regression enters through real project page onLoad')
     assert.equal(page.data.wiringLines.length, 1, 'project page loads the stored line')
-    assert.equal(page.data.lightingFixtures.length, 2, 'project page loads both stored fixtures')
+    assert.equal(page._visibleLightingFixtures.length, 2, 'project page loads both stored fixtures')
     writeAttempts.length = 0
 
     const world = {

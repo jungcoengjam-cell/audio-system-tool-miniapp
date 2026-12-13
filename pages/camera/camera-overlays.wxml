@@ -6,7 +6,7 @@
     </view>
 
     <view wx:if="{{projectDialogStep == 'select'}}" id="cameraProjectSelect" class="camera-project-body camera-project-select-body project-select-body" aria-label="选择项目">
-      <input id="projectSearchText" class="camera-project-search" type="text" value="{{projectSearchText}}" placeholder="搜索项目" placeholder-class="camera-project-placeholder result-placeholder" data-field="projectSearchText" data-step="select" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onCameraProjectSearch" bindfocus="beginCameraProjectInputFocus" bindblur="endCameraProjectInputFocus" bindkeyboardheightchange="onCameraProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
+      <input id="projectSearchText" class="camera-project-search" type="text" value="{{projectSearchText}}" placeholder="搜索项目名称或场地" placeholder-class="camera-project-placeholder result-placeholder" data-field="projectSearchText" data-step="select" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onCameraProjectSearch" bindfocus="beginCameraProjectInputFocus" bindblur="endCameraProjectInputFocus" bindkeyboardheightchange="onCameraProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
       <view wx:if="{{projectLoadFailed}}" class="camera-project-error-state">
         <view>读取项目列表失败</view>
         <view class="camera-project-muted">请检查本地存储后重试。</view>
@@ -15,7 +15,7 @@
         <scroll-view wx:if="{{filteredProjects.length}}" class="camera-project-list project-select-list" scroll-y enhanced show-scrollbar="{{filteredProjects.length > 1}}" aria-label="项目列表">
         <view wx:for="{{filteredProjects}}" wx:key="id" class="camera-project-row project-select-row result-row" data-id="{{item.id}}" bindtap="selectCameraProjectTarget">
           <view class="camera-project-row-copy">
-            <view class="camera-project-row-name result-row-name">{{item.name}}</view>
+            <view class="camera-project-row-name result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view>
           </view>
           <view class="camera-project-row-arrow">›</view>
         </view>

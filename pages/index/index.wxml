@@ -14,7 +14,7 @@
       <view wx:for="{{basisGroups}}" wx:for-item="group" wx:key="category" class="basis-category-group">
         <view class="basis-category-title">{{group.category}}</view>
         <view class="basis-category-list">
-          <navigator wx:for="{{group.tools}}" wx:for-item="tool" wx:key="id" class="home-basis-row" url="{{tool.path}}" hover-class="home-pressed" aria-label="查看{{tool.title}}计算依据：{{tool.summary}}">
+          <navigator wx:for="{{group.tools}}" wx:for-item="tool" wx:key="id" class="home-basis-row" url="{{tool.path}}" bindfail="onBasisOpenFail" hover-class="home-pressed" aria-label="查看{{tool.title}}计算依据：{{tool.summary}}">
             <image class="home-basis-icon" src="{{tool.icon}}" mode="aspectFit" lazy-load aria-hidden="true" />
             <view class="home-basis-heading-copy">
               <view class="home-basis-title">{{tool.title}}</view>

@@ -3,8 +3,9 @@
 .home-section-label{margin:34rpx 4rpx 12rpx;color:var(--theme-text-secondary);font-size:24rpx;font-weight:650;letter-spacing:.2rpx}
 .settings-info-panel,.settings-reset-panel{padding:20rpx 22rpx}
 .settings-info-row{display:flex;box-sizing:border-box;min-height:66rpx;align-items:center;justify-content:space-between;gap:20rpx}
-.settings-info-label{color:var(--theme-text-secondary);font-size:23rpx}
+.settings-info-label{flex:none;color:var(--theme-text-secondary);font-size:23rpx}
 .settings-info-value{color:var(--theme-text);font-size:24rpx;font-weight:620;text-align:right}
+.settings-row-subtitle.settings-storage-warning{color:var(--theme-warning)}
 .home-divider{height:1rpx;background:var(--theme-divider)}
 .settings-page .home-row-button{display:flex;box-sizing:border-box;width:100%;min-width:0;max-width:none;min-height:64px;height:auto;margin:0;padding:12px 14px;align-items:center;justify-content:space-between;border:1rpx solid var(--theme-divider);border-radius:22rpx;background:var(--theme-surface);color:var(--theme-text);line-height:normal;text-align:left;transition:opacity .14s ease,transform .14s ease}
 .home-row-button::after{border:0}

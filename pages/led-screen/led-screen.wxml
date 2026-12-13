@@ -92,7 +92,7 @@
 
       <view class="card input-card">
         <view class="input-section">
-          <view class="section-label">安装条件</view>
+          <view class="tool-basis-heading"><view class="section-label">安装条件</view><view class="tool-basis-link" role="button" data-tool="ledScreen" catchtap="openBasis">计算依据</view></view>
           <view class="field-grid numeric-grid">
             <view class="field {{fieldErrors.wallWidthText ? 'field-error' : ''}}">
               <view class="field-label">墙体宽度</view>

@@ -16,6 +16,11 @@ const quickRegressionScripts = [
   'subpackage-navigation-regression.cjs',
   'project-save-shared-regression.cjs',
   'load-timing-probe-regression.cjs',
+  'wiring-field-609.cjs',
+  'project-find-609.cjs',
+  'report-navigation-609.cjs',
+  'catalog-storage-609.cjs',
+  'venue-search-609.cjs',
 ]
 
 function checkProductionSources() {

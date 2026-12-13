@@ -39,8 +39,6 @@ function createPageLifecycle({ emptySchedule, resetFormKeyboardAvoidance, isPerf
     this._destroyed = false
     this._hidden = false
     this._skipNextShowRefresh = true
-    this._searchTimer = null
-    this._searchRevision = 0
     this._reportRevision = 0
     this._projectLoadRevision = 0
     this._projectPickerRevision = 0
@@ -95,9 +93,6 @@ function createPageLifecycle({ emptySchedule, resetFormKeyboardAvoidance, isPerf
     this._destroyed = true
     this._hidden = true
     this.resetFormKeyboardAvoidance(false)
-    this._searchRevision += 1
-    if (this._searchTimer) clearTimeout(this._searchTimer)
-    this._searchTimer = null
     this.invalidateExport(false)
     if (typeof this.releaseReportLongImage === 'function') this.releaseReportLongImage()
   }

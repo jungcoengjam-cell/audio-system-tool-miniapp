@@ -80,7 +80,7 @@
     <view class="input-pane">
       <view class="editor-heading">
         <view class="editor-title">线路条件</view>
-
+        <view class="tool-basis-link" role="button" data-tool="cable" catchtap="openBasis">计算依据</view>
       </view>
       <view class="input-card">
         <view class="mode-tabs" role="tablist">

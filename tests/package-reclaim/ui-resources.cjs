@@ -516,6 +516,44 @@ function withoutResultAreaStyles(source, relativePath) {
   return source.replace(openingTag, `<view class="${binding.className}">`)
 }
 
+// Pin the project-only locator before comparing the three original sheets and their hashes.
+function withoutProjectLocator(source) {
+  const start = '  <view wx:if="{{locateVisible}}" class="overlay locate-overlay '
+  const end = '  <view wx:if="{{placementVisible}}" class="overlay placement-overlay '
+  assert.equal(source.split(start).length - 1, 1)
+  const locator = source.slice(source.indexOf(start), source.indexOf(end))
+  assert(locator.includes('style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closeLocatePanel"')
+    && locator.includes('bindconfirm="searchFixture"')
+    && locator.includes('data-fixture-id="{{item.id}}" bindtap="onLocateResultTap"'),
+  'project locator must preserve its safe inset, dismissal, search and stable-ID selection')
+  assert.equal(sha256(Buffer.from(locator)), '6c34a67bcedbc4889c01f8534a04201562d710eae693f6a246a9f3a7a25db956',
+    'project-only lighting locator markup changed')
+  return source.replace(locator, '')
+}
+
+// Check each 6.0.9 addition exactly, then reconstruct the historical selector and tool markup.
+function withoutToolLinksAndVenueHints(source, relativePath) {
+  const tool = {
+    'pages/cable/cable.wxml': 'cable',
+    'pages/gain-structure/gain-structure.wxml': 'gainStructure',
+    'pages/spl/spl.wxml': 'spl',
+  }[relativePath]
+  if (!tool) return source
+  const indent = { cable: 8, gainStructure: 6, spl: 14 }[tool]
+  const link = ' '.repeat(indent) + `<view class="tool-basis-link" role="button" data-tool="${tool}" catchtap="openBasis">计算依据</view>\n`
+  assert.equal(source.split(link).length - 1, 1, `${tool}: expected one calculation-basis link`)
+  const copies = tool === 'gainStructure' ? 2 : 1 // Native and fallback sheets include the same template.
+  const search = 'placeholder="搜索项目名称或场地"'
+  const nameClass = tool === 'cable' ? 'project-row-name result-row-name' : 'result-row-name'
+  const row = `<view class="${nameClass}"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view>`
+  const tag = tool === 'cable' ? 'view' : 'text'
+  assert.equal(source.split(search).length - 1, copies, `${tool}: venue search prompt`)
+  assert.equal(source.split(row).length - 1, copies, `${tool}: project name with optional venue hint`)
+  return source.replace(link, tool === 'cable' ? '\n' : '')
+    .replaceAll(search, 'placeholder="搜索项目"')
+    .replaceAll(row, `<${tag} class="${nameClass}">{{item.name}}</${tag}>`)
+}
+
 // The approved docked layout sheets move the placement overlay's bottom inset
 // into the sheet itself. Check all three overlay spacing bindings, then restore
 // only those exact attributes to their frozen form for the historical markup hash.
@@ -599,6 +637,7 @@ for (const [relativePath, expectedHash] of Object.entries({
   ])
   let hashInput = withoutResultAreaStyles(normalizeLineEndings(expanded), relativePath)
   assertResultPanelRoles(hashInput, relativePath)
+  hashInput = withoutToolLinksAndVenueHints(hashInput, relativePath)
   if (relativePath === 'pages/cable/cable.wxml') {
     const overlay = read('pages/cable/cable-overlays.wxml')
     const pageController = read('pages/cable/cable.js')
@@ -1022,7 +1061,7 @@ for (const [relativePath, expectedHash] of Object.entries({
       && hashInput.includes('placementTargetSummary')
       && ['generateLayoutImage', 'previewImage', 'shareImage', 'saveImage']
         .every((handler) => hashInput.includes(`="${handler}"`)),
-    `lighting context/share row, diagram export, preview and save stay reachable, with locator removed: ${relativePath}`)
+    `lighting context/share row, export, preview and save stay reachable without a permanent locator button: ${relativePath}`)
     assert(!hashInput.includes('export-page-nav') && !hashInput.includes('saveAllImages')
       && /<scroll-view\b[^>]*class="export-image-scroll result-scroll"[^>]*scroll-y/.test(hashInput),
     `single lighting diagram must not expose obsolete report pagination or save-all controls: ${relativePath}`)
@@ -1074,7 +1113,7 @@ for (const [relativePath, expectedHash] of Object.entries({
         && hashInput.includes('class="fixture-chip-origin">{{fixture.shortRodName}}</text>'),
       'layout markup must distinguish selection, solid placement color, separate address marks, and other-target source text')
     }
-    let placementPriorityNormalizedHashInput = hashInput
+    let placementPriorityNormalizedHashInput = withoutProjectLocator(hashInput)
     if (relativePath === 'pages/dmx-layout/dmx-layout.wxml') {
       const priorityOpening = '<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">\n            <view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"></view>\n'
       const approvedOpening = '<view wx:for="{{placementGroups}}" wx:key="id" class="fixture-group">\n'

@@ -43,6 +43,24 @@
     <button class="toolbar-action" bindtap="openLayoutSettings"><view class="toolbar-icon settings-icon"><view></view><view></view><view></view></view><text>布局设置</text></button>
   </view>
 
+  <view wx:if="{{locateVisible}}" class="overlay locate-overlay {{locateClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closeLocatePanel">
+    <view class="locate-card {{locateClosing ? 'sheet-closing' : ''}}" catchtap="stopTap">
+      <view class="sheet-handle"></view>
+      <view class="locate-heading"><view class="placement-title">查找灯具 · {{searchResults.length}} 台</view><button class="sheet-close panel-close-control" aria-label="关闭查找灯具" bindtap="closeLocatePanel"><view class="panel-close-icon" aria-hidden="true"></view></button></view>
+      <view class="search-row locate-search-row">
+        <input class="search-input" value="{{searchText}}" placeholder="地址、灯具组或型号" confirm-type="search" bindinput="onSearchInput" bindconfirm="searchFixture" />
+        <button class="search-button" bindtap="searchFixture">查找</button>
+      </view>
+      <view wx:if="{{searchErrorText}}" class="search-result">{{searchErrorText}}</view>
+      <scroll-view wx:if="{{searchResults.length}}" class="locate-results" scroll-y style="height:{{locateResultsHeight}}px;">
+        <view wx:for="{{searchResults}}" wx:key="id" class="locate-result-row" aria-role="button" data-fixture-id="{{item.id}}" bindtap="onLocateResultTap">
+          <view class="locate-result-copy"><view class="locate-result-address">{{item.addressText}} {{item.fixtureModel}}</view><view class="locate-result-detail">{{item.groupName}} · {{item.channelCount}} CH</view></view>
+          <view class="locate-result-rod">{{item.rodName || '尚未布置'}}</view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
   <view wx:if="{{placementVisible}}" class="overlay placement-overlay {{placementClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closePlacementPanel">
     <view class="placement-card {{placementClosing ? 'sheet-closing' : ''}}" style="max-height:{{placementCardMaxHeight}}px;" catchtap="stopTap">
       <view class="sheet-handle"></view>

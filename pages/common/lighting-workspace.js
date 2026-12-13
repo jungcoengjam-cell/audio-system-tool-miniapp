@@ -1,4 +1,22 @@
 const records = require('../../utils/records')
+const { findModelAliasMatches } = require('../../utils/model-alias-search')
+
+function filterLightingFixtures(fixtures, query, groups) {
+  const { stageLightingProductIndex } = require('../../data/stage-lighting')
+  const keyword = query.replace(/–/g, '-')
+  const modelMatches = new Map()
+  return fixtures.filter((fixture) => {
+    const { fixtureModel, addressText, rangeText, groupName, name, universeLabel, fixtureIndex } = fixture
+    if (fixtureModel && !modelMatches.has(fixtureModel)) {
+      const product = stageLightingProductIndex.get(fixtureModel)
+      modelMatches.set(fixtureModel, fixtureModel.toLowerCase().includes(query)
+        || product?.name.toLowerCase().includes(query) || findModelAliasMatches(fixtureModel, query).length > 0)
+    }
+    return modelMatches.get(fixtureModel) || [addressText, rangeText, groupName, name, groups?.[fixture.groupIndex]?.customName,
+      universeLabel && `域 ${universeLabel}`, fixtureIndex && `第 ${fixtureIndex} 台`]
+      .some((value) => value && String(value).toLowerCase().replace(/–/g, '-').includes(keyword))
+  })
+}
 
 const WORKSPACE_KEY = 'audioTool.dmxLightingWorkspace.v2'
 const JOURNAL_KEY = 'audioTool.dmxLightingWorkspace.journal.v1'
@@ -832,6 +850,7 @@ function restoreLightingBackup(contextId, backupId, expectedRevision) {
 }
 
 module.exports = {
+  filterLightingFixtures,
   WORKSPACE_KEY,
   JOURNAL_KEY,
   TEMPORARY_CONTEXT_ID,

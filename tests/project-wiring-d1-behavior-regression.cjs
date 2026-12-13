@@ -109,14 +109,14 @@ function installClock() {
   }
 }
 
-function makePage() {
+function makePage(lineCount = 4) {
   const clock = installClock()
   const storage = new Map()
   const writeCounts = new Map()
   const modals = []
   const canvas = { exports: 0, contexts: 0 }
   const toasts = []
-  const projectA = makeSchedule('A', 4)
+  const projectA = makeSchedule('A', lineCount)
   const projectB = makeSchedule('B', 1)
   storage.set(SCHEMA_KEY, 4)
   storage.set(PROJECTS_KEY, [
@@ -201,7 +201,7 @@ function makePage() {
 }
 
 function ids(items) { return items.map((item) => item.id) }
-function visibleIds(page) { return ids(page.data.visibleLines || []) }
+
 function workspaceLineIds(page) { return (page.data.groups || []).flatMap((group) => ids(group.lines || [])) }
 function currentProjectRecord(storage, projectId) {
   return storage.get(PROJECTS_KEY).find((project) => project.id === projectId)
@@ -247,27 +247,28 @@ function closeReportPreview(page, clock) {
   clock.advanceBy(240)
 }
 
+module.exports = { makePage, makeSchedule, actionEvent, workspaceLineIds, PROJECTS_KEY }
 let runtime
-try {
+if (require.main === module) try {
   runtime = makePage()
   const { page, clock, storage, writeCounts, canvas, patches } = runtime
   equal(page.projectId, 'project-A', 'initial explicit project route loads project A')
   equal(page.data.lineCount, 4, 'real storage schedule loads four synthetic lines')
-  deepEqual(visibleIds(page), page._schedule.lines.map((line) => line.id), 'initial visibleLines follows schedule order')
+  deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'initial groups follows schedule order')
 
   patches.length = 0
-  const initialVisible = visibleIds(page)
+
   page.onSearchInput(actionEvent({}, 'OUT-2'))
   equal(page.data.searchText, 'OUT-2', 'search text updates immediately')
   deepEqual(workspaceLineIds(page), [page._schedule.lines[1].id], 'composed workspace groups filter immediately')
   check(page.data.devices.length === 0, 'composed device list filters immediately for a port-only query')
-  deepEqual(visibleIds(page), initialVisible, 'base visibleLines remain unchanged before the 180 ms debounce')
+  check(!('visibleLines' in page.data), 'no hidden second list is initialized')
   check(patches[0].keys.includes('searchText'), 'base searchText setData precedes workspace refresh')
   check(patches.some((patch) => patch.keys.includes('groups') && patch.keys.includes('devices')), 'workspace refresh submits filtered groups and devices')
   clock.advanceBy(179)
-  deepEqual(visibleIds(page), initialVisible, 'visibleLines are still unchanged at 179 ms')
+  deepEqual(workspaceLineIds(page), [page._schedule.lines[1].id], 'groups remain filtered at 179 ms')
   clock.advanceBy(1)
-  deepEqual(visibleIds(page), [page._schedule.lines[1].id], 'visibleLines update at 180 ms in original schedule order')
+  equal(patches.filter((patch) => patch.keys.includes('groups')).length, 1, 'no second groups payload at 180 ms')
 
   const rapidPatchStart = patches.length
   page.onSearchInput(actionEvent({}, 'OUT-1'))
@@ -275,37 +276,33 @@ try {
   page.onSearchInput(actionEvent({}, 'OUT-3'))
   deepEqual(workspaceLineIds(page), [page._schedule.lines[2].id], 'rapid typing immediately displays the latest workspace query')
   clock.advanceBy(80)
-  deepEqual(visibleIds(page), [page._schedule.lines[1].id], 'old 180 ms deadline does not commit while the latest input is only 80 ms old')
+  deepEqual(workspaceLineIds(page), [page._schedule.lines[2].id], 'old deadline cannot overwrite latest query')
   check(!patches.slice(rapidPatchStart).some((patch) => patch.keys.includes('visibleLines')),
     'rapid typing emits no visibleLines patch at the superseded first deadline')
   clock.advanceBy(100)
-  deepEqual(visibleIds(page), [page._schedule.lines[2].id], 'latest query commits at 180 ms after its own input')
-  const rapidVisibleCommits = patches.slice(rapidPatchStart).filter((patch) => patch.keys.includes('visibleLines'))
-    .map((patch) => ids(patch.changes.visibleLines || []))
-  deepEqual(rapidVisibleCommits, [[page._schedule.lines[2].id]], 'rapid typing commits only the latest visibleLines result')
+  deepEqual(workspaceLineIds(page), [page._schedule.lines[2].id], 'latest query remains unchanged at 180 ms')
+  const rapidVisibleCommits = patches.slice(rapidPatchStart).filter((patch) => patch.keys.includes('groups'))
+    .map((patch) => workspaceLineIds({ data: patch.changes }))
+  deepEqual(rapidVisibleCommits, [[page._schedule.lines[0].id], [page._schedule.lines[2].id]], 'one groups update per input')
 
   page.onSearchInput(actionEvent({}, 'OUT-1'))
   page.clearSearch()
   equal(page.data.searchText, '', 'clear search clears query immediately')
-  deepEqual(visibleIds(page), page._schedule.lines.map((line) => line.id), 'clear search immediately restores visibleLines')
+
   deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'clear search immediately restores workspace groups')
   clock.advanceBy(180)
-  deepEqual(visibleIds(page), page._schedule.lines.map((line) => line.id), 'cleared pending query cannot overwrite the cleared results')
+  deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'cleared pending query cannot overwrite the cleared results')
 
   page.onSearchInput(actionEvent({}, 'OUT-2'))
-  const visibleBeforeHideTimer = visibleIds(page)
+  const visibleBeforeHideTimer = workspaceLineIds(page)
   page.onHide()
   clock.advanceBy(180)
-  const visibleAfterHideTimer = visibleIds(page)
-  gaps.push({
-    id: 'search-pending-on-hide',
-    status: 'diagnostic-only',
-    observedVisibleLinesChangedWhileHidden: JSON.stringify(visibleAfterHideTimer) !== JSON.stringify(visibleBeforeHideTimer),
-    note: 'Current base timer checks destroyed/revision but not hidden; this result is recorded without asserting a desired hide policy.',
-  })
+  const visibleAfterHideTimer = workspaceLineIds(page)
+  deepEqual(visibleAfterHideTimer, visibleBeforeHideTimer, 'no hidden updates from search')
+
   page.onShow()
   equal(page.projectId, 'project-A', 'same-project return through the real composed onShow preserves project A')
-  deepEqual(visibleIds(page), [page._schedule.lines[1].id], 'same-project onShow refreshes visibleLines from synthetic storage')
+  deepEqual(workspaceLineIds(page), [page._schedule.lines[1].id], 'same-project onShow refreshes groups from synthetic storage')
   page.clearSearch()
 
   const consoleDevice = currentDevice(page, 'Console A')
@@ -359,7 +356,7 @@ try {
   check(page.data.devices.some((device) => device.name === 'Renamed Console A'), 'renamed device appears in immediate workspace search results')
   check(workspaceLineIds(page).length === 4, 'renamed endpoint keeps its four associated lines in immediate groups')
   clock.advanceBy(180)
-  deepEqual(visibleIds(page), page._schedule.lines.map((line) => line.id), 'base search results include lines after confirmed rename')
+  deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'workspace search results include lines after confirmed rename')
   page.clearSearch()
 
   const lineToDelete = page._schedule.lines[0]
@@ -390,7 +387,7 @@ try {
   const pendingAline = page._schedule.lines.find((line) => line.fromPort === 'OUT-2')
   check(Boolean(pendingAline), 'synthetic project A retains an OUT-2 line for switch isolation')
   page.onSearchInput(actionEvent({}, 'OUT-2'))
-  check(Boolean(page._searchTimer), 'real search starts a pending callback before project switch')
+  deepEqual(workspaceLineIds(page), [pendingAline.id], 'project A query matches before switch')
   const switchPatchStart = patches.length
   page.openProjectPicker()
   const projectBIndex = page.data.projectPickerProjects.findIndex((project) => project.id === 'project-B')
@@ -402,14 +399,14 @@ try {
   equal(page.data.lineCount, 1, 'project B exposes its own synthetic schedule')
   equal(page._reportSignature, '', 'switching projects invalidates project A export cache')
   clock.advanceBy(500)
-  equal(page._searchTimer, null, 'project switch cancels the pending A search timer')
+
   equal(page.data.searchText, '', 'project switch clears the previous project search text')
-  deepEqual(visibleIds(page), page._schedule.lines.map((line) => line.id), 'late A query does not replace project B visible lines')
+  deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'late A query does not replace project B visible lines')
   deepEqual(page.data.reportImages, [], 'project switch clears cached A report images')
-  const switchVisibleCommits = patches.slice(switchPatchStart).filter((patch) => patch.keys.includes('visibleLines'))
-    .map((patch) => ids(patch.changes.visibleLines || []))
+  const switchVisibleCommits = patches.slice(switchPatchStart).filter((patch) => patch.keys.includes('groups'))
+    .map((patch) => workspaceLineIds({ data: patch.changes }))
   deepEqual(switchVisibleCommits[switchVisibleCommits.length - 1], page._schedule.lines.map((line) => line.id),
-    'last visibleLines patch after switch belongs to project B')
+    'last groups patch after switch belongs to project B')
   check(!switchVisibleCommits.some((commit) => commit.includes(pendingAline.id)), 'project A search result is never committed into project B')
 
   page.generateExport('project')
@@ -478,7 +475,7 @@ try {
   equal(page.projectId, 'project-A', 'same-project onShow preserves the active project')
   equal(page.data.lineCount, 1, 'same-project onShow reloads a newly persisted non-empty schedule')
   equal(page._schedule.lines[0].purpose, 'Return after onShow', 'same-project onShow loads the changed line content')
-  deepEqual(visibleIds(page), [persistedReturnLine.schedule.lines[0].id], 'same-project onShow exposes the new line in visibleLines')
+  deepEqual(workspaceLineIds(page), [persistedReturnLine.schedule.lines[0].id], 'same-project onShow exposes the new line in groups')
 
   page.openProjectPicker()
   const backToBIndex = page.data.projectPickerProjects.findIndex((project) => project.id === 'project-B')
@@ -487,15 +484,14 @@ try {
   clock.advanceBy(500)
   page.onSearchInput(actionEvent({}, 'NO-MATCH-UNLOAD'))
   deepEqual(workspaceLineIds(page), [], 'unload scenario uses a query that cannot match the current project')
-  const visibleBeforeUnload = visibleIds(page)
+  const visibleBeforeUnload = workspaceLineIds(page)
   const unloadPatchStart = patches.length
-  check(Boolean(page._searchTimer), 'unload scenario has a pending delayed search callback')
+
   page.onUnload()
   clock.advanceBy(180)
-  deepEqual(visibleIds(page), visibleBeforeUnload, 'unload prevents the pending unmatched search from changing visibleLines')
-  check(!patches.slice(unloadPatchStart).some((patch) => patch.keys.includes('visibleLines')),
-    'unload produces no late visibleLines setData patch')
-  equal(page._searchTimer, null, 'unload clears the pending search timer')
+  deepEqual(workspaceLineIds(page), visibleBeforeUnload, 'unload prevents the pending unmatched search from changing groups')
+  check(!patches.slice(unloadPatchStart).some((patch) => patch.keys.includes('groups') || patch.keys.includes('visibleLines')),
+    'unload produces no late groups setData patch')
 
   // There is no current UI undo action/API. This remains a documented coverage gap,
   // not a fake restoration action or an asserted feature.
@@ -510,7 +506,6 @@ try {
     limits: [
       'setData applies patches and runs callbacks synchronously; callback order is tested, native render/paint latency is not.',
       'Canvas exports use synchronous synthetic callbacks; this does not test native encoder latency or device memory.',
-      'The hide-pending-search observation is diagnostic only; no desired hide cancellation contract is asserted.',
       'No WeChat DevTools or physical device storage/render session is used.',
     ],
   }, null, 2))

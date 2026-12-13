@@ -63,10 +63,6 @@ function projectSwipeItemPath(page, type, id) {
     const index = (page.data.wiringLines || []).findIndex((item) => item && String(item.id) === id)
     return index >= 0 ? `wiringLines[${index}]` : ''
   }
-  if (type === 'lighting') {
-    const index = (page.data.lightingFixtures || []).findIndex((item) => item && String(item.stableId) === id)
-    return index >= 0 ? `lightingFixtures[${index}]` : ''
-  }
   if (type !== 'record') return ''
   for (let groupIndex = 0; groupIndex < (page.data.recordGroups || []).length; groupIndex += 1) {
     const group = page.data.recordGroups[groupIndex]
@@ -77,13 +73,16 @@ function projectSwipeItemPath(page, type, id) {
 }
 
 function updateProjectSwipeOffset(page, type, id, offset, dragging = false) {
+  const fixture = type === 'lighting' && page._visibleLightingFixtures.find((item) => String(item.stableId) === id)
   const path = projectSwipeItemPath(page, type, id)
-  if (!path) return false
+  if (!fixture && !path) return false
   const value = Math.max(-PROJECT_SWIPE_ACTION_WIDTH, Math.min(0, Number(offset) || 0))
   const key = `${type}:${id}`
   page._projectOpenSwipe = value < 0 ? { key, type, id, offset: value } : null
-  page.setData({
-    [`${path}.swipeOpen`]: value === -PROJECT_SWIPE_ACTION_WIDTH && !dragging,
+  const swipeOpen = value === -PROJECT_SWIPE_ACTION_WIDTH && !dragging
+  if (fixture) Object.assign(fixture, { swipeOpen, swipeOffset: value, swipeDragging: dragging })
+  else page.setData({
+    [`${path}.swipeOpen`]: swipeOpen,
     [`${path}.swipeOffset`]: value,
     [`${path}.swipeDragging`]: Boolean(dragging),
   })
@@ -150,6 +149,7 @@ function buildProjectRows(page, project = page.data.project) {
     wiringSchedule: page._projectWiringSchedule,
     wiringPendingOnly,
     lightingFixtures: page._projectLightingFixtures,
+    lightingGroups: page._projectLightingScheme?.preferences?.groups,
     hasLightingContext: Boolean(project?.hasLighting),
     lightingSummaryError: project?.lightingSummaryError,
   })
@@ -159,11 +159,12 @@ function buildProjectRows(page, project = page.data.project) {
   }))
   const wiringLines = view.visibleWiringLines.map((line) => projectSwipeItem(page, 'line', line))
   const positionsById = page._projectLightingScheme?.layout?.positionsById
-  const lightingFixtures = view.visibleLightingFixtures.map((fixture) => {
+  page._visibleLightingFixtures = view.visibleLightingFixtures.map((fixture) => {
     const position = positionsById && positionsById[fixture.stableId]
     return projectSwipeItem(page, 'lighting', {
-      ...fixture,
-      isPlaced: Boolean(position && typeof position === 'object' && position.rodId),
+      stableId: fixture.stableId,
+      addressSummary: fixture.rangeText || fixture.addressText,
+      isPlaced: Boolean(position && (position.rodId || position.kind === 'ground' || position.ground === true)),
     })
   })
   return {
@@ -172,7 +173,6 @@ function buildProjectRows(page, project = page.data.project) {
     wiringLines,
     wiringPendingOnly,
     wiringPendingCount: view.wiringPendingCount,
-    lightingFixtures,
     matchedLightingFixtureCount: view.visibleLightingFixtures.length,
     hasProjectSearch: Boolean(String(page.data.projectSearchText || '').trim()),
     showWiring: view.showWiring,
@@ -306,7 +306,6 @@ Page({
     wiringPendingOnly: false,
     wiringPendingCount: 0,
     collapsedWiring: {},
-    lightingFixtures: [],
     moduleProgress: [],
     moduleOptions: [],
     visibleRecordCount: 0,
@@ -422,6 +421,7 @@ Page({
       this._projectLightingScheme = null
       this._projectLightingRevision = null
       this._projectLightingFixtures = []
+      this._visibleLightingFixtures = []
       const finishViewUpdate = startMeasurement('项目详情/setData视图更新', { missing: true })
       this.setData({
         project: null,
@@ -751,10 +751,15 @@ Page({
     const fixtureId = String(event?.currentTarget?.dataset?.id || '')
     if (fixtureId && consumeProjectSwipeTap(this, 'lighting', fixtureId)) return
     if (this.data.workspaceError || !this.projectId) return
+    const query = this.data.projectSearchText.trim()
+    const matches = this._visibleLightingFixtures
+    const locate = query && matches.length
+      ? matches.length === 1 ? '&fixtureId=' + encodeURIComponent(matches[0].stableId) : '&fixtureQuery=' + encodeURIComponent(query)
+      : ''
     beginToolLoadProbe?.('/pages/dmx-layout/dmx-layout', '项目详情')
     resetProjectInteraction(this)
     wx.navigateTo({
-      url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this.projectId)}`,
+      url: `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(this.projectId)}${locate}`,
       fail: () => {
         cancelToolLoadProbe?.('项目详情')
         showOpenFailure()
@@ -927,7 +932,7 @@ Page({
       } catch (error) {
         lightingState = { ok: false }
       }
-      const visibleFixture = (this.data.lightingFixtures || []).find((item) => item && String(item.stableId) === id)
+      const visibleFixture = this._visibleLightingFixtures.find((item) => String(item.stableId) === id)
       let calculation
       try {
         if (lightingState?.ok && lightingState.contextId === projectId) calculation = calculateScheme(lightingState.scheme)
@@ -1046,7 +1051,7 @@ Page({
           latestLighting?.ok && latestLighting.contextId === request.projectId
           && this._projectLightingRevision === request.lightingRevision
           && JSON.stringify(this._projectLightingScheme) === request.lightingSchemeSnapshot
-          && (this.data.lightingFixtures || []).some((item) => String(item.stableId) === request.id)
+          && this._visibleLightingFixtures.some((item) => String(item.stableId) === request.id)
         )
         const contentStillCurrent = request.type === 'record'
           ? Boolean(latestRecord?.projectIds?.includes(request.projectId)

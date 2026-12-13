@@ -429,6 +429,18 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
       '',
     )
   } else if (relativePath === 'pages/dmx-layout/dmx-layout.wxml') {
+    const start = source.indexOf('  <view wx:if="{{locateVisible}}" class="overlay locate-overlay ')
+    const end = source.indexOf('  <view wx:if="{{placementVisible}}" class="overlay placement-overlay ')
+    assert(start >= 0 && end > start && !source.includes('bindtap="openLocatePanel"'),
+      'the project-only locator precedes placement without adding a permanent stage control')
+    const locator = source.slice(start, end)
+    assert(locator.includes('bindtap="closeLocatePanel"') && locator.includes('bindconfirm="searchFixture"')
+      && locator.includes('data-fixture-id="{{item.id}}" bindtap="onLocateResultTap"'),
+    'the locator must close, search and select the fixture by stable ID')
+    assert.equal(crypto.createHash('sha256').update(locator).digest('hex'),
+      '6c34a67bcedbc4889c01f8534a04201562d710eae693f6a246a9f3a7a25db956',
+      'project locator markup changed outside the approved 6.0.9 panel')
+    replaceExactlyOnce(locator, '')
     replaceExactlyOnce(
       '<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">\n            <view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"></view>\n',
       '<view wx:for="{{placementGroups}}" wx:key="id" class="fixture-group">\n',
@@ -440,6 +452,29 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
     assert.equal((source.match(/class="export-overlay[^\"]*" style="padding-top:\{\{overlaySafeTop \+ 12\}\}px;"/g) || []).length, 1,
       '灯位图顶部安全区/胶囊避让绑定必须保留一次')
   } else if (relativePath === 'pages/dmx-layout/dmx-layout.wxss') {
+    // Restore only the locator's previous dimensions, contrast and truncation for the frozen trace.
+    replaceExactlyOnce(
+      '.locate-results{box-sizing:border-box;width:calc(100% - 24px);max-height:54vh;margin:0 12px;flex:0 1 auto}',
+      '.locate-results{box-sizing:border-box;height:42vh;max-height:54vh;min-height:110px;margin:0 12px;flex:0 1 auto;overflow-y:auto}',
+    )
+    replaceExactlyOnce(
+      '.locate-result-address{overflow:hidden;color:var(--theme-text,#1d1d1f);font-size:13px;font-weight:700;text-overflow:ellipsis;white-space:nowrap}',
+      '.locate-result-address{color:var(--theme-text,#1d1d1f);font-size:13px;font-weight:700}',
+    )
+    replaceExactlyOnce(
+      '.locate-result-detail{overflow:hidden;margin-top:3px;color:var(--theme-text-secondary,#636366);font-size:12px;text-overflow:ellipsis;white-space:nowrap}',
+      '.locate-result-detail{overflow:hidden;margin-top:3px;color:var(--theme-text-tertiary,#86868b);font-size:10px;text-overflow:ellipsis;white-space:nowrap}',
+    )
+    replaceExactlyOnce(
+      '.locate-result-rod{max-width:82px;overflow:hidden;color:var(--theme-accent-text,#005eb8);font-size:12px;text-align:right;text-overflow:ellipsis;white-space:nowrap}',
+      '.locate-result-rod{max-width:82px;color:var(--theme-accent-text,#005eb8);font-size:10px;text-align:right}',
+    )
+    replaceExactlyOnce(
+      '.locate-card{height:auto;max-height:100%;padding-bottom:calc(10px + env(safe-area-inset-bottom))}',
+      '.locate-card{height:auto;max-height:100%}',
+    )
+    const searchButton = '.locate-search-row button.search-button{box-sizing:border-box;width:62px;min-width:62px;max-width:62px;height:44px;min-height:44px;max-height:44px;flex:0 0 62px;margin:0;padding:0'
+    replaceExactlyOnce(searchButton + ';background:var(--theme-primary-fill,#0066cc);color:#fff}', searchButton + '}')
     replaceExactlyOnce(
       '.fixture-priority-divider{height:1px;margin:10px 8px 7px;background:var(--theme-divider,#dbdbe0)}\n',
       '',
@@ -448,7 +483,19 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
       '\n.export-heading button.sheet-close.panel-close-control{box-sizing:border-box;display:flex;flex:0 0 44px;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;max-height:44px;margin:0;padding:0;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--theme-panel-close-bg);color:var(--theme-panel-close-color);font-size:0;line-height:1}\n',
       '',
     )
+  } else if (relativePath === 'styles/tool-ui-tokens.wxss') {
+    replaceExactlyOnce(
+      '.tool-basis-link{display:flex;box-sizing:border-box;flex:none;width:fit-content;min-height:44px;margin-left:auto;padding-left:8px;align-items:center;justify-content:flex-end;color:var(--theme-accent-text);font-size:13px;font-weight:500;line-height:1.35;white-space:nowrap}\n'
+      + '.tool-basis-heading{display:flex;margin-top:-8px;align-items:center;justify-content:space-between}\n'
+      + '.tool-basis-heading .field-label,.tool-basis-heading .section-label{margin-bottom:0}\n',
+      '',
+    )
   } else if (relativePath === 'app.wxss') {
+    replaceExactlyOnce(
+      '.result-row-name .project-venue-title{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:22px;max-height:44px}\n'
+      + '.result-row-name .project-venue-hint{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--rs-secondary);font:400 13px/20px var(--rs-font)}\n',
+      '',
+    )
     replaceExactlyOnce(
       '--theme-control:#e8e8ed;--theme-panel-close-bg:var(--theme-control);--theme-panel-close-color:var(--theme-text-secondary);--theme-accent:#007aff;',
       '--theme-control:#e8e8ed;--theme-accent:#007aff;',

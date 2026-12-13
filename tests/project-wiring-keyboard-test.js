@@ -155,7 +155,7 @@ function testFormMarkupBindings() {
     { name: 'editor', markup: markup.slice(editorStart, continuousStart), expected: [
       'wiring-editor-from-location', 'wiring-editor-to-location',
       'wiring-pair-{{index}}-from', 'wiring-pair-{{index}}-to',
-      'wiring-editor-connector-a', 'wiring-editor-connector-b', 'wiring-editor-spec', 'wiring-editor-length',
+      'wiring-editor-connector-a', 'wiring-editor-connector-b', 'wiring-editor-spec', 'wiring-editor-length', 'wiring-editor-notes',
     ] },
     { name: 'continuous', markup: markup.slice(continuousStart, canvasStart), expected: [
       'wiring-continuous-from', 'wiring-continuous-to', 'wiring-continuous-count',
@@ -334,7 +334,7 @@ function testFocusHeightFallbackAndTransfer() {
 }
 
 function testCloseHideAndUnloadIgnoreLateQueries() {
-  for (const mode of ['editor', 'device', 'continuous']) {
+  for (const mode of ['editor', 'notes', 'device', 'continuous']) {
     for (const action of ['close', 'hide', 'unload']) {
       const runtime = createRuntime()
       const page = createPage(runtime)
@@ -343,7 +343,7 @@ function testCloseHideAndUnloadIgnoreLateQueries() {
         page.openNewLine()
         if (mode === 'continuous') page.openContinuous()
       }
-      const field = mode === 'device' ? 'wiring-device-count' : mode === 'continuous' ? 'wiring-continuous-count' : 'wiring-editor-length'
+      const field = mode === 'device' ? 'wiring-device-count' : mode === 'continuous' ? 'wiring-continuous-count' : mode === 'notes' ? 'wiring-editor-notes' : 'wiring-editor-length'
       page.onFormInputFocus(eventFor(field))
       flushNextTicks(runtime)
       if (action === 'close') {

@@ -2,6 +2,7 @@ const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require
 markToolLoadStage?.('/pages/gain-structure/gain-structure', 'module')
 const { createGainProjectData, createGainProjectMethods } = require('./gain-project')
 const resultActionMethods = require('../common/result-actions')
+const { openBasis, productDetailAfterClose } = require('../common/tool-links')
 const finishGainModuleLoad = startMeasurement('增益架构/脚本加载')
 const { amplifiers } = require('../../data/equipment')
 const { amplifierInputStages } = require('../../data/amplifier-input-stages')
@@ -386,6 +387,7 @@ const gainProjectMethods = createGainProjectMethods({
 
 Page({
   ...resultActionMethods,
+  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
@@ -494,6 +496,7 @@ Page({
   },
 
   onShow() {
+    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     if (this.data.hasValidResult && this.data.result?.valid) {
@@ -841,10 +844,10 @@ Page({
   },
 
   openAmplifierDetail(event) {
-    const url = `/pages/products/detail?type=amplifier&model=${encodeURIComponent(event.currentTarget.dataset.model)}`
+    const openDetail = productDetailAfterClose(this, 'amplifier', event.currentTarget.dataset.model)
     this._selectorMatches = []
     const changes = { selectorVisible: false, selectorItems: [], selectorTotalCount: 0 }
-    this.closePageContainerOverlay('selector', changes, () => wx.navigateTo({ url }))
+    this.closePageContainerOverlay('selector', changes, openDetail)
   },
 
   setSelectionAndCalculate(key, index) {

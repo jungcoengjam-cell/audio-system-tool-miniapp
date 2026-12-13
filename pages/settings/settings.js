@@ -2,6 +2,7 @@
 
 const { APP_VERSION, PRODUCT_DATA_DATE } = require('../../data/app-meta')
 const { removePreferences } = require('../../utils/preferences')
+const { getStorageHealth } = require('../../utils/records')
 const { vibrate } = require('../../utils/haptics')
 const { getTools } = require('../../utils/tool-registry')
 const { readToolVisibility, setToolVisible, resetToolVisibility } = require('../../utils/tool-visibility')
@@ -22,6 +23,7 @@ Page({
     productDataDate: PRODUCT_DATA_DATE,
     toolRows: [],
     visibilityError: '',
+    storageHealth: null,
   },
 
   onShow() {
@@ -31,7 +33,9 @@ Page({
   refreshToolVisibility() {
     const state = readToolVisibility()
     const hidden = new Set(state.hiddenIds)
+    const health = getStorageHealth()
     this.setData({
+      storageHealth: health?.limitSize > 0 ? health : null,
       toolRows: getTools().map(tool => ({ id: tool.id, title: tool.title, icon: tool.icon, visible: !hidden.has(tool.id) })),
       visibilityError: state.ok ? '' : state.error,
     })

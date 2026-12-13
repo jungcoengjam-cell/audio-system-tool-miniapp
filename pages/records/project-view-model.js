@@ -1,6 +1,9 @@
 'use strict'
 
-const { endpoint } = require('../../utils/project-wiring')
+const { endpoint, STATUS_OPTIONS, BUILD_OPTIONS, CABLE_OPTIONS } = require('../../utils/project-wiring')
+const { getModuleMetadata } = require('../../utils/record-modules')
+const { findModelAliasMatches } = require('../../utils/model-alias-search')
+const { filterLightingFixtures } = require('../common/lighting-workspace')
 const { buildWiringDevices, deviceIdentityKey, endpointKey } = require('../common/wiring-display')
 
 const FILTERS = new Set(['all', 'calculations', 'wiring', 'lighting'])
@@ -63,7 +66,12 @@ function buildWiringRows(schedule, query, pendingOnly) {
     const checked = line.status === 'checked'
     const materialSummary = [line.spec, line.lengthText ? `${line.lengthText} m` : '', checked ? '已核对' : '待核对']
       .filter(Boolean).join(' · ')
-    if (query && !containsQuery([displayTitle, endpointSummary, materialSummary, JSON.stringify(line)], query)) return
+    if (query && !containsQuery([
+      displayTitle, endpointSummary, materialSummary, line.notes, line.purpose, line.connectorA, line.connectorB,
+      STATUS_OPTIONS.find((option) => option.id === line.status)?.label,
+      BUILD_OPTIONS.find((option) => option.id === line.buildType)?.label,
+      CABLE_OPTIONS.find((option) => option.id === line.cableType)?.label,
+    ], query)) return
     if (!checked) pendingCount += 1
     if (pendingOnly && checked) return
 
@@ -109,31 +117,15 @@ function buildProjectContentView(options = {}) {
       record.summary,
       record.resultText,
       record.projectNote,
-      record.module,
-      JSON.stringify(record.preferences || {}),
-    ], query))
+      getModuleMetadata(record.module)?.label,
+    ], query) || Object.entries(record.preferences || {}).some(([key, value]) =>
+      (typeof value === 'string' || typeof value === 'number') && !/ids?$/i.test(key)
+      && (containsQuery([value], query) || /model$/i.test(key) && findModelAliasMatches(value, query).length > 0)))
 
   const includeWiring = filter === 'all' || filter === 'wiring'
   const wiring = includeWiring
     ? buildWiringRows(options.wiringSchedule, query, options.wiringPendingOnly)
     : { rows: [], pendingCount: 0 }
-
-  const lightingFixtures = (Array.isArray(options.lightingFixtures) ? options.lightingFixtures : []).map((fixture) => {
-    const source = fixture && typeof fixture === 'object' ? fixture : {}
-    return {
-      ...source,
-      displayTitle: [text(source.groupName), source.fixtureIndex ? `第 ${source.fixtureIndex} 台` : ''].filter(Boolean).join(' · ')
-        || '灯位',
-      addressSummary: [
-        source.universeLabel ? `域 ${source.universeLabel}` : '',
-        source.rangeText || source.addressText || '',
-      ].map(text).filter(Boolean).join(' · '),
-      modelSummary: text(source.fixtureModel),
-      searchText: JSON.stringify(source),
-    }
-  }).filter((fixture) => containsQuery([
-    fixture.displayTitle, fixture.addressSummary, fixture.modelSummary, fixture.searchText,
-  ], query))
 
   const includeCalculations = filter === 'all' || filter === 'calculations'
   const includeLighting = filter === 'all' || filter === 'lighting'
@@ -141,7 +133,9 @@ function buildProjectContentView(options = {}) {
   const visibleRecords = includeCalculations ? records : []
   const visibleWiringLines = wiring.rows
   const showWiring = includeWiring && (visibleWiringLines.length > 0 || Boolean(options.wiringPendingOnly))
-  const visibleLightingFixtures = includeLighting ? lightingFixtures : []
+  const lightingFixtures = includeLighting && Array.isArray(options.lightingFixtures) ? options.lightingFixtures : []
+  const visibleLightingFixtures = query && lightingFixtures.length
+    ? filterLightingFixtures(lightingFixtures, query, options.lightingGroups) : lightingFixtures
   const visibleCount = visibleRecords.length + visibleWiringLines.length + visibleLightingFixtures.length
   const hasVisibleLightingError = includeLighting && Boolean(options.lightingSummaryError)
 

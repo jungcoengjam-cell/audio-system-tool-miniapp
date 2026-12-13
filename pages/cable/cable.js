@@ -1,5 +1,6 @@
 const { createCableProjectData, createCableProjectMethods } = require('./cable-project')
 const resultActionMethods = require('../common/result-actions')
+const { openBasis } = require('../common/tool-links')
 const {
   calculateConstantVoltageCable,
   calculateProfessionalSpeakerCable,
@@ -127,6 +128,7 @@ const cableProjectMethods = createCableProjectMethods({
 
 Page({
   ...resultActionMethods,
+  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
@@ -200,6 +202,7 @@ Page({
   },
 
   onShow() {
+    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     measure(this)

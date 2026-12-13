@@ -10,6 +10,14 @@
       <view class="settings-info-row"><text class="settings-info-label">小程序版本</text><text class="settings-info-value">{{appVersion}}</text></view>
       <view class="home-divider"></view>
       <view class="settings-info-row"><text class="settings-info-label">产品数据复核</text><text class="settings-info-value">{{productDataDate}}</text></view>
+      <view class="home-divider"></view>
+      <view class="settings-info-row">
+        <text class="settings-info-label">本地存储</text>
+        <text wx:if="{{storageHealth}}" class="settings-info-value">{{storageHealth.currentSize}} / {{storageHealth.limitSize}} KB（{{storageHealth.percent}}%）</text>
+        <text wx:else class="settings-info-value">暂时无法读取用量</text>
+      </view>
+      <view class="settings-row-subtitle">项目和收藏仅保存在本机，不会同步到云端。</view>
+      <view wx:if="{{storageHealth.warning}}" class="settings-row-subtitle settings-storage-warning">剩余空间较少，建议先导出重要项目报告。</view>
     </view>
 
     <view class="home-section-label">帮助与反馈</view>

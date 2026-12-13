@@ -274,8 +274,10 @@ function verifyOverlayMarkup() {
   assertFinalCss('.overlay', 'position', 'fixed', 'Interactive panel backdrops cover the page')
   assertFinalCss('.settings-overlay', 'z-index', '110', 'Settings overlay stacking')
   assertFinalCss('.export-overlay', 'z-index', '130', 'Export overlay stacking')
-  assert(!/class="locate-overlay/.test(pageWxml) && !/class="locate-card/.test(pageWxml),
-    'Locate state currently blocks canvas but has no visible WXML panel; do not count it as a current overlay')
+  assert(/<view wx:if="\{\{locateVisible\}\}" class="overlay locate-overlay[^"]*"[^>]*bindtap="closeLocatePanel"/.test(pageWxml))
+  assert(/<view class="locate-card[^"]*" catchtap="stopTap"/.test(pageWxml))
+  assert(pageWxml.includes('data-fixture-id="{{item.id}}" bindtap="onLocateResultTap"'))
+  assert(!pageWxml.includes('bindtap="openLocatePanel"'), 'Project search needs no permanent stage control')
   console.log('PASS current overlay markup/tap-isolation/stacking contract')
 }
 

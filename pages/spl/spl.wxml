@@ -59,6 +59,7 @@
               </view>
               <view class="note-line"><text>会议门槛</text><text>一级 ≥ 98 dB · 二级 ≥ 95 dB</text></view>
               <view class="note-line" wx:if="{{result.speakerCount > 1}}"><text>单只 {{result.singleSelectedSpl}} dB SPL</text><text>数量翻倍约增 {{result.summationMode === 'coherent' ? 6 : 3}} dB</text></view>
+              <view class="tool-basis-link" role="button" data-tool="spl" catchtap="openBasis">计算依据</view>
             </view>
           </view>
         </view>
@@ -176,7 +177,7 @@
       </view>
 
       <view wx:if="{{projectStep === 'select'}}" class="project-sheet-body project-select-body">
-        <input class="project-search" data-project-field="projectSearch" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" value="{{projectSearch}}" placeholder="搜索项目" confirm-type="search" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectSearch"  placeholder-class="result-placeholder"/>
+        <input class="project-search" data-project-field="projectSearch" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" value="{{projectSearch}}" placeholder="搜索项目名称或场地" confirm-type="search" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectSearch"  placeholder-class="result-placeholder"/>
         <view wx:if="{{projectLoadState === 'loading'}}" class="project-state">正在读取项目…</view>
         <view wx:elif="{{projectLoadState === 'error'}}" class="project-state project-state-error"><text>{{projectError}}</text><button class="share-retry" bindtap="refreshProjects">重试</button></view>
         <view wx:elif="{{projectItems.length === 0 && projectSearch}}" class="project-state">没有匹配项目。</view>
@@ -184,7 +185,7 @@
         <view wx:if="{{projectSaveError}}" class="form-error" role="alert">{{projectSaveError}}</view>
         <scroll-view wx:if="{{projectItems.length}}" class="project-list project-select-list" scroll-y enhanced show-scrollbar="{{projectItems.length > 1}}" aria-label="项目列表">
           <button wx:for="{{projectItems}}" wx:key="id" class="project-row project-select-row result-row {{projectTargetId === item.id ? 'project-row-selected' : ''}}" data-id="{{item.id}}" aria-pressed="{{projectTargetId === item.id}}" bindtap="chooseProject">
-            <text class="result-row-name">{{item.name}}</text><text class="field-arrow">›</text>
+            <view class="result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view><text class="field-arrow">›</text>
           </button>
         </scroll-view>
         <text wx:if="{{projectItems.length > 1 && !projectKeyboardActive}}" class="project-select-hint">上下滑动查看更多</text>

@@ -376,7 +376,8 @@ function testEndpointHistoryPickerTemplateBindings() {
   assert.match(template, /来源接头/)
   assert.match(template, /去向接头/)
   assert.match(template, /catchtap="shareProject"/)
-  assert.doesNotMatch(template, /data-field="(?:purpose|notes)"|bindtap="duplicateLine"|更多信息|线缆侧接头/,
+  assert.match(template, /<textarea [^>]*maxlength="300"[^>]*data-field="notes"[^>]*bindinput="onDraftInput"/)
+  assert.doesNotMatch(template, /data-field="purpose"|bindtap="duplicateLine"|更多信息|线缆侧接头/,
     'approved compact UI removes extra fields and copy actions while legacy data remains supported')
 }
 
@@ -517,7 +518,7 @@ function testProjectEntrySwitchAndOwnership() {
 
   runtime.activeProjectId = 'project-A'
   page.onSearchInput({ detail: { value: 'MAIN L' } })
-  assert(page._searchTimer)
+  assert.equal(page.data.groups.flatMap((group) => group.lines).length, 1)
   page.openProjectPicker()
   page.selectProject({ currentTarget: { dataset: { id: 'project-B' } } })
   assert.equal(page.projectId, 'project-A', 'wheel selection is pending until Done')
@@ -527,7 +528,7 @@ function testProjectEntrySwitchAndOwnership() {
   assert.equal(page.data.project.id, 'project-B')
   assert.equal(page.data.lineCount, 0, 'switching clears old project lines from the page')
   assert.equal(page.data.searchText, '', 'switching clears the previous project search')
-  assert.equal(page._searchTimer, null, 'switching cancels the previous project search timer')
+  assert.deepEqual(page.data.groups, [], 'switching discards the previous project search results')
   assert.equal(runtime.activeProjectId, 'project-A', 'selecting a project leaves the legacy key untouched')
   runtime.activeProjectId = 'project-A'
   page.onShow()
@@ -1196,7 +1197,7 @@ function testCopyCurrentTextUsesUnfilteredSchedule() {
   assert.equal(page._schedule.lines.length, 2)
 
   page.applySearch({ detail: { value: 'A001' } })
-  assert.deepEqual(page.data.visibleLines.map((line) => line.code), ['A001'], 'search should show only the matching line')
+  assert.deepEqual(page.data.groups.flatMap((group) => group.lines).map((line) => line.code), ['A001'], 'search should show only the matching line')
   page.selectExportType({ detail: { value: '1' } })
   assert.equal(page.data.exportTypeIndex, 1, 'the material report remains selectable from the export picker')
   assert.deepEqual(runtime.reportTypes, [], 'search and selecting a report type should not generate a report')
@@ -1277,7 +1278,7 @@ function testSharedProjectExportAcrossTabs() {
     .forEach(([field, value]) => input(page, field, value))
   page.saveLine()
   page.applySearch({ detail: { value: 'A001' } })
-  assert.equal(page.data.visibleLines.length, 1)
+  assert.equal(page.data.groups.flatMap((group) => group.lines).length, 1)
   const reportInputs = []
   runtime.report.buildScheduleReportPages = (name, schedule, type) => {
     reportInputs.push({ name, schedule: clone(schedule), type })

@@ -5,6 +5,7 @@ const { buildReportPdfFile } = require('./report-pdf-export')
 const {
   MAX_IMAGE_DIMENSION,
   MAX_IMAGE_PIXELS,
+  MAX_PAGES,
   makeReportPdfFileName,
 } = require('./report-pdf')
 const {
@@ -27,7 +28,10 @@ const BRIDGE_RETURN_SETTLE_MS = 500
 const CANVAS_ID = 'projectReportExportCanvas'
 const PDF_CANVAS_ID = 'projectReportPdfCanvas'
 function emptyReportPageState() {
-  return { reportPages: [], currentPagePath: '', currentPageIndex: 0, currentPageNumber: 1, pageCount: 0, previewScrollTop: 0 }
+  return {
+    reportPages: [], currentPagePath: '', currentPageIndex: 0, currentPageNumber: 1, pageCount: 0,
+    reportChapters: [], directoryOpen: false, previewAnchor: '', pdfLimitText: '',
+  }
 }
 function errorsForItems(items, message) {
   return Object.fromEntries(items.map((item) => [item.id, message]))
@@ -133,12 +137,7 @@ Page({
     isGenerating: false,
     renderProgressText: '',
     pageStatus: '',
-    reportPages: [],
-    currentPageIndex: 0,
-    currentPageNumber: 1,
-    currentPagePath: '',
-    pageCount: 0,
-    previewScrollTop: 0,
+    ...emptyReportPageState(),
     reportCanvasWidth: REPORT_WIDTH,
     reportCanvasHeight: 1000,
     isExportingPdf: false,
@@ -271,6 +270,7 @@ Page({
     const stoppedExport = this.cancelReportPdfExport('已取消 PDF 生成。')
     this.setData({
       mode: 'select',
+      directoryOpen: false,
       pageStatus: stoppedExport ? '已取消 PDF 生成，原选择仍保留。' : '已返回选择，原选择仍保留。',
     })
   },
@@ -401,7 +401,8 @@ Page({
         currentPageNumber: 1,
         currentPagePath: this._reportPages[0].path,
         pageCount: this._reportPages.length,
-        previewScrollTop: 0,
+        previewAnchor: '',
+        pageStatus: `报告共 ${this._reportPages.length} 页。`,
       })
       return
     }
@@ -869,6 +870,15 @@ Page({
     this._reportPages = [...this._renderedPages]
     this.reportSignature = this._buildingSignature
     const pageCount = this._reportPages.length
+    const reportChapters = []
+    let index = this._buildingPayload?.pages?.length || 0
+    if (index) reportChapters.push({ title: '正文', index: 0 })
+    for (const attachment of this._buildingPayload?.attachments || []) {
+      if (!attachment.pages.length) continue
+      reportChapters.push({ title: attachment.title, index })
+      index += attachment.pages.length
+    }
+    if (index < pageCount) reportChapters.push({ title: '工具图', index })
     this.setData({
       mode: 'preview',
       isGenerating: false,
@@ -878,7 +888,10 @@ Page({
       currentPageNumber: 1,
       currentPagePath: this._reportPages[0]?.path || '',
       pageCount,
-      previewScrollTop: 0,
+      reportChapters,
+      previewAnchor: '',
+      pdfLimitText: pageCount > MAX_PAGES
+        ? `共 ${pageCount} 页，超过 PDF 上限 ${MAX_PAGES} 页。请返回减少勾选内容。` : '',
       pageStatus: `报告已生成，共 ${pageCount} 页。`,
     })
     if (pageCount > 0) vibrate('medium')
@@ -922,6 +935,14 @@ Page({
     })
   },
 
+  toggleReportDirectory() {
+    this.setData({ directoryOpen: !this.data.directoryOpen })
+  },
+
+  jumpToReportPage(event) {
+    this.setCurrentPage(Number(event.currentTarget.dataset.index ?? event.detail.value))
+  },
+
   setCurrentPage(index) {
     const pages = this._reportPages || []
     if (!Number.isInteger(index) || index < 0 || index >= pages.length) return
@@ -930,7 +951,9 @@ Page({
       currentPageIndex: index,
       currentPageNumber: index + 1,
       currentPagePath: pages[index].path,
-      previewScrollTop: 0,
+      directoryOpen: false,
+      // Alternate targets so even a repeat jump to the current page scrolls back.
+      previewAnchor: this.data.previewAnchor === 'reportTopA' ? 'reportTopB' : 'reportTopA',
     })
     if (changed) vibrate('light')
   },
@@ -1124,6 +1147,7 @@ Page({
   },
 
   generateReportPdf() {
+    if (this.data.pdfLimitText) return
     if (this.data.isExportingPdf) {
       this.cancelReportPdfExport('已取消 PDF 生成。')
       return
@@ -1197,6 +1221,10 @@ Page({
       if (!isCurrent()) return
       this.releaseReportPdfCanvas(job)
       this._activeReportPdfJob = null
+      if (error?.code === 'REPORT_PDF_JPEG_LIMIT') {
+        this.setData({ isExportingPdf: false, pdfLimitText: error.message, pdfStatusText: '' })
+        return
+      }
       this.setData({
         isExportingPdf: false,
         pdfStatusText: error?.message || 'PDF 生成失败，请重试。',

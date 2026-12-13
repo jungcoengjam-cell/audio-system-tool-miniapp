@@ -74,7 +74,11 @@
 .report-page-nav{display:flex;align-items:center;border-radius:var(--tool-control-radius);background:var(--theme-surface)}
 .report-page button.report-page-arrow{display:flex;box-sizing:border-box;width:44px;height:44px;min-width:44px;max-width:44px;min-height:44px;flex:0 0 44px;margin:0;padding:0;align-items:center;justify-content:center;border:0;background:transparent;color:var(--theme-accent-text);font-size:28px;line-height:1}
 .report-page button.report-page-arrow[disabled]{color:var(--theme-text-tertiary);opacity:.5}
-.report-page-counter{min-width:56px;padding:0 4px;color:var(--theme-text);font-size:14px;font-weight:600;text-align:center;white-space:nowrap}
+.report-page button.report-page-counter{width:auto;min-width:56px;min-height:44px;margin:0;padding:0 4px;background:transparent;color:var(--theme-accent-text);font-size:14px;font-weight:600;line-height:44px;white-space:nowrap}
+.report-page-counter::after,.report-jump::after{border:0}
+.report-directory{flex:none;max-height:40vh;background:var(--theme-surface)}
+.report-page .report-jump{display:flex;box-sizing:border-box;width:100%;min-height:44px;margin:0;padding:0 16px;align-items:center;justify-content:space-between;gap:8px;border-radius:0;background:transparent;color:var(--theme-text);font-size:15px;font-weight:500;line-height:22px}
+.report-jump text{flex:none;color:var(--theme-accent-text);font-size:14px}
 .report-preview-scroll{padding:8px 12px 16px;background:var(--theme-page-bg)}
 .report-preview-image{display:block;width:100%;background:#fff}
 .report-canvas-offscreen{position:fixed;z-index:-1;top:0;left:-2500px;pointer-events:none;opacity:0}

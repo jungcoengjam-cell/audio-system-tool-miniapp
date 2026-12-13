@@ -73,8 +73,11 @@ async function buildReportPdfFile(options = {}) {
 
       const size = Number(await getJpegSize(jpeg.path))
       assertCurrent()
-      if (!Number.isInteger(size) || size < 4 || size > MAX_JPEG_BYTES - totalJpegBytes) {
-        throw new RangeError('报告图片总大小超过 PDF 导出上限。')
+      if (!Number.isInteger(size) || size < 4) throw new RangeError(`第 ${index + 1} 页 JPEG 文件大小无效。`)
+      if (size > MAX_JPEG_BYTES - totalJpegBytes) {
+        const error = new RangeError(`报告图片总大小超过 PDF 导出上限 ${MAX_JPEG_BYTES / 1048576} MiB。请返回减少勾选内容。`)
+        error.code = 'REPORT_PDF_JPEG_LIMIT'
+        throw error
       }
       totalJpegBytes += size
       const readData = await readJpeg(jpeg.path)

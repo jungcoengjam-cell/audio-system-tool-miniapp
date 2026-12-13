@@ -4,10 +4,7 @@ const { getBasisTool } = require('../../utils/tool-registry')
 const { vibrate } = require('../../utils/haptics')
 const { buildBasisPresentation } = require('./presentation')
 
-function currentRoute(page) {
-  const route = page && typeof page.route === 'string' ? page.route : ''
-  return route.replace(/^\//, '')
-}
+const { navigateToolLink } = require('../common/tool-links')
 
 Page({
   data: {
@@ -52,6 +49,10 @@ Page({
       figureZoomOpen: false,
       figureZoomFrame: null,
     })
+  },
+
+  onShow() {
+    this._toolLinkPending = false
   },
 
   onHide() {
@@ -295,12 +296,6 @@ Page({
   openTool() {
     const tool = this.data.basisTool
     if (!tool) return
-    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
-    const previous = pages.length > 1 ? pages[pages.length - 2] : null
-    if (currentRoute(previous) === tool.path.replace(/^\//, '')) {
-      wx.navigateBack({ delta: 1 })
-      return
-    }
-    wx.navigateTo({ url: tool.path })
+    navigateToolLink(this, tool)
   },
 })

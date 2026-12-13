@@ -1,6 +1,7 @@
 const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require('../../utils/performance')
 markToolLoadStage?.('/pages/camera/camera', 'module')
 const resultActionMethods = require('../common/result-actions')
+const { openBasis } = require('../common/tool-links')
 const finishCameraModuleLoad = startMeasurement('摄像机/脚本加载')
 const { cameras } = require('../../data/cameras')
 const { findModelAliasMatches, formatModelAliasMatches } = require('../../utils/model-alias-search')
@@ -316,6 +317,7 @@ function buildDefaultCameraState() {
 
 Page({
   ...resultActionMethods,
+  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
@@ -485,6 +487,7 @@ Page({
   },
 
   onShow() {
+    this._toolLinkPending = false
     const returnedFromPreview = nativeImagePreview.onShow(this)
     this._pageVisibilityRevision = (this._pageVisibilityRevision || 0) + 1
     this._pageVisible = true

@@ -146,6 +146,7 @@ Page({
     this.refresh(false, true, {
       keyword,
       categoryIndex,
+      ...(changed && this.data.productComparison?.onlyDifferent ? { 'productComparison.onlyDifferent': false } : {}),
     })
     if (changed) vibrate('light')
   },
@@ -290,9 +291,16 @@ Page({
     const model = event.currentTarget.dataset.model
     wx.navigateTo({
       url: `/pages/products/detail?type=${type}&model=${encodeURIComponent(model)}`,
+      fail: () => wx.showToast({ title: '资料打开失败，请点按重试', icon: 'none' }),
     })
   },
 
+  onDifferenceChange(event) {
+    const onlyDifferent = event.detail.value
+    if (!this.data.productComparison || this.data.productComparison.onlyDifferent === onlyDifferent) return
+    this.setData({ 'productComparison.onlyDifferent': onlyDifferent })
+    vibrate('light')
+  },
 
   toggleProductCompare(event) {
     const model = event.currentTarget.dataset.model
@@ -309,6 +317,10 @@ Page({
     const patch = {
       compareSelectedModels: next,
       productComparison: next.length >= 2 ? buildProductComparison(type, next) : null,
+    }
+    if (patch.productComparison) {
+      patch.productComparison.onlyDifferent = !!this.data.productComparison?.onlyDifferent
+      patch.productComparison.hasDifferences = patch.productComparison.rows.some((row) => row.different)
     }
     if (type === 'amplifier' && patch.productComparison) {
       for (const row of patch.productComparison.rows) {

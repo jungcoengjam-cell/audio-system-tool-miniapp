@@ -5,7 +5,7 @@
       <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{hasValidResult ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
         <button class="action-button" aria-label="重置本次计算" disabled="{{!canReset}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button>
         <button class="action-button" aria-label="分享结果图片" disabled="{{!hasValidResult}}" bindtap="openSharePreview"><view class="action-icon icon-share"><view class="icon-share-box"></view></view></button>
-        <button class="action-button" aria-label="收藏当前配置" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
+        <button class="action-button" aria-label="{{currentFavorite ? '取消收藏当前配置' : '收藏当前配置'}}" aria-pressed="{{currentFavorite}}" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
         <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
       </view>
     <view class="result-heading">
@@ -49,6 +49,7 @@
   <view class="input-pane">
     <view class="editor-heading">
       <text class="editor-title">输入配置</text>
+      <view class="tool-basis-link" role="button" data-tool="limiter" catchtap="openBasis">计算依据</view>
     </view>
     <view class="group-tabs">
       <view wx:for="{{groupTabs}}" wx:key="key" class="group-tab {{activeGroup === item.key ? 'group-tab-active' : ''}}" data-group="{{item.key}}" bindtap="onGroupTap">

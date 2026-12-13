@@ -65,6 +65,7 @@
     <view class="editor-heading">
       <text class="editor-title">输入设置</text>
       <text wx:if="{{selectedAmplifier}}" class="amplifier-summary" aria-label="当前功放型号 {{selectedAmplifier.model}}">{{selectedAmplifier.model}}</text>
+      <view class="tool-basis-link" role="button" data-tool="gainStructure" catchtap="openBasis">计算依据</view>
     </view>
     <view class="group-tabs" role="tablist">
       <button wx:for="{{groupTabs}}" wx:key="key" class="group-tab {{activeGroup === item.key ? 'group-tab-active' : ''}}" role="tab" aria-selected="{{activeGroup === item.key}}" data-group="{{item.key}}" bindtap="onGroupTap">{{item.label}}</button>

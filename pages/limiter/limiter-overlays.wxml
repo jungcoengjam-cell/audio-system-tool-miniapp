@@ -31,14 +31,14 @@
   </view>
   <view wx:if="{{projectStep === 'select'}}" class="project-sheet-body project-select-body">
     <view class="project-step project-step-select">
-    <input class="selector-search" data-project-field="projectSearch" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" value="{{projectSearch}}" placeholder="搜索项目" placeholder-style="font-size:16px;line-height:52px;" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectSearch"  placeholder-class="result-placeholder"/>
+    <input class="selector-search" data-project-field="projectSearch" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" value="{{projectSearch}}" placeholder="搜索项目名称或场地" placeholder-style="font-size:16px;line-height:52px;" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectSearch"  placeholder-class="result-placeholder"/>
     <view wx:if="{{projectLoadState === 'loading'}}" class="project-state">正在读取项目…</view>
     <view wx:elif="{{projectLoadState === 'error'}}" class="project-state"><text>{{projectError}}</text><button class="share-retry" bindtap="refreshProjects">重试</button></view>
     <view wx:elif="{{projectItems.length === 0 && projectSearch}}" class="project-state">没有匹配项目。</view>
     <view wx:elif="{{projectItems.length === 0}}" class="project-state">还没有项目，可新建项目保存当前配置。</view>
     <text wx:if="{{projectSaveError}}" class="form-error">{{projectSaveError}}</text>
     <scroll-view wx:if="{{projectItems.length > 0}}" class="project-list project-select-list" scroll-y enhanced show-scrollbar="{{projectItems.length > 1}}" aria-label="项目列表">
-      <view wx:for="{{projectItems}}" wx:key="id" class="project-row project-select-row result-row" data-id="{{item.id}}" bindtap="chooseProject"><text class="result-row-name">{{item.name}}</text><text class="field-arrow">›</text></view>
+      <view wx:for="{{projectItems}}" wx:key="id" class="project-row project-select-row result-row" data-id="{{item.id}}" bindtap="chooseProject"><view class="result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view><text class="field-arrow">›</text></view>
     </scroll-view>
     <text wx:if="{{projectItems.length > 1 && !projectKeyboardActive}}" class="project-select-hint">上下滑动查看更多</text>
     </view>

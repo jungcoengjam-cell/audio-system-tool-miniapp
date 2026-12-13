@@ -8,7 +8,7 @@
     </view>
 
     <view wx:if="{{projectDialogStep == 'select'}}" class="project-body project-step project-select-body" aria-label="选择项目">
-      <input id="projectSearchText" class="project-search" type="text" value="{{projectSearchText}}" placeholder="搜索项目" placeholder-class="project-search-placeholder result-placeholder" data-field="projectSearchText" data-step="select" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectSearch" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
+      <input id="projectSearchText" class="project-search" type="text" value="{{projectSearchText}}" placeholder="搜索项目名称或场地" placeholder-class="project-search-placeholder result-placeholder" data-field="projectSearchText" data-step="select" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectSearch" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
       <view wx:if="{{projectLoadFailed}}" class="project-read-error">
         <view>读取项目列表失败</view>
         <view class="project-empty-detail">请检查本地存储后重试</view>
@@ -18,7 +18,7 @@
           <view class="project-list-content">
           <view wx:for="{{filteredProjects}}" wx:key="id" class="project-row project-select-row result-row" data-id="{{item.id}}" data-step="select" data-dialog-revision="{{projectDialogRevision}}" bindtap="selectProjectTarget">
             <view class="project-row-copy">
-              <view class="project-row-name result-row-name">{{item.name}}</view>
+              <view class="project-row-name result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view>
             </view>
             <view class="project-row-mark">›</view>
           </view>
