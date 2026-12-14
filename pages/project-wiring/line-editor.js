@@ -1,4 +1,4 @@
-const { BUILD_OPTIONS, CABLE_OPTIONS, CONNECTOR_OPTIONS, STATUS_OPTIONS } = require('../../utils/project-wiring')
+const { BUILD_OPTIONS, CABLE_OPTIONS, CONNECTOR_OPTIONS, STATUS_OPTIONS, MAX_LINES, MAX_BATCH } = require('../../utils/project-wiring')
 const { buildWorkspace, circleLabel, generatePortPairs } = require('./workspace-model')
 const { vibrate } = require('../../utils/haptics')
 
@@ -89,6 +89,23 @@ const CUSTOM_CONNECTOR_INDEX = CONNECTOR_PICKER_OPTIONS.findIndex((option) => op
 const text = (value) => String(value === undefined || value === null ? '' : value)
 const dataset = (event) => event && event.currentTarget && event.currentTarget.dataset || {}
 const inputValue = (event) => text(event && event.detail && event.detail.value)
+function routeWarning(original, draft) {
+  if (!original || draft.status !== 'checked') return ''
+  const ports = ['fromPort', 'toPort'].some((field) => original[field].trim() !== draft[field].trim())
+  const devices = ['from', 'to'].some((side) => {
+    const id = side + 'DeviceId'
+    const name = side + 'Device'
+    return original[id] || draft[id] ? original[id] !== draft[id] : original[name] !== draft[name]
+  })
+  if (!ports && !devices) return ''
+  return (ports && devices ? '端口和设备' : ports ? '端口' : '设备') + '已变更，当前仍为已核对'
+}
+
+function entryLimitError(total, existing) {
+  if (total > MAX_BATCH) return `本次保存最多添加 ${MAX_BATCH} 条线路，请减少数量。`
+  if (existing + total > MAX_LINES) return `项目上限 ${MAX_LINES} 条，已存 ${existing} 条`
+  return ''
+}
 const endpointPlaceholder = () => ({ id: '', name: '不选设备', choiceLabel: '不选设备', clear: true })
 function endpointChoices(side, draft, devices) {
   const sourceId = side === 'to' && draft && draft.fromDeviceId ? String(draft.fromDeviceId) : ''
@@ -581,10 +598,14 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       }
       this.setData({ draft: presentationDraft })
       const draftPairs = [this.makePair(presentationDraft)]
+      this._checkedRoute = !options.isNew && presentationDraft.status === 'checked' ? presentationDraft : null
       const draftCircleLabel = circleLabel(presentationDraft, this._schedule)
       const fromDeviceChoices = endpointChoices('from', presentationDraft, devices)
       const toDeviceChoices = endpointChoices('to', presentationDraft, devices)
       this.setData({ draftPairs, pairErrors: [], continuousVisible: false,
+        entryCount: '1', entryError: options.isNew ? entryLimitError(1, this._schedule.lines.length) : '',
+        entryLimit: Math.min(MAX_BATCH, MAX_LINES - this._schedule.lines.length),
+        manualPairs: false, reviewingPairs: false, cableExpanded: false, routeWarning: '',
         deviceChoices: fromDeviceChoices, fromDeviceChoices, toDeviceChoices,
         draftCircleLabel, draftCircleNumeric: /^\d{1,4}$/.test(draftCircleLabel),
         fromDeviceIndex: resolveEndpointChoiceIndex(fromDeviceChoices, 'from', this.data.draft),
@@ -606,7 +627,8 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       const field = dataset(event).field
       if (['fromPort', 'toPort', 'lengthText'].includes(field) && this.data.draftPairs.length) {
         const draftPairs = this.data.draftPairs.map((pair, index) => field === 'lengthText' || !index ? { ...pair, [field]: inputValue(event) } : pair)
-        this.setData({ draftPairs })
+        this.setData({ draftPairs, routeWarning: routeWarning(this._checkedRoute, this.data.draft) })
+        if (field !== 'lengthText' && this.data.draftIsNew && !this.data.manualPairs && this.data.entryCount !== '1') this.refreshEntryPairs()
       }
       this.syncUnloadWarning()
     },
@@ -651,7 +673,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       const fromDeviceChoices = endpointChoices('from', draft, this._workspace && this._workspace.devices || this.data.devices)
       const toDeviceChoices = endpointChoices('to', draft, this._workspace && this._workspace.devices || this.data.devices)
       const formError = invalidatedDestination ? formFieldErrors.toDevice : ''
-      this.setData({ draft, deviceChoices: fromDeviceChoices, fromDeviceChoices, toDeviceChoices,
+      this.setData({ draft, routeWarning: routeWarning(this._checkedRoute, draft), deviceChoices: fromDeviceChoices, fromDeviceChoices, toDeviceChoices,
         fromDeviceIndex: resolveEndpointChoiceIndex(fromDeviceChoices, 'from', draft),
         toDeviceIndex: resolveEndpointChoiceIndex(toDeviceChoices, 'to', draft),
         formFieldErrors, formError, saveError: '' })
@@ -669,15 +691,44 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       const pairErrors = this.data.pairErrors.slice()
       if (pairErrors[index] && field !== 'lengthText') pairErrors[index] = { ...pairErrors[index], [field]: !value.trim() }
       this._draftTouched = true
-      this.setData({ draftPairs, draft, pairErrors, formError: '', saveError: '' })
+      const manualPairs = this.data.manualPairs || index > 0 || (this.data.reviewingPairs && draftPairs.length > 1)
+      this.setData({ draftPairs, draft, pairErrors, manualPairs, routeWarning: routeWarning(this._checkedRoute, draft), formError: '', saveError: '' })
+      if (this.data.draftIsNew && !manualPairs && field !== 'lengthText' && this.data.entryCount !== '1') this.refreshEntryPairs()
       this.syncUnloadWarning()
+    },
+
+    refreshEntryPairs(count = this.data.entryCount) {
+      const first = this.data.draftPairs[0]
+      const result = count === '1'
+        ? { pairs: [first], error: '' }
+        : generatePortPairs(first.fromPort, first.toPort, count)
+      const entryError = entryLimitError(Number(count), this._schedule.lines.length) || result.error
+      const draftPairs = [first]
+      if (!entryError) {
+        result.pairs.slice(1).forEach((pair) => draftPairs.push(this.makePair({ ...pair, lengthText: first.lengthText })))
+      }
+      this.setData({ entryCount: count, entryError, draftPairs, formError: '', saveError: '' })
+    },
+
+    togglePairReview() {
+      this.setData({ reviewingPairs: !this.data.reviewingPairs })
+    },
+
+    toggleCableFields() {
+      this.setData({ cableExpanded: !this.data.cableExpanded })
+    },
+
+    selectDraftStatus(event) {
+      this.onOptionChange({ currentTarget: { dataset: { field: 'status' } }, detail: { value: dataset(event).index } })
     },
 
     addDraftPair() {
       if (!this.data.draftIsNew || this.data.saving) return
-      if (this.data.draftPairs.length >= 32) { safeToast('一次最多添加 32 条线路'); return }
+      if (this.data.entryError || this.data.draftPairs.length >= this.data.entryLimit) return
       this._draftTouched = true
-      this.setData({ draftPairs: [...this.data.draftPairs, this.makePair({ lengthText: this.data.draft.lengthText })], pairErrors: [], formError: '' })
+      const draftPairs = [...this.data.draftPairs, this.makePair({ lengthText: this.data.draft.lengthText })]
+      this.setData({ draftPairs, manualPairs: true, reviewingPairs: true, pairErrors: [], formError: '',
+        formScrollTarget: `wiring-pair-${draftPairs.length - 1}-from` })
       this.syncUnloadWarning()
       vibrate('light')
     },
@@ -687,7 +738,8 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       if (!this.data.draftIsNew || this.data.draftPairs.length <= 1 || !this.data.draftPairs[index] || this.data.saving) return
       const draftPairs = this.data.draftPairs.filter((pair, position) => index !== position)
       this._draftTouched = true
-      this.setData({ draftPairs, draft: { ...this.data.draft, ...draftPairs[0] }, pairErrors: [], formError: '' })
+      this.setData({ draftPairs, draft: { ...this.data.draft, ...draftPairs[0] }, manualPairs: draftPairs.length > 1,
+        entryCount: '1', pairErrors: [], formError: '' })
       this.syncUnloadWarning()
       vibrate('light')
     },
@@ -698,6 +750,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       const previousValue = this.data.draft && this.data.draft[field]
       const previousIndex = this._optionIndexes && this._optionIndexes[field]
       core.onOptionChange.call(this, event)
+      if (field === 'status') this.setData({ routeWarning: routeWarning(this._checkedRoute, this.data.draft) })
       if (previousValue !== (this.data.draft && this.data.draft[field])
         || previousIndex !== (this._optionIndexes && this._optionIndexes[field])) vibrate('light')
       this.syncUnloadWarning()
@@ -737,27 +790,42 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       this.syncUnloadWarning()
     },
 
-    openContinuous() {
+    openContinuous(event) {
       if (!this.data.draftIsNew || this.data.saving || !this.data.editorVisible || this.data.continuousVisible) return
-      const last = this.data.draftPairs[this.data.draftPairs.length - 1] || {}
+      if (this.data.entryError) return
+      const [first] = this.data.draftPairs
+      const blank = this.data.draftPairs.length === 1 && !first.fromPort.trim() && !first.toPort.trim()
+      const append = dataset(event).mode === 'append'
+      const retained = this.data.draftPairs.length - (append && !blank ? 0 : 1)
+      const last = append ? { fromPort: '', toPort: '' } : this.data.draftPairs[retained]
       this.beginFormKeyboardAvoidance('editor')
       this.transitionWorkspaceOverlays(['lineEditor'], 'continuous', {
         editorVisible: true, continuousVisible: true,
-        continuousDraft: { fromPort: last.fromPort || '', toPort: last.toPort || '', count: '2' },
+        continuousRetained: retained, continuousAppend: append,
+        continuousLockFrom: !!last.fromPort.trim(), continuousLockTo: !!last.toPort.trim(),
+        continuousDraft: { fromPort: last.fromPort, toPort: last.toPort, count: '2' },
       })
       this.refreshContinuousPreview()
     },
 
     onContinuousInput(event) {
       const field = dataset(event).field
-      if (!['fromPort', 'toPort', 'count'].includes(field)) return
+      if (!this.data.draftIsNew || this.data.saving || !['fromPort', 'toPort', 'count'].includes(field)) return
+      if (!this.data.continuousVisible) {
+        if (field !== 'count' || this.data.manualPairs) return
+        this._draftTouched = true
+        this.refreshEntryPairs(inputValue(event))
+        this.syncUnloadWarning()
+        return
+      }
+      if ((field === 'fromPort' && this.data.continuousLockFrom) || (field === 'toPort' && this.data.continuousLockTo)) return
       this.setData({ continuousDraft: { ...this.data.continuousDraft, [field]: inputValue(event) } })
       this.refreshContinuousPreview()
     },
 
     onContinuousCountStep(event) {
-      const previous = text(this.data.continuousDraft.count)
-      const count = Math.min(32, Math.max(1, (Number(this.data.continuousDraft.count) || 1) + Number(dataset(event).delta || 0)))
+      const previous = this.data.continuousVisible ? this.data.continuousDraft.count : this.data.entryCount
+      const count = Math.min(MAX_BATCH, Math.max(1, (Number(previous) || 1) + Number(dataset(event).delta || 0)))
       this.onContinuousInput({ currentTarget: { dataset: { field: 'count' } }, detail: { value: text(count) } })
       if (text(count) !== previous) vibrate('light')
     },
@@ -765,7 +833,9 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
     refreshContinuousPreview() {
       const draft = this.data.continuousDraft
       const result = generatePortPairs(draft.fromPort, draft.toPort, draft.count)
-      this.setData({ continuousPairs: result.ok ? result.pairs : [], continuousError: result.ok ? '' : result.error })
+      const continuousTotal = this.data.continuousRetained + Number(draft.count)
+      const continuousError = entryLimitError(continuousTotal, this._schedule.lines.length) || result.error
+      this.setData({ continuousPairs: continuousError ? [] : result.pairs, continuousError, continuousTotal })
     },
 
     closeContinuous() {
@@ -778,16 +848,16 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
     },
 
     fillContinuous() {
-      const draft = this.data.continuousDraft
-      const result = generatePortPairs(draft.fromPort, draft.toPort, draft.count)
-      if (!result.ok) { this.setData({ continuousError: result.error }); return }
-      const existing = this.data.draftPairs
-      const replaceEmpty = existing.length === 1 && !existing[0].fromPort && !existing[0].toPort
-      const retained = replaceEmpty ? [] : existing
-      if (retained.length + result.pairs.length > 32) { this.setData({ continuousError: '本次保存最多添加 32 条线路，请减少数量。' }); return }
-      const draftPairs = [...retained, ...result.pairs.map((pair) => this.makePair({ ...pair, lengthText: this.data.draft.lengthText }))]
+      const { continuousPairs, continuousRetained, continuousVisible, draftPairs: existing } = this.data
+      if (!continuousVisible || !continuousPairs.length) return
+      const draftPairs = existing.slice(0, continuousRetained)
+      continuousPairs.forEach((pair, index) => {
+        const start = index === 0 && existing[continuousRetained]
+        draftPairs.push(start ? { ...start, ...pair } : this.makePair({ ...pair, lengthText: this.data.draft.lengthText }))
+      })
       this._draftTouched = true
-      this.setData({ draftPairs, draft: { ...this.data.draft, fromPort: draftPairs[0].fromPort, toPort: draftPairs[0].toPort,
+      this.setData({ draftPairs, manualPairs: continuousRetained > 0, entryCount: text(continuousPairs.length), reviewingPairs: false,
+        draft: { ...this.data.draft, fromPort: draftPairs[0].fromPort, toPort: draftPairs[0].toPort,
         lengthText: draftPairs[0].lengthText }, pairErrors: [], formError: '', saveError: '' })
       vibrate('light')
       this.closeContinuous()
@@ -796,6 +866,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
 
     saveLine() {
       if (!this.data.draft || this.data.saving || this.data.continuousVisible) return
+      if (this.data.entryError) return
       const draft = this.data.draft
       const pairs = this.data.draftPairs
       const isNew = this.data.draftIsNew
@@ -807,7 +878,7 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
       const pairErrors = pairs.map((pair) => ({ fromPort: !text(pair.fromPort).trim(), toPort: !text(pair.toPort).trim() }))
       const firstMissing = pairErrors.findIndex((error) => error.fromPort || error.toPort)
       if (firstMissing >= 0) {
-        this.setData({ formError: '请填写每条线路的两端端口。', formFieldErrors: {}, pairErrors, formScrollTarget: '' }, () => {
+        this.setData({ formError: '请填写每条线路的两端端口。', reviewingPairs: true, formFieldErrors: {}, pairErrors, formScrollTarget: '' }, () => {
           if (this._destroyed || this._hidden || !this.data.editorVisible) return
           this.setData({ formScrollTarget: `wiring-port-error-${firstMissing}` })
         })
@@ -859,10 +930,10 @@ function createLineEditor(base, { applyScheduleChange, saveProjectWiring }) {
         safeToast('暂时无法确认删除')
         return
       }
-      const label = circleLabel(this.data.draft, this._schedule)
+      const saved = this._schedule.lines.find((line) => line.id === snapshot.lineId)
       wx.showModal({
         title: '删除线路？',
-        content: `将从本项目布线表中删除 ${label}。`,
+        content: `将从本项目布线表中删除 ${saved.code} · ${saved.fromPort} → ${saved.toPort}。`,
         confirmText: '删除',
         confirmColor: '#d70015',
         success: ({ confirm }) => {

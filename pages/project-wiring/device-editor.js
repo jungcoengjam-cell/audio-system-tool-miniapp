@@ -211,12 +211,13 @@ function createDeviceEditor(base, { applyScheduleChange, saveProjectWiring }) {
         data.projectId = session.projectId
         data.revision = this._schedule.revision
         const event = { currentTarget: { dataset: data }, target: { dataset: {} } }
-        if ((data.actionType === 'connect' || data.actionType === 'rename-device'
+        if ((data.actionType === 'connect' || data.actionType === 'related' || data.actionType === 'rename-device'
           || data.deleteType === 'device' || data.deleteType === 'line')
           && !this.workspaceActionTargetPresent(event)) {
           notify('项目已更新，请重新操作')
           return false
         }
+        if (action.kind === 'related') return this.showRelatedLines(event)
         if (action.kind === 'connect') return this.connectDevice(event)
         if (action.kind === 'rename') return this.renameDevice(event)
         if (action.kind === 'delete') return this.deleteWorkspaceRecord(event)

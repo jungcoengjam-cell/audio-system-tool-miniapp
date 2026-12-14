@@ -50,17 +50,10 @@ function routeLabel(record, separator = ' → ') {
   if (from && to) return `${from}${separator}${to}`
   return from || to || '该线路组'
 }
-function locationHeading(locationGroup, fallbackGroup) {
-  const record = locationGroup || fallbackGroup || {}
-  const from = text(record.fromLocation).trim()
-  const to = text(record.toLocation).trim()
-  if (from && from === to) return from
-  if (from && to) return `${from}${record.bidirectional ? ' ↔ ' : ' → '}${to}`
-  return from || to
-}
 function applyDirectionHeadings(groups) {
   ;(groups || []).forEach((group) => {
     const lines = group.lines || []
+    group.reverseHeader = Boolean(group.bidirectional && lines[0]?.directionKey !== group.headerDirectionKey)
     const showDirectionHeadings = Boolean(group.bidirectional
       || lines.some((line) => line.directionKey && line.directionKey !== group.headerDirectionKey))
     const seen = new Set()
@@ -127,7 +120,9 @@ function createWorkspaceUI(base) {
       inlineRenameKey: '', inlineRenameValue: '', inlineRenameFocus: false, inlineRenameSessionId: 0,
       deviceDraft: { type: 'receiver', name: '接收机', count: '1' },
       deviceNamePreview: [], deviceFormError: '',
-      detailVisible: false, detailLine: null,
+      detailVisible: false, detailLine: null, detailIndex: 0, detailCount: 0,
+      uncheckedCounts: { pending: 0, connected: 0 },
+      otherTabSearch: '', uncheckedOnly: false, relatedDeviceKey: '', relatedDeviceName: '', lineFiltered: false,
       draftPairs: [], pairErrors: [], fromDeviceIndex: 0, toDeviceIndex: 0,
       draftCircleLabel: '', draftCircleNumeric: false, continuousVisible: false,
       continuousDraft: { fromPort: '', toPort: '', count: '2' },
@@ -376,24 +371,37 @@ function createWorkspaceUI(base) {
       })
       const query = text(this.data.searchText).trim().toLocaleLowerCase()
       const openSwipeKey = this._workspaceOpenSwipe && this._workspaceOpenSwipe.key
-      const locationGroups = new Map((workspace.locationGroups || []).map((group) => [group.key, group]))
+      const related = workspace.devices.find((device) => device.key === this.data.relatedDeviceKey)
+      const filtered = Boolean(query || this.data.uncheckedOnly || related)
+      const filterKey = filtered ? JSON.stringify([query, this.data.uncheckedOnly, related?.key]) : ''
+      if (this._filterKey !== filterKey) {
+        this._filterKey = filterKey
+        this._filteredCollapsed = new Set()
+      }
+      const collapsed = filtered ? this._filteredCollapsed : this._collapsedGroups
+      const uncheckedCounts = { pending: 0, connected: 0 }
       const groups = workspace.groups.map((group, groupIndex) => {
         const groupView = {
           ...group,
           headerRouteLabel: routeLabel(group),
           headerDirectionKey: group.directions?.[0]?.key || '',
-          collapsed: this._collapsedGroups.has(group.key),
+          filtered, collapsed: collapsed.has(group.key),
           groupIndex,
           swipeKey: `group:${group.key}`,
           swipeOpen: openSwipeKey === `group:${group.key}`,
           swipeOffset: openSwipeKey === `group:${group.key}` && this._workspaceOpenSwipe ? this._workspaceOpenSwipe.offset : 0,
-          lines: group.lines.filter((line) => !query || [line.code, line.fromLocation, line.toLocation,
-            line.fromEndpointLabel, line.toEndpointLabel, line.fromDeviceName, line.toDeviceName,
-            line.fromPort, line.toPort, line.notes, statusLabels.get(line.status),
-            line.status !== 'checked' ? '待核对' : '']
-            .some((value) => text(value).toLocaleLowerCase().includes(query)))
+          lines: group.lines.filter((line) => {
+            if (related && line.fromDeviceKey !== related.key && line.toDeviceKey !== related.key) return false
+            if (query && ![line.code, line.fromLocation, line.toLocation, line.spec, line.connectorALabel, line.connectorBLabel,
+              line.fromEndpointLabel, line.toEndpointLabel, line.fromDeviceName, line.toDeviceName,
+              line.fromPort, line.toPort, line.notes, statusLabels.get(line.status), line.status !== 'checked' ? '待核对' : '']
+              .some((value) => text(value).toLocaleLowerCase().includes(query))) return false
+            if (line.status !== 'checked') uncheckedCounts[line.status] += 1
+            return !this.data.uncheckedOnly || line.status !== 'checked'
+          })
             .map((line, lineIndex) => ({
               id: line.id, code: line.code, fromPort: line.fromPort, toPort: line.toPort,
+              status: line.status, statusLabel: statusLabels.get(line.status), hasNotes: Boolean(line.notes),
               circleLabel: line.circleLabel, circleNumeric: line.circleNumeric,
               ...(group.bidirectional ? { directionKey: line.directionKey, fromEndpointLabel: line.fromEndpointLabel, toEndpointLabel: line.toEndpointLabel } : {}),
               lineIndex,
@@ -401,19 +409,11 @@ function createWorkspaceUI(base) {
               swipeOffset: openSwipeKey === `line:${line.id}` ? this._workspaceOpenSwipe.offset : 0,
             })),
         }
+        groupView.matchedCount = groupView.lines.length
         delete groupView.directions
         return groupView
       }).filter((group) => group.lines.length).map((group, groupIndex) => ({ ...group, groupIndex }))
-      const shownLocationGroups = new Set()
-      groups.forEach((group) => {
-        const key = text(group.locationGroupKey || group.key)
-        const locationGroup = locationGroups.get(key)
-        const heading = locationHeading(locationGroup, group)
-        group.showLocationHeading = Boolean(heading && !shownLocationGroups.has(key))
-        group.locationHeadingLabel = group.showLocationHeading ? heading : ''
-        shownLocationGroups.add(key)
-      })
-      const devices = workspace.devices.filter((device) => !query || [device.name, device.typeLabel]
+      const devices = workspace.devices.filter((device) => !query || [device.name, device.typeLabel, device.locationLabel]
         .some((value) => text(value).toLocaleLowerCase().includes(query)))
         .map((device, deviceIndex) => ({
           ...device,
@@ -448,7 +448,8 @@ function createWorkspaceUI(base) {
             && (group.retiring || group.lines.some((line) => line.id === retiring.item.id && line.retiring)))))
       const retiringPhaseAtRender = retiring && retiring.phase
       const retiringTokenAtRender = retiring && retiring.token
-      const payload = { devices, groups, lineAnchor: '', deviceCount: workspace.devices.length, scheduleRevision: this._schedule.revision,
+      const payload = { devices, groups, uncheckedCounts, lineFiltered: filtered, relatedDeviceKey: related?.key || '',
+        relatedDeviceName: related?.choiceLabel || related?.name || '', lineAnchor: '', deviceCount: workspace.devices.length, scheduleRevision: this._schedule.revision,
         deviceChoices: sourceChoices, fromDeviceChoices: sourceChoices, toDeviceChoices: destinationChoices,
         fromDeviceIndex: resolveEndpointChoiceIndex(sourceChoices, 'from', this.data.draft),
         toDeviceIndex: resolveEndpointChoiceIndex(destinationChoices, 'to', this.data.draft) }
@@ -593,8 +594,43 @@ function createWorkspaceUI(base) {
       }
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
-      this.setData({ workspaceTab: tab, lineAnchor: '' })
+      this.setData({ workspaceTab: tab, lineAnchor: '', searchText: this.data.otherTabSearch, otherTabSearch: this.data.searchText })
+      this.refreshWorkspace()
       if (this.data.project && this.data.project.id === this.projectId) writeWorkspaceViewPreference(this.projectId, tab)
+    },
+
+    showRelatedLines(event) {
+      const target = dataset(event)
+      if (!this.consumeWorkspaceActionTap(event)) return
+      if (this._inlineRename) {
+        this.queueInlineRenameAction({ kind: 'related', data: { ...target } })
+        return
+      }
+      if (!this.isWorkspaceDeletionTargetCurrent(target.projectId, target.revision)) return
+      const device = this._workspace.devices.find((item) => item.key === target.deviceKey && item.id === target.id)
+      if (!device) return
+      this.setData({ relatedDeviceKey: device.key, uncheckedOnly: false, otherTabSearch: '' })
+      this.onWorkspaceTab({ currentTarget: { dataset: { tab: 'lines' } } })
+    },
+
+    toggleUnchecked() {
+      this.closeWorkspaceSwipeRow()
+      this.clearWorkspaceRetiringRow()
+      this.setData({ uncheckedOnly: !this.data.uncheckedOnly })
+      vibrate('light')
+      this.refreshWorkspace()
+    },
+
+    clearRelatedDevice() {
+      this.closeWorkspaceSwipeRow()
+      this.clearWorkspaceRetiringRow()
+      this.setData({ relatedDeviceKey: '' })
+      this.refreshWorkspace()
+    },
+
+    resetLineFilters() {
+      this.setData({ relatedDeviceKey: '', uncheckedOnly: false })
+      this.clearSearch()
     },
 
     applySearch(event) {
@@ -645,8 +681,9 @@ function createWorkspaceUI(base) {
       }
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
-      if (this._collapsedGroups.has(key)) this._collapsedGroups.delete(key)
-      else this._collapsedGroups.add(key)
+      const collapsed = this.data.lineFiltered ? this._filteredCollapsed : this._collapsedGroups
+      if (collapsed.has(key)) collapsed.delete(key)
+      else collapsed.add(key)
       this.refreshWorkspace()
     },
     onPortCellScroll() {},
@@ -663,7 +700,18 @@ function createWorkspaceUI(base) {
       const line = (this._workspace || buildWorkspace(this._schedule)).lines.find((item) => item.id === lineId)
       if (!line) return
       this.invalidateExport(false)
-      this.beginWorkspaceOverlay('lineDetails', { detailVisible: true, detailLine: line })
+      // Keep the opening order even when a status change removes a match.
+      this._detailIds = this.data.groups.flatMap((group) => group.lines.map((item) => item.id))
+      this.beginWorkspaceOverlay('lineDetails', {
+        detailVisible: true, detailLine: line, detailIndex: this._detailIds.indexOf(lineId), detailCount: this._detailIds.length,
+      })
+    },
+
+    moveDetail(event) {
+      if (!this.data.detailVisible || this.data.saving) return
+      const detailIndex = this.data.detailIndex + Number(dataset(event).delta)
+      const detailLine = this._workspace.lines.find((line) => line.id === this._detailIds[detailIndex])
+      if (detailLine) this.setData({ detailLine, detailIndex })
     },
 
     selectLineStatus(event) {

@@ -232,17 +232,21 @@ test('layout address chips have a 44px touch box and text-distinguishable select
   assert.equal(finalValue('.fixture-chip-other-rod .fixture-chip-origin', 'color'), 'var(--fixture-ink,#fff)')
   assert.equal(finalValue('.fixture-address-selected', 'box-shadow'), '0 0 0 2px var(--theme-accent,#007aff)')
   assert.match(fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8'),
-    /class="address-chips floating-chips"[\s\S]*?class="address-chip \{\{chip\.checked/)
-  assert(Number.parseInt(finalValueIn(addressWxss, '.floating-chips .address-chip', 'min-width'), 10) >= 44)
-  assert(Number.parseInt(finalValueIn(addressWxss, '.floating-chips .address-chip', 'min-height'), 10) >= 44)
+    /class="floating-chips"[\s\S]*?class="address-chip \{\{chip\.checked/)
+  const { computeFloatingCardFrame } = require('../pages/dmx-address/viewport')
+  const frame = computeFloatingCardFrame({ fixtureChips: Array(4).fill({}) }, { windowWidth: narrowViewportWidth, windowHeight: 568 })
+  assert.match(addressWxss, /\.floating-chips\{display:grid;grid-template-columns:repeat\(4,minmax\(0,1fr\)\);gap:7px/)
+  assert.match(addressWxss, /\.floating-content\{[^}]*padding:9px 15px 15px/)
+  assert((frame.targetWidth - 2 * 15 - 3 * 7) / 4 >= 44, 'Even with desktop padding and gaps, four chips fit at 320px')
+  assert(Number.parseInt(finalValueIn(addressWxss, '.floating-chips .address-chip', 'height'), 10) >= 44)
   const darkAddressStyles = addressWxss.slice(addressWxss.indexOf('@media (prefers-color-scheme:dark)'))
   assert.match(darkAddressStyles, /\.address-chip\{background:var\(--group-tint\)\}/)
   assert.match(addressWxss, /\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--text\)/)
   assert.equal(finalValueIn(addressWxss, '.address-chip', 'color'), 'var(--text)')
-  assert.match(addressWxss, /\.floating-chips \.chip-check\{color:var\(--text\)\}/)
-  assert.doesNotMatch(addressWxss, /\.address-chip-checked\{[^}]*\b(?:border|background|color)\s*:/s)
+  assert.match(darkAddressStyles, /\.floating-chips \.address-chip\{background:var\(--control\)/)
+  assert.match(addressWxss, /\.floating-chips \.address-chip-checked\{[^}]*color:var\(--theme-success\)/)
   assert.match(fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8'),
-    /wx:if="\{\{chip\.checked\}\}" class="chip-check"[^>]*>✓/)
+    /class="chip-index"[^>]*>[^<]*<text wx:if="\{\{chip\.checked\}\}">✓/)
 })
 
 const failures = []

@@ -11,7 +11,10 @@ assert.equal(fs.existsSync(path.join(root,'pages/dmx-layout-landscape')),false,'
 for(const [kind,base]of [['main','pages/dmx-address/dmx-address'],['portrait','pages/dmx-layout/dmx-layout'],['landscape','pages/dmx-layout/dmx-layout']]){
   const r=createRuntime();r.seed()
   try{
-    const page=r.make(kind),xml=fs.readFileSync(path.join(root,base+'.wxml'),'utf8'),css=fs.readFileSync(path.join(root,base+'.wxss'),'utf8')
+    const page=r.make(kind)
+    const sources=kind==='portrait'?[base,'pages/dmx-layout/quick-board','pages/dmx-layout/quick-panels']:[base]
+    const xml=sources.map(file=>fs.readFileSync(path.join(root,file+'.wxml'),'utf8')).join('\n')
+    const css=sources.map(file=>fs.readFileSync(path.join(root,file+'.wxss'),'utf8')).join('\n')
     for(const [,tag]of xml.matchAll(/<\/?([a-z][a-z\d-]*)\b/g))assert(nativeTags.has(tag),'Unsupported non-native WXML element '+tag+' in '+base)
     for(const [,method]of xml.matchAll(/\b(?:bind|catch)(?::?[a-z]+)="([a-zA-Z]\w*)"/g))assert.equal(typeof page[method],'function','Unreachable handler '+method+' in '+base)
     for(const [,url]of css.matchAll(/url\(\s*['"]?([^'"\)]+)['"]?\s*\)/g))assert(/^(?:data:|https:|wxfile:)/.test(url),'Local WXSS background image must be a native <image>: '+url)

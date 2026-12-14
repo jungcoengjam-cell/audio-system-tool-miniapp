@@ -1,0 +1,90 @@
+<template name="quickPanel">
+	<view class="overlay qp-overlay {{quickPanelClosing ? 'overlay-closing' : ''}}" bindtap="closeQuickPanel">
+		<view class="qp-sheet {{quickPanelClosing ? 'sheet-closing' : ''}}" style="--qp-bottom:{{overlaySafeBottom}}px;--qp-height:min({{overlayAvailableHeight}}px,{{batch ? 646 : 610}}px)" catchtap="stopTap">
+			<view class="qp-header qp-row">
+				<view class="qp-grip"/>
+				<text>{{batch ? '整组排灯' : '逐杆核对'}}</text>
+				<view class="qp-link" role="button" bindtap="closeQuickPanel">{{batch ? '取消' : '返回灯位图'}}</view>
+			</view>
+			<scroll-view class="qp-body {{!batch ? 'qp-tour' : ''}}" scroll-y enhanced show-scrollbar="{{false}}">
+				<view wx:if="{{batch}}" class="qp-preview">
+					<view class="qp-row qp-meta"><text class="qp-title">预览 · {{targetName}}</text><text>{{selectedIds.length}} 台 · 均匀排列</text></view>
+					<view class="qp-track" style="--lamp:{{color}}">
+						<view class="qp-rail"/>
+						<view wx:if="{{!selectedIds.length}}" class="qp-empty">请选择待布地址</view>
+						<block wx:elif="{{preview.length}}">
+							<view wx:for="{{preview}}" wx:key="*this" class="qp-stop">
+								<view class="qp-head"/><text>{{item}}</text>
+							</view>
+						</block>
+						<block wx:else>
+							<view class="qp-pins"><view wx:for="{{selectedIds}}" wx:key="*this" class="qp-pin"/></view>
+							<view class="qp-ends qp-row"><text>{{first}}</text><text>{{last}}</text></view>
+						</block>
+					</view>
+				</view>
+				<view class="qp-row qp-tools">
+					<picker wx:if="{{targetOptions.length > 1}}" class="qp-target" range="{{targetOptions}}" range-key="name" value="{{targetIndex}}" bindchange="onQuickTargetChange" aria-label="选择布灯位置">
+						<view class="qp-picker"><text class="qp-truncate">{{targetName}}</text><view class="qp-chevron"/></view>
+					</picker>
+					<text wx:else class="qp-truncate">{{targetName}}</text>
+					<view class="qp-segments">
+						<view wx:for="{{directions}}" wx:key="*this" class="qp-option {{!!index == reverse ? 'qp-active' : ''}}" data-reverse="{{index}}" bindtap="setQuickDirection" role="button" aria-pressed="{{!!index == reverse}}">{{item}}</view>
+					</view>
+				</view>
+				<block wx:if="{{batch}}">
+					<picker range="{{groupOptions}}" value="{{groupIndex}}" bindchange="onQuickGroupChange" aria-label="选择灯组">
+						<view class="qp-picker"><view class="qp-swatch" style="background:{{color}}"/><text class="qp-truncate">{{title}}</text><text class="qp-meta">{{ch}} CH</text><view class="qp-chevron"/></view>
+					</picker>
+					<view class="qp-row qp-meta">
+						<text>待布 {{pendingCount}} 台 · 已选 {{selectedIds.length}} 台</text>
+						<view class="qp-link {{!pendingCount ? 'qp-disabled' : ''}}" bindtap="toggleQuickAll">{{allSelected ? '清空选择' : '全选待布'}}</view>
+					</view>
+					<view class="qp-grid">
+						<view wx:for="{{fixtures}}" wx:key="id" class="qp-cell {{item.placed ? 'qp-locked' : (item.selected ? 'qp-picked' : '')}}" data-id="{{item.id}}" bindtap="toggleQuickBatchFixture" aria-disabled="{{item.placed}}" aria-pressed="{{item.selected}}">
+							<text>{{item.address}}</text>
+							<view class="qp-cell-state"><text wx:if="{{item.checked}}" class="qp-verified">✓ </text><text class="qp-truncate">{{item.placed ? item.location : (item.selected ? '已选' : '待布')}}</text></view>
+						</view>
+					</view>
+				</block>
+				<block wx:else>
+					<view class="qp-preview">
+						<view class="qp-row qp-meta"><text>{{vertical ? '上端' : '舞台左侧'}}</text><text>{{vertical ? '下端' : '舞台右侧'}}</text></view>
+						<view class="qp-track">
+							<view class="qp-rail"/>
+							<swiper class="qp-window" display-multiple-items="{{fixtures.length > 5 ? 5 : fixtures.length}}" current="{{windowStart}}" bindchange="onQuickWindowChange" duration="180">
+								<swiper-item wx:for="{{fixtures}}" wx:for-index="stop" wx:key="id">
+									<view class="qp-stop {{item.checked ? 'qp-verified' : ''}} {{index == stop ? 'qp-focus' : ''}}" style="--lamp:{{item.color}}" data-index="{{stop}}" bindtap="selectQuickStop">
+										<view class="qp-head"/><text>{{item.address}}</text>
+									</view>
+								</swiper-item>
+							</swiper>
+						</view>
+					</view>
+					<view class="qp-readout" aria-live="polite">
+						<text class="qp-meta">{{targetName}} · {{directions[reverse ? 1 : 0]}}第 {{number}} 台</text>
+						<text class="qp-address">{{current.address}}</text>
+						<view class="qp-product">{{title}} · {{ch}} CH</view>
+						<text class="qp-status {{current.checked ? 'qp-verified' : ''}}">{{status}}</text>
+					</view>
+					<view class="qp-row qp-meta"><text>已核对 {{checkedCount}} / {{fixtures.length}}</text><text>{{nextAddress ? '下一台 ' + nextAddress : '最后一台'}}</text></view>
+					<view class="qp-meter"><view wx:for="{{fixtures}}" wx:key="id" class="qp-segment {{item.checked ? 'qp-done' : ''}}"/></view>
+				</block>
+			</scroll-view>
+			<view class="qp-footer">
+				<view wx:if="{{batch}}" class="qp-button qp-primary {{selectedIds.length ? '' : 'qp-disabled'}}" bindtap="confirmQuickBatch" role="button" aria-disabled="{{!selectedIds.length}}">{{action}}</view>
+				<block wx:else>
+					<view wx:if="{{complete}}" class="qp-row">
+						<view class="qp-button qp-primary" bindtap="closeQuickPanel" role="button">完成，返回灯位图</view>
+						<view class="qp-link" bindtap="toggleQuickCheck" role="button">取消核对</view>
+					</view>
+					<view wx:else class="qp-button {{current.checked ? '' : 'qp-primary'}}" bindtap="toggleQuickCheck" role="button">{{action}}</view>
+					<view class="qp-row qp-steps">
+						<view class="qp-link {{number == 1 ? 'qp-disabled' : ''}}" data-step="-1" bindtap="stepQuickTour">上一台</view>
+						<view class="qp-link {{!nextAddress ? 'qp-disabled' : ''}}" data-step="1" bindtap="stepQuickTour">下一台</view>
+					</view>
+				</block>
+			</view>
+		</view>
+	</view>
+</template>

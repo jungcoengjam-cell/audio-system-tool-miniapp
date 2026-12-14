@@ -1,228 +1,248 @@
-<view class="page-root" style="--overlay-safe-top: {{overlaySafeTop}}px; --overlay-safe-bottom: {{overlaySafeBottom}}px; --overlay-max-height: {{overlayMaxHeight}}px; --overlay-center-top: {{overlayCenterTop}}px; --overlay-search-max-height: {{overlaySearchMaxHeight}}px; --overlay-search-sheet-height: {{overlaySearchSheetHeight}}px; --overlay-pending-max-height: {{overlayPendingMaxHeight}}px; --overlay-add-max-height: {{overlayAddMaxHeight}}px; --overlay-save-max-height: {{overlaySaveMaxHeight}}px; --overlay-guide-height: {{overlayGuideHeight}}px; --overlay-report-height: {{overlayReportHeight}}px; --overlay-save-list-max-height: {{overlaySaveListMaxHeight}}px;">
-  <view class="page-header" style="height: {{navigationHeight}}px; padding-top: {{statusBarHeight}}px;">
-    <view class="header-back" style="top: {{shareTop}}px;" bindtap="onHeaderBack" aria-label="返回">‹</view>
-    <view class="page-title" style="top: {{shareTop}}px;">灯具编址</view>
-  </view>
+<view class="page-root" style="--home-nav:{{navigationHeight}}px;--overlay-safe-top:{{overlaySafeTop}}px;--overlay-safe-bottom:{{overlaySafeBottom}}px;--overlay-max-height:{{overlayMaxHeight}}px;--overlay-center-top:{{overlayCenterTop}}px;--overlay-search-max-height:{{overlaySearchMaxHeight}}px;--overlay-search-sheet-height:{{overlaySearchSheetHeight}}px;--overlay-pending-max-height:{{overlayPendingMaxHeight}}px;--overlay-add-max-height:{{overlayAddMaxHeight}}px;--overlay-save-max-height:{{overlaySaveMaxHeight}}px;--overlay-guide-height:{{overlayGuideHeight}}px;--overlay-report-height:{{overlayReportHeight}}px;--overlay-save-list-max-height:{{overlaySaveListMaxHeight}}px">
+	<view class="home-stage {{floatingVisible && !floatingClosing ? 'home-stage-behind' : ''}}" aria-hidden="{{floatingVisible}}">
+	<view class="page-header" style="height:{{navigationHeight}}px;padding-top:{{statusBarHeight}}px">
+		<view class="header-back" style="top:{{shareTop}}px" bindtap="onHeaderBack" aria-label="返回">‹</view>
+		<view class="page-title" style="top:{{shareTop}}px">灯具编址</view>
+	</view>
+		<view class="overview">
+			<view class="overview-row">
+				<view class="setup-trigger" bindtap="openAllocationSettings" role="button">{{allocationModeOptions[allocationModeIndex]}} · A{{startAddressDisplay}} 起 <text>⌄</text></view>
+				<view class="next-address {{allocationMode == 'manual' ? 'manual-next' : ''}}">
+					<picker wx:if="{{allocationMode == 'manual'}}" range="{{universeOptions}}" value="{{selectedUniverseIndex}}" bindchange="onSelectedUniverseChange"><view>{{selectedUniverseLabel}}域⌄</view></picker>
+					<text>下一地址</text><text class="next-value">{{nextAvailableAddress}}</text>
+				</view>
+			</view>
+			<view class="overview-row overview-stats">
+				<text>{{groupCards.length}} 组 · {{totalFixtureCount}} 台</text>
+				<picker class="context-picker" range="{{contextRows}}" range-key="name" value="{{contextIndex}}" bindchange="onLightingContextChange">
+					<view class="context-selector"><text>{{contextName}}</text><text class="context-chevron">⌄</text></view>
+				</picker>
+				<view wx:if="{{currentContextTemporary}}" class="save-project-trigger" bindtap="onSaveNewProjectToggle" aria-label="保存到项目">保存</view>
+				<view>已核对 <text class="overview-count">{{totalCheckedCount}}/{{totalFixtureCount}}</text></view>
+			</view>
+		</view>
+	<scroll-view class="page-scroll" scroll-into-view="{{groupScrollIntoView}}" scroll-y enhanced show-scrollbar="{{false}}">
+		<view class="page-content">
+			<view wx:if="{{contextError}}" class="status-error"><text>{{contextError}}</text><view wx:if="{{saveRetryAvailable}}" class="status-retry" bindtap="retryUnsavedScheme">重试保存</view><view wx:else class="status-retry" bindtap="retryLightingWorkspace">重新读取</view></view>
+			<view wx:if="{{result && !result.valid && groups.length}}" class="validation-note">{{result.error}}</view>
 
-  <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-    <view class="page-content">
-      <view class="context-row">
-        <picker class="context-picker" mode="selector" range="{{contextRows}}" range-key="name" value="{{contextIndex}}" bindchange="onLightingContextChange">
-          <view class="context-selector"><text>{{contextName}}</text><text class="context-chevron">⌄</text></view>
-        </picker>
-        <view wx:if="{{currentContextTemporary}}" class="save-project-trigger" bindtap="onSaveNewProjectToggle">保存到项目</view>
-      </view>
+			<view class="group-list">
+				<view wx:for="{{groupCards}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="_lightingGroupId" class="group-swipe-wrap" bindtouchstart="onGroupTouchStart" bindtouchmove="onGroupTouchMove" bindtouchend="onGroupTouchEnd" bindtouchcancel="onGroupTouchCancel" data-index="{{groupIndex}}">
+					<view wx:if="{{swipedGroupIndex == groupIndex || (swipeDragIndex == groupIndex && swipeDragOffset < 0)}}" class="swipe-delete" data-index="{{groupIndex}}" catchtap="requestDeleteGroup">删除</view>
+					<view id="fixture-card-{{groupIndex}}" class="fixture-card {{floatingVisible && floatingGroup.groupIndex == groupIndex ? 'fixture-card-hidden' : ''}}" data-index="{{groupIndex}}" style="transform:translateX({{swipeDragIndex == groupIndex ? swipeDragOffset : (swipedGroupIndex == groupIndex ? -76 : 0)}}px);transition:{{swipeDragging && swipeDragIndex == groupIndex ? 'none' : 'transform .2s ease'}};--group-color:{{group.color}};--group-tint:{{group.chipTint}}" bindtap="openFloatingCard" role="button" aria-label="{{group.numberText}} {{group.primaryName}} {{group.modelName}}，已核对 {{group.checkedCount}}/{{group.fixtureCountValue}}" hover-class="fixture-card-pressed" hover-start-time="0" hover-stay-time="100">
+						<view class="tile-stats">
+							<view class="group-number"><view class="group-dot"/>{{group.numberText}}</view>
+							<text><text wx:if="{{group.fixtureCountValue < 100 && windowWidth > 350}}">已核 </text>{{group.checkedCount}}/{{group.fixtureCountValue}}</text>
+						</view>
+						<view class="fixture-thumb"><image class="fixture-sprite" src="{{group.spriteSrc}}" style="transform:translateX({{group.spriteOffset}})"/></view>
+						<view class="tile-name">{{group.primaryName}}</view>
+						<view class="tile-model">{{group.modelName || '历史灯具'}}</view>
+						<view wx:for="{{group.rangeLines}}" wx:key="*this" class="tile-range">{{item}}</view>
+						<view wx:if="{{!group.rangeLines.length}}" class="tile-model">地址待计算</view>
+					</view>
+				</view>
+				<view wx:if="{{!groupCards.length}}" class="empty-state">从灯具库选择型号，开始编址。</view>
+			</view>
 
-      <view class="setup-row">
-        <picker class="allocation-picker" mode="selector" range="{{allocationModeOptions}}" value="{{allocationModeIndex}}" bindchange="onAllocationModePickerChange">
-          <view class="setup-select">{{allocationModeOptions[allocationModeIndex]}}<text class="select-chevron">⌄</text></view>
-        </picker>
-        <text class="setup-divider">|</text>
-        <text class="setup-start-label">起始</text>
-        <view class="start-address-box"><text>A</text><input class="start-address-input" type="number" value="{{startAddressDisplay}}" data-key="startAddressText" data-gesture-ignore="true" bindinput="onBaseInput" bindblur="onFieldBlur" /></view>
-        <view class="add-group-button {{groups.length >= maximumGroups ? 'is-disabled' : ''}}" bindtap="addGroup">＋ 灯组</view>
-      </view>
+		</view>
+	</scroll-view>
+			<view wx:if="{{undoDeleteAvailable}}" class="undo-row"><text>{{undoDeleteText}}</text><view bindtap="undoDelete">撤销</view></view>
+		<view class="layout-footer {{totalFixtureCount>0?'plan':'new'}}">
+			<view class="layout-entry" bindtap="openFixtureLayout">灯位图</view>
+			<view class="add-group-button {{groups.length >= maximumGroups ? 'is-disabled' : ''}}" bindtap="addGroup">＋ 添加灯组</view>
+		</view>
+	</view>
 
-      <view class="occupancy-strip">
-        <picker class="occupancy-domain-picker" mode="selector" range="{{universeOptions}}" value="{{selectedUniverseIndex}}" bindchange="onSelectedUniverseChange">
-          <view class="occupancy-domain">{{selectedUniverseLabel}}域<text>⌄</text></view>
-        </picker>
-        <view class="occupancy-track"><view wx:for="{{selectedOccupancyUniverse.segments}}" wx:for-item="segment" wx:key="id" class="occupancy-segment" style="left: {{segment.leftPercent}}%; width: {{segment.widthPercent}}%; background-color: {{segment.color}};"></view></view>
-        <text class="occupancy-summary">已用 {{selectedOccupancyUniverse.occupiedText}} · 下一地址 {{nextAvailableAddress}}</text>
-      </view>
+	<view wx:if="{{showSaveNewProject}}" class="save-project-overlay main-modal-backdrop {{saveProjectClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseSaveProjectDialog"/>
+	<view wx:if="{{showSaveNewProject}}" class="save-project-sheet main-modal-bottom-sheet result-sheet result-save {{!showNewProjectNameInput ? 'project-select-sheet' : ''}} {{saveProjectClosing ? 'main-modal-card-closing' : ''}}">
+			<view class="sheet-title-row result-header"><text class="result-title">保存到项目</text><view class="sheet-dismiss panel-close-control" aria-label="关闭项目保存面板" bindtap="onUserCloseSaveProjectDialog"><view class="panel-close-icon" aria-hidden="true"></view></view></view>
+			<view wx:if="{{pendingProjectSaveId}}" class="save-retry-row"><text>上次保存未完成</text><view bindtap="retryProjectSave">重试</view></view>
+			<scroll-view wx:if="{{!showNewProjectNameInput && projectSaveRows.length}}" class="project-save-list project-select-list project-select-list-with-status" scroll-y enhanced show-scrollbar="{{projectSaveRows.length > 1}}" aria-label="项目列表">
+				<view wx:for="{{projectSaveRows}}" wx:for-item="project" wx:key="id" class="project-save-row project-select-row result-row" data-project-id="{{project.id}}" catchtap="onSaveToExistingProject"><view><text class="project-save-name result-row-name">{{project.name}}</text><text class="project-save-status">{{project.hasLighting ? '已有灯光方案' : '保存灯光方案'}}</text></view><text class="project-save-arrow">›</text></view>
+			</scroll-view>
+			<view wx:if="{{!showNewProjectNameInput && projectSaveRows.length > 1}}" class="project-select-hint">上下滑动查看更多</view>
+			<view wx:if="{{showNewProjectNameInput}}" class="new-project-inline">
+				<input class="project-name-input" data-gesture-ignore="true" value="{{newProjectName}}" maxlength="30" placeholder="新项目名称" placeholder-class="result-placeholder" bindinput="onProjectNameInput" confirm-type="done"/>
+				<view class="save-project-submit {{projectSaveBusy ? 'is-disabled' : ''}}" bindtap="saveLightingAsNewProject">{{projectSaveBusy ? '保存中…' : '创建并保存'}}</view>
+			</view>
+			<view wx:if="{{projectSaveError}}" class="project-save-error">{{projectSaveError}}</view>
+			<view wx:if="{{!showNewProjectNameInput}}" class="new-project-entry" bindtap="onNewProjectNameEntry">＋ 新建项目</view>
+	</view>
 
-      <view wx:if="{{contextError}}" class="status-error"><text>{{contextError}}</text><view wx:if="{{saveRetryAvailable}}" class="status-retry" bindtap="retryUnsavedScheme">重试保存</view><view wx:else class="status-retry" bindtap="retryLightingWorkspace">重新读取</view></view>
-      <view wx:if="{{result && !result.valid && groups.length}}" class="validation-note">{{result.error}}</view>
+	<view wx:if="{{fixtureSearchOpen || fixtureBatchOpen}}" class="fixture-search-overlay main-modal-backdrop {{fixturePickerClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseFixturePicker"/>
+	<view wx:if="{{fixtureSearchOpen || fixtureBatchOpen}}" class="fixture-search-sheet main-modal-bottom-sheet device-picker-scope {{fixturePickerClosing ? 'main-modal-card-closing' : ''}}">
+			<view class="sheet-title-row device-picker-header"><text class="device-picker-title">{{fixtureBatchOpen ? '批量添加灯组' : (fixtureSearchGroupIndex < 0 ? '添加灯组' : '选择灯具型号')}}</text><view class="sheet-dismiss device-picker-dismiss" bindtap="onUserCloseFixturePicker">完成</view></view>
+			<view class="fixture-search-box device-picker-search-control"><text class="search-glyph">⌕</text><input class="device-picker-search-input" data-gesture-ignore="true" value="{{fixtureSearchKeyword}}" placeholder="搜索名称或型号" confirm-type="search" bindinput="onFixtureSearchInput" bindconfirm="flushFixtureSearch"/><view wx:if="{{fixtureSearchKeyword}}" class="search-clear" bindtap="clearFixtureSearch">清除</view></view>
+			<scroll-view class="fixture-category-scroll device-picker-category-scroll" scroll-x enhanced show-scrollbar="{{false}}"><view class="fixture-category-list"><view wx:for="{{fixtureSearchCategories}}" wx:key="label" class="fixture-category device-picker-category {{fixtureSearchCategory == item.label ? 'fixture-category-active device-picker-category-active' : ''}}" data-category="{{item.label}}" bindtap="selectFixtureCategory">{{item.label}}<text>{{item.count}}</text></view></view></scroll-view>
+			<view class="fixture-search-count device-picker-count">已展示 {{fixtureSearchResults.length}} / {{fixtureSearchTotal}} 款灯具<text wx:if="{{fixtureBatchOpen}}"> · 已选 {{batchSelectedItems.length}} 款 / {{batchSelectedTotal}} 台</text></view>
+			<scroll-view class="fixture-search-content-scroll device-picker-list" scroll-y enhanced show-scrollbar="{{false}}" bindscrolltolower="loadMoreFixtures" style="height:{{fixtureSearchResultsHeight}}px">
+			<view class="fixture-search-results">
+				<view wx:for="{{fixtureSearchResults}}" wx:for-item="fixture" wx:key="model" class="fixture-search-row device-picker-row {{fixture.model == fixtureSearchSelectedModel ? 'fixture-search-row-selected device-picker-row-selected' : ''}}" data-model="{{fixture.model}}" bindtap="selectFixture"><view class="fixture-search-thumb"><image class="fixture-sprite" src="{{fixture.spriteSrc}}" style="transform:translateX({{fixture.spriteOffset}})"/></view><view class="fixture-result-copy"><view class="fixture-result-identity"><text class="fixture-result-name device-picker-item-title">{{fixture.primaryName}}</text><text class="fixture-result-model">{{fixture.model}}</text></view><text wx:if="{{fixture.aliasMatch}}" class="fixture-result-alias">对照型号：{{fixture.aliasMatch}}</text><text class="fixture-result-modes device-picker-item-meta">{{fixture.modeText}}</text></view><text wx:if="{{fixtureBatchOpen}}" class="batch-fixture-check">{{fixture.batchSelected ? '✓' : '+'}}</text><text wx:elif="{{fixture.model == fixtureSearchSelectedModel}}" class="fixture-search-check">✓</text></view>
+				<view wx:if="{{!fixtureSearchResults.length}}" class="fixture-search-empty device-picker-empty">没有找到可编址灯具</view>
+			</view>
+			</scroll-view>
+			<view wx:if="{{fixtureBatchOpen && batchSelectedItems.length}}" class="batch-footer" style="height:{{fixtureBatchFooterHeight}}px"><scroll-view class="batch-selected-list" style="height:{{batchSelectedListHeight}}px" scroll-y enhanced show-scrollbar="{{false}}"><view wx:for="{{batchSelectedItems}}" wx:key="model" class="batch-selected-row"><text>{{item.model}}</text><view class="batch-quantity-control"><view data-model="{{item.model}}" data-delta="-1" catchtap="adjustBatchQuantity">−</view><text>{{item.quantity}}</text><view data-model="{{item.model}}" data-delta="1" catchtap="adjustBatchQuantity">＋</view></view></view></scroll-view><view class="batch-confirm" bindtap="confirmBatchAdd">添加 {{batchSelectedTotal}} 台</view></view>
+	</view>
 
-      <view class="group-list">
-        <view wx:for="{{groupCards}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="_lightingGroupId" class="group-swipe-wrap" bindtouchstart="onGroupTouchStart" bindtouchmove="onGroupTouchMove" bindtouchend="onGroupTouchEnd" bindtouchcancel="onGroupTouchCancel" data-index="{{groupIndex}}">
-          <view wx:if="{{swipedGroupIndex == groupIndex || (swipeDragIndex == groupIndex && swipeDragOffset < 0)}}" class="swipe-delete" data-index="{{groupIndex}}" catchtap="requestDeleteGroup">删除</view>
-          <view id="fixture-card-{{groupIndex}}" class="fixture-card {{swipedGroupIndex == groupIndex ? 'fixture-card-swiped' : ''}}" data-index="{{groupIndex}}" style="transform: translateX({{swipeDragIndex == groupIndex ? swipeDragOffset : (swipedGroupIndex == groupIndex ? -76 : 0)}}px); transition: {{swipeDragging && swipeDragIndex == groupIndex ? 'none' : 'transform .2s ease'}}; --group-color: {{group.color}}; --group-tint: {{group.chipTint}};" hover-class="fixture-card-pressed" hover-start-time="0" hover-stay-time="100">
-            <view class="fixture-card-main">
-              <view class="fixture-thumb" data-index="{{groupIndex}}" bindtap="openFloatingCard"><image class="fixture-sprite" src="/assets/lighting/fixture-types.png" mode="scaleToFill" style="transform: translateX({{group.spriteOffset}});" /></view>
-                <view class="fixture-description" data-index="{{groupIndex}}" bindtap="openModelPicker">
-                  <view class="fixture-identity"><text class="fixture-name">{{group.primaryName}}</text><text wx:if="{{group.modelName}}" class="fixture-model"> {{group.modelName}}</text></view>
-                <view wx:if="{{group.rangeText}}" class="fixture-range-row"><view class="fixture-range">{{group.rangeText}}</view><text wx:if="{{group.hasAddressMarks}}" class="fixture-mark-count">{{group.addressMarkCountText}}</text></view>
-                <view wx:else class="fixture-range fixture-range-empty">地址待计算</view>
-              </view>
-              <view class="fixture-controls" data-gesture-ignore="true">
-                <view wx:if="{{allocationMode == 'manual'}}" class="fixture-control-row" data-gesture-ignore="true">
-                  <text class="fixture-control-label" data-gesture-ignore="true">起排域</text>
-                  <picker class="fixture-control-picker" mode="selector" range="{{universeOptions}}" value="{{group.targetUniverseIndex}}" data-index="{{groupIndex}}" data-gesture-ignore="true" aria-label="灯组起排域" bindchange="onGroupUniverseChange"><view class="fixture-control-box" data-gesture-ignore="true">{{group.targetUniverse}}域<text class="select-chevron" data-gesture-ignore="true">⌄</text></view></picker>
-                </view>
-                <view wx:if="{{group.fixtureSource == 'library' && group.channelModes.length}}" class="fixture-control-row" data-gesture-ignore="true">
-                  <text class="fixture-control-label" data-gesture-ignore="true">通道</text>
-                  <picker class="fixture-control-picker" mode="selector" range="{{group.channelModes}}" value="{{group.channelModeIndex}}" data-index="{{groupIndex}}" data-gesture-ignore="true" bindchange="onCardModeChange"><view class="fixture-control-box" data-gesture-ignore="true">{{group.channelCount}} CH<text class="select-chevron" data-gesture-ignore="true">⌄</text></view></picker>
-                </view>
-                <view wx:if="{{group.fixtureSource == 'library'}}" class="fixture-control-row" data-gesture-ignore="true">
-                  <text class="fixture-control-label" data-gesture-ignore="true">数量</text>
-                  <view class="quantity-box" data-gesture-ignore="true"><input type="number" value="{{group.fixtureCount}}" data-index="{{groupIndex}}" data-gesture-ignore="true" bindinput="onCardQuantityInput" bindblur="onCardQuantityBlur" /><text data-gesture-ignore="true">台</text></view>
-                </view>
-                <view wx:else class="legacy-readonly">历史灯具</view>
-              </view>
-            </view>
-            <view class="address-chips address-chips-preview" style="grid-template-columns: repeat({{group.cardChipColumns}}, minmax(0, 1fr));" data-index="{{groupIndex}}" bindtap="openFloatingCard">
-              <view wx:for="{{group.cardFixtureChips}}" wx:for-item="chip" wx:key="stableId" class="address-chip address-chip-preview {{chip.checked ? 'address-chip-marked' : ''}} {{chip.previewOverflow ? 'address-chip-overflow' : ''}}" style="--group-color: {{group.color}}; --group-tint: {{group.chipTint}};" aria-label="{{chip.addressText}}{{chip.checked ? ' 地址已设置' : ''}}{{chip.previewOverflow ? '，后面还有更多地址' : ''}}"><text class="address-chip-preview-label">{{chip.addressText}}</text><text wx:if="{{chip.checked}}" class="chip-check chip-check-preview">✓</text></view>
-              <text wx:if="{{!group.fixtureChips.length && group.fixtureCountValue}}" class="chips-pending">地址生成后可逐台核对</text>
-            </view>
-          </view>
-        </view>
-        <view wx:if="{{!groupCards.length}}" class="empty-state">从灯具库选择型号，开始编址。</view>
-      </view>
+	<view wx:if="{{pendingChange}}" class="pending-overlay main-modal-backdrop {{pendingChangeClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCancelPendingChange"/>
+	<view wx:if="{{pendingChange && pendingChange.kind != 'add'}}" class="pending-sheet main-modal-bottom-sheet {{pendingChange.kind == 'delete' ? 'pending-sheet-delete' : ''}} {{pendingChangeClosing ? 'main-modal-card-closing' : ''}}">
+			<view class="sheet-title-row"><text>{{pendingChange.title}}</text><view class="sheet-dismiss" bindtap="onUserCancelPendingChange">取消</view></view>
+			<scroll-view class="pending-content-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+			<block wx:if="{{pendingChange.kind == 'delete'}}">
+			<view class="pending-delete-card" style="--group-color:{{pendingChange.deletePreview.color}};--group-tint:{{pendingChange.deletePreview.chipTint}}">
+				<view class="fixture-thumb pending-delete-thumb"><image class="fixture-sprite" src="{{pendingChange.deletePreview.spriteSrc}}" style="transform:translateX({{pendingChange.deletePreview.spriteOffset}})"/></view>
+				<view class="pending-delete-copy"><view class="pending-delete-identity"><text class="pending-delete-name">{{pendingChange.deletePreview.primaryName}}</text><text wx:if="{{pendingChange.deletePreview.modelName}}" class="pending-delete-model">{{pendingChange.deletePreview.modelName}}</text></view><text class="pending-delete-quantity">删除 {{pendingChange.deletePreview.fixtureCountValue}} 台</text></view>
+				<view class="pending-delete-range"><text>原地址</text><text>{{pendingChange.deletePreview.universeText}} {{pendingChange.deletePreview.rangeText}}</text><text class="pending-delete-remove-label">整组移除</text></view>
+			</view>
+			<view class="pending-delete-risks">
+				<text wx:if="{{pendingChange.deleteSummary.checkedCount}}">将移除 {{pendingChange.deleteSummary.checkedCount}} 个已核对标记</text>
+				<text wx:if="{{pendingChange.deleteSummary.placedCount}}">{{pendingChange.deleteSummary.placedCount}} 台已上杆，将一并移除灯位</text>
+				<text wx:if="{{pendingChange.invalidatedCheckCount}}">剩余灯组地址变化将使 {{pendingChange.invalidatedCheckCount}} 个核对标记失效</text>
+				<text wx:if="{{!pendingChange.deleteSummary.checkedCount && !pendingChange.deleteSummary.placedCount && !pendingChange.invalidatedCheckCount}}">该组暂无已核对或已上杆灯具</text>
+				<text>删除后可在短时间内撤销</text>
+			</view>
+			<view class="pending-delete-groups-title">剩余灯组地址调整</view>
+			<view wx:if="{{pendingChange.remainingAffectedGroups.length}}" class="pending-delete-groups">
+				<view wx:for="{{pendingChange.remainingAffectedGroups}}" wx:key="id" class="pending-delete-group-row" style="--group-color:{{item.color}};--group-tint:{{item.chipTint}}">
+					<view class="pending-delete-group-name"><text>{{item.primaryName}}</text><text wx:if="{{item.modelName}}">{{item.modelName}}</text></view>
+					<view class="pending-delete-addresses"><view class="pending-delete-address"><text>原 {{item.beforeUniverse}}</text><text>{{item.beforeRange}}</text></view><text class="pending-delete-address-arrow">→</text><view class="pending-delete-address"><text>新 {{item.afterUniverse}}</text><text>{{item.afterRange}}</text></view></view>
+					<view class="pending-affected-meta">{{item.afterCount}} 台 · 地址变化 {{item.changedCount}} 台 · 核对失效 {{item.invalidatedCheckCount}} 个</view>
+				</view>
+			</view>
+			<view wx:elif="{{pendingChange.remainingGroupCount > 0}}" class="pending-delete-empty">其余灯组地址保持不变</view>
+			<view wx:else class="pending-delete-empty">删除后当前方案将没有灯具</view>
+			<view class="effect-next pending-delete-next"><text>下一可用地址</text><text>{{pendingChange.beforeNext}} → {{pendingChange.afterNext}}</text></view>
+			<view wx:if="{{pendingChange.removedFixtures.length}}" class="pending-removed-list pending-delete-details">
+				<view class="pending-removed-disclosure" bindtap="toggleRemovedDetails" aria-expanded="{{removedDetailsExpanded}}" aria-controls="dmx-pending-removed-details"><text>移除明细 · {{pendingChange.removedFixtureCount}} 台（已上杆 {{pendingChange.removedPlacedCount}} 台）</text><text>{{removedDetailsExpanded ? '收起' : '展开'}}</text></view>
+				<view id="dmx-pending-removed-details" class="disclosure-motion {{removedDetailsExpanded ? 'disclosure-motion-open' : ''}}" aria-hidden="{{!removedDetailsExpanded}}"><view class="disclosure-motion-inner"><view wx:for="{{pendingChange.removedFixtures}}" wx:key="stableId" class="pending-removed-row"><text>{{item.addressText}} · {{item.groupName}} {{item.fixtureIndex}}</text><text>{{item.placementText}}</text></view></view></view>
+			</view>
+			<view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>
+			</block>
+			<block wx:else>
+			<view wx:if="{{pendingChange.fixtureName || pendingChange.fixtureModel}}" class="pending-model">{{pendingChange.fixtureName}} <text>{{pendingChange.fixtureModel}}</text></view>
+			<view wx:if="{{pendingChange.kind == 'edit'}}" class="reselect-model" bindtap="reselectPendingFixture">更换型号 ›</view>
+			<block wx:if="{{pendingChange.isSetup}}">
+				<view class="pending-fields">
+					<view class="pending-field"><text>分配方式</text><picker range="{{allocationModeOptions}}" value="{{pendingChange.allocationModeIndex}}" bindchange="onPendingAllocationModeChange"><view class="pending-picker">{{allocationModeOptions[pendingChange.allocationModeIndex]}}<text>⌄</text></view></picker></view>
+					<view class="pending-field"><text>起始地址</text><view class="quantity-box"><text>A</text><input type="number" value="{{pendingChange.startAddressText}}" bindinput="onPendingStartAddressInput"/></view></view>
+				</view>
+			<view class="occupancy-strip">
+				<picker class="occupancy-domain-picker" range="{{universeOptions}}" value="{{selectedUniverseIndex}}" bindchange="onSelectedUniverseChange">
+					<view class="occupancy-domain">{{selectedUniverseLabel}}域<text>⌄</text></view>
+				</picker>
+				<view class="occupancy-track"><view wx:for="{{selectedOccupancyUniverse.segments}}" wx:for-item="segment" wx:key="id" class="occupancy-segment" style="left:{{segment.leftPercent}}%;width:{{segment.widthPercent}}%;background-color:{{segment.color}}"/></view>
+				<text class="occupancy-summary">当前已用 {{selectedOccupancyUniverse.occupiedText}} · 剩余 {{512 - selectedOccupancyUniverse.occupiedChannels}}</text>
+			</view>
+			</block>
+			<view wx:elif="{{pendingChange.allocationModeLabel}}" class="pending-mode-value">编址方式：{{pendingChange.allocationModeLabel}}</view>
+			<view wx:if="{{pendingChange.kind == 'allocationMode' && pendingChange.universeGroups.length}}" class="pending-universe-list">
+				<view wx:for="{{pendingChange.universeGroups}}" wx:for-item="item" wx:key="groupIndex" class="pending-universe-row" data-gesture-ignore="true">
+					<text class="pending-universe-name" data-gesture-ignore="true">{{item.name}}</text>
+					<picker class="pending-universe-picker" mode="selector" range="{{universeOptions}}" value="{{item.targetUniverseIndex}}" data-index="{{item.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingUniverseChange"><view class="pending-picker" data-gesture-ignore="true">{{item.targetUniverse}}域<text data-gesture-ignore="true">⌄</text></view></picker>
+				</view>
+			</view>
+			<view wx:if="{{pendingChange.kind == 'groupUniverse' || (pendingChange.kind == 'edit' && allocationMode == 'manual')}}" class="pending-universe-list">
+				<view class="pending-universe-row" data-gesture-ignore="true">
+					<text class="pending-universe-name" data-gesture-ignore="true">起排域</text>
+					<picker class="pending-universe-picker" mode="selector" range="{{universeOptions}}" value="{{pendingChange.targetUniverseIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingUniverseChange"><view class="pending-picker" data-gesture-ignore="true">{{pendingChange.targetUniverse}}域<text data-gesture-ignore="true">⌄</text></view></picker>
+				</view>
+			</view>
+			<view wx:if="{{pendingChange.kind != 'groupUniverse' && pendingChange.groupIndex >= 0 && !pendingChange.readOnlyFixture}}" class="pending-fields"><view wx:if="{{pendingChange.channelModes.length > 1}}" class="pending-field"><text>通道模式</text><picker mode="selector" range="{{pendingChange.channelModes}}" value="{{pendingChange.channelModeIndex}}" data-gesture-ignore="true" bindchange="onPendingModeChange"><view class="pending-picker" data-gesture-ignore="true">{{pendingChange.channelCount}} CH<text>⌄</text></view></picker></view><view class="pending-field"><text>灯具数量</text><view class="quantity-box" data-gesture-ignore="true"><input class="pending-quantity" type="number" value="{{pendingChange.quantityText}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindinput="onPendingQuantityInput" bindblur="onPendingQuantityBlur"/><text data-gesture-ignore="true">台</text></view></view></view>
+			<block wx:if="{{pendingChange.showEffectPreview}}">
+			<view class="effect-preview"><view><text>原范围</text><text class="effect-range">{{pendingChange.beforeRange}}</text></view><text class="effect-arrow">→</text><view><text>调整后</text><text class="effect-range">{{pendingChange.afterRange}}</text></view></view>
+			<view class="effect-next"><text>下一可用地址</text><text>{{pendingChange.beforeNext}} → {{pendingChange.afterNext}}</text></view>
+			<view wx:if="{{pendingChange.affectedGroups.length}}" class="pending-affected-list"><view wx:for="{{pendingChange.affectedGroups}}" wx:key="id" class="pending-affected-row"><view class="pending-affected-name">{{item.name}} · {{item.beforeUniverse}} {{item.beforeRange}} → {{item.afterUniverse}} {{item.afterRange}}</view><view class="pending-affected-meta">{{item.beforeCount}} 台 → {{item.afterCount}} 台<text wx:if="{{item.removedCount}}"> · 移除 {{item.removedCount}} 台</text><text wx:if="{{item.addedCount}}"> · 新增 {{item.addedCount}} 台</text><text wx:if="{{item.changedCount}}"> · 地址变化 {{item.changedCount}} 台</text><text wx:if="{{item.invalidatedCheckCount}}"> · {{item.invalidatedCheckCount}} 个已核对标记将失效</text></view></view></view>
+			<view wx:if="{{pendingChange.removedFixtures.length}}" class="pending-removed-list"><view class="pending-removed-title">将移除的灯具（{{pendingChange.removedFixtureCount}} 台，已放置 {{pendingChange.removedPlacedCount}} 台）</view><view wx:for="{{pendingChange.removedFixtures}}" wx:key="stableId" class="pending-removed-row"><text>{{item.addressText}} · {{item.groupName}} {{item.fixtureIndex}}</text><text>{{item.placementText}}</text></view></view>
+			</block>
+			<view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>
+			</block>
+			</scroll-view>
+			<view class="pending-confirm {{!pendingChange.valid ? 'is-disabled' : ''}}" bindtap="confirmPendingChange">{{pendingChange.kind == 'delete' ? '确认删除并重编址' : '确认'}}</view>
+	</view>
 
-      <view wx:if="{{undoDeleteAvailable}}" class="undo-row"><text>{{undoDeleteText}}</text><view bindtap="undoDelete">撤销</view></view>
-    </view>
-  </scroll-view>
+	<view wx:if="{{pendingChange && pendingChange.kind == 'add'}}" class="add-confirm-sheet main-modal-center-sheet {{pendingChangeClosing ? 'main-modal-card-closing' : ''}}" style="--group-color:{{pendingChange.addPreview.color}};--group-tint:{{pendingChange.addPreview.chipTint}}">
+		<view class="add-confirm-header"><view class="add-confirm-reselect" bindtap="reselectPendingFixture">‹ 重新选择</view><text>添加灯组</text><view class="add-confirm-header-spacer"/></view>
+		<scroll-view class="add-confirm-content-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+		<view class="add-confirm-product">
+			<view class="fixture-thumb add-confirm-thumb"><image class="fixture-sprite" src="{{pendingChange.addPreview.spriteSrc}}" style="transform:translateX({{pendingChange.addPreview.spriteOffset}})"/></view>
+			<view class="fixture-description add-confirm-description"><view class="fixture-identity"><text class="fixture-name">{{pendingChange.addPreview.primaryName}}</text><text class="fixture-model">{{pendingChange.addPreview.modelName}}</text></view><view class="fixture-range">{{pendingChange.addPreview.rangeText}}</view></view>
+			<view class="fixture-controls add-confirm-controls" data-gesture-ignore="true">
+				<view wx:if="{{allocationMode == 'manual'}}" class="fixture-control-row" data-gesture-ignore="true"><text class="fixture-control-label" data-gesture-ignore="true">起排域</text><picker class="fixture-control-picker" mode="selector" range="{{universeOptions}}" value="{{pendingChange.targetUniverseIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" aria-label="灯组起排域" bindchange="onPendingUniverseChange"><view class="fixture-control-box" data-gesture-ignore="true">{{pendingChange.targetUniverse}}域<text class="select-chevron" data-gesture-ignore="true">⌄</text></view></picker></view>
+				<view class="fixture-control-row"><text class="fixture-control-label">通道</text><picker wx:if="{{pendingChange.channelModes.length > 1}}" class="fixture-control-picker" mode="selector" range="{{pendingChange.channelModes}}" value="{{pendingChange.channelModeIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingModeChange"><view class="fixture-control-box" data-gesture-ignore="true">{{pendingChange.channelCount}} CH<text class="select-chevron">⌄</text></view></picker><view wx:else class="fixture-control-box">{{pendingChange.channelCount}} CH</view></view>
+				<view class="fixture-control-row"><text class="fixture-control-label">数量</text><view class="quantity-box" data-gesture-ignore="true"><input type="number" value="{{pendingChange.quantityText}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindinput="onPendingQuantityInput" bindblur="onPendingQuantityBlur"/><text data-gesture-ignore="true">台</text></view></view>
+			</view>
+		</view>
+		<view wx:if="{{pendingChange.addPreview.fixtureChips.length}}" class="add-preview-chip-list"><view class="add-preview-chips"><view wx:for="{{pendingChange.addPreview.fixtureChips}}" wx:for-item="chip" wx:key="stableId" class="address-chip" style="--group-color:{{pendingChange.addPreview.color}};--group-tint:{{pendingChange.addPreview.chipTint}}">{{chip.addressText}}</view></view></view>
+		<view class="add-preview-total">{{pendingChange.addPreview.fixtureCountValue}} 台 · 占用 {{pendingChange.addPreview.totalChannels}} 通道</view>
+		<view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>
+		</scroll-view>
+		<view class="pending-confirm {{!pendingChange.valid ? 'is-disabled' : ''}}" bindtap="confirmPendingChange">添加灯组</view>
+	</view>
 
-  <view class="layout-footer"><view class="layout-entry" bindtap="openFixtureLayout"><view class="layout-entry-icon"><view class="layout-map-panel layout-map-left"></view><view class="layout-map-panel layout-map-middle"></view><view class="layout-map-panel layout-map-right"></view></view><text class="layout-entry-title">灯位图</text><text class="layout-entry-arrow">›</text></view></view>
+	<view wx:if="{{floatingVisible && floatingGroup}}" class="floating-backdrop {{floatingClosing ? 'floating-backdrop-closing' : ''}}" bindtap="closeFloatingCard" role="button" aria-label="关闭灯组卡片"/>
+	<view wx:if="{{floatingVisible && floatingGroup}}" class="floating-card {{fixtureChannelGuide ? 'floating-guide' : ''}} {{fixtureChannelGuideClosing ? 'guide-closing' : ''}} {{fixtureChannelGuideDetailExpanded ? 'guide-detail-open' : ''}} {{floatingClosing ? 'floating-return' : ''}} {{floatingClosing && fixtureChannelGuide && !fixtureChannelGuideDetailExpanded ? 'guide-list-return' : ''}} {{floatingSwipeDragging ? 'floating-card-gesture-dragging' : ''}} {{fixtureChannelGuide.singleRangeRow ? 'guide-single-row' : ''}}" style="{{floatingStyle}} --swipe:{{floatingSwipeOffset}}px;--group-color:{{floatingGroup.color}};{{fixtureChannelGuide ? '--guide-list-height:' + ((fixtureChannelGuide.channels.length + fixtureChannelGuide.channels.length % 2) * 25 - 6) + 'px;' : ''}}">
+		<view class="floating-content">
+			<view class="floating-header">
+				<view class="floating-identity" bindtouchstart="onFloatingTouchStart" bindtouchmove="onFloatingTouchMove" bindtouchend="onFloatingTouchEnd" bindtouchcancel="onFloatingTouchCancel">
+					<view class="group-number"><view class="group-dot"/>{{floatingGroup.numberText}}</view>
+					<view class="floating-model">{{floatingGroup.modelName || floatingGroup.primaryName}}</view>
+					<text>{{floatingGroup.channelCount}} CH</text>
+				</view>
+				<view wx:if="{{fixtureChannelGuide}}" class="floating-action floating-back" bindtap="onUserCloseFixtureChannelGuide" aria-label="返回地址码" role="button"><view class="floating-back-icon" aria-hidden="true"/></view>
+				<view wx:elif="{{floatingGroup.hasChannelGuide}}" class="floating-action" bindtap="openFixtureChannelGuide">通道表</view>
+				<view wx:if="{{!fixtureChannelGuide}}" class="floating-action" bindtap="editFloatingGroup">编辑</view>
+			</view>
+			<view class="floating-body">
+				<view class="floating-address-pane" aria-hidden="{{!!fixtureChannelGuide && !fixtureChannelGuideClosing}}">
+					<view class="floating-check-count">已核对 <text>{{floatingGroup.checkedCount}}/{{floatingGroup.fixtureCountValue}}</text></view>
+					<view class="check-track"><view style="width:{{floatingGroup.fixtureCountValue ? floatingGroup.checkedCount * 100 / floatingGroup.fixtureCountValue : 0}}%"/></view>
+					<scroll-view class="floating-chip-scroll" scroll-y>
+						<view class="floating-chips">
+							<block wx:for="{{floatingGroup.fixtureChips}}" wx:for-item="chip" wx:key="stableId">
+								<view wx:if="{{chip.zoneTitle}}" class="zone-title">{{chip.zoneTitle}}</view>
+								<view class="address-chip {{chip.checked ? 'address-chip-checked' : ''}}" data-stable-id="{{chip.stableId}}" bindtap="toggleFixtureCheck" catchlongpress="stopPropagation" aria-label="第 {{index + 1}} 台 {{chip.addressText}} {{chip.checked ? '已核对' : '未核对'}}">
+									<text class="chip-index">{{index >= 99 ? '第' + (index + 1) + '台' : '第 ' + (index + 1) + ' 台'}}<text wx:if="{{chip.checked}}">✓</text></text>
+									<text>{{chip.addressText}}</text>
+								</view>
+							</block>
+							<view wx:if="{{!floatingGroup.fixtureChips.length}}" class="zone-title">地址生成后可逐台核对</view>
+						</view>
+					</scroll-view>
+				</view>
+				<view class="floating-guide-pane" aria-hidden="{{!fixtureChannelGuide || fixtureChannelGuideClosing}}">
+					<block wx:if="{{fixtureChannelGuide}}">
+						<view class="guide-caption">通道表<text wx:if="{{fixtureChannelGuide.verificationStatus}}" class="fixture-channel-guide-source">资料{{fixtureChannelGuide.verificationStatus}}</text></view>
+						<view class="guide-viewport">
+							<scroll-view class="fixture-channel-guide-scroll" scroll-y>
+								<view class="fixture-channel-guide-list">
+									<view wx:for="{{fixtureChannelGuide.channels}}" wx:key="channel" class="fixture-channel-guide-row {{fixtureChannelGuideDetailExpanded && fixtureChannelGuideDetail.channel == item.channel ? 'guide-selected' : ''}}" data-channel-index="{{index}}" bindtap="selectFixtureChannelGuideDetail" aria-expanded="{{fixtureChannelGuideDetailExpanded && fixtureChannelGuideDetail.channel == item.channel}}">
+										<text class="fixture-channel-guide-number">{{item.channelText}}</text><text>{{item.name}}</text><text wx:if="{{item.hasRanges}}" class="guide-chevron">⌄</text>
+									</view>
+								</view>
+							</scroll-view>
+						</view>
+						<view id="fixture-channel-guide-detail" class="disclosure-motion fixture-channel-guide-detail-motion {{fixtureChannelGuideDetailExpanded ? 'disclosure-motion-open' : ''}}" aria-hidden="{{!fixtureChannelGuideDetailExpanded}}">
+							<view class="disclosure-motion-inner">
+								<scroll-view wx:if="{{fixtureChannelGuideDetail}}" class="fixture-channel-guide-detail" scroll-into-view="{{fixtureChannelGuideDetailExpanded ? 'guide-top-' + fixtureChannelGuideDetail.channel : ''}}" scroll-y>
+									<view id="guide-top-{{fixtureChannelGuideDetail.channel}}" style="height:0"/>
+									<view class="guide-detail-head"><text>{{fixtureChannelGuideDetail.channelText}} · {{fixtureChannelGuideDetail.name}}</text><view bindtap="closeFixtureChannelGuideDetail">收起</view></view>
+									<view wx:if="{{fixtureChannelGuideDetail.ranges.length}}" class="guide-ranges">
+										<view wx:for="{{fixtureChannelGuideDetail.ranges}}" wx:for-item="range" wx:key="range" class="guide-range">
+											<text class="guide-range-number">{{range.range}}</text>
+											<text wx:if="{{range.description != range.range}}" class="guide-range-description">{{range.description || (fixtureChannelGuideDetail.ranges.length == 1 ? (fixtureChannelGuideDetail.summary || fixtureChannelGuideDetail.name) : '暂无功能说明')}}</text>
+										</view>
+									</view>
+									<view wx:else class="guide-summary">{{fixtureChannelGuideDetail.summary && fixtureChannelGuideDetail.summary != fixtureChannelGuideDetail.name ? fixtureChannelGuideDetail.summary : '暂无数值资料'}}</view>
+								</scroll-view>
+							</view>
+						</view>
+					</block>
+				</view>
+			</view>
+		</view>
+	</view>
 
-  <view wx:if="{{showSaveNewProject}}" class="save-project-overlay main-modal-backdrop {{saveProjectClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseSaveProjectDialog"></view>
-  <view wx:if="{{showSaveNewProject}}" class="save-project-sheet main-modal-bottom-sheet result-sheet result-save {{!showNewProjectNameInput ? 'project-select-sheet' : ''}} {{saveProjectClosing ? 'main-modal-card-closing' : ''}}">
-      <view class="sheet-title-row result-header"><text class="result-title">保存到项目</text><view class="sheet-dismiss panel-close-control" aria-label="关闭项目保存面板" bindtap="onUserCloseSaveProjectDialog"><view class="panel-close-icon" aria-hidden="true"></view></view></view>
-      <view wx:if="{{pendingProjectSaveId}}" class="save-retry-row"><text>上次保存未完成</text><view bindtap="retryProjectSave">重试</view></view>
-      <scroll-view wx:if="{{!showNewProjectNameInput && projectSaveRows.length}}" class="project-save-list project-select-list project-select-list-with-status" scroll-y enhanced show-scrollbar="{{projectSaveRows.length > 1}}" aria-label="项目列表">
-        <view wx:for="{{projectSaveRows}}" wx:for-item="project" wx:key="id" class="project-save-row project-select-row result-row" data-project-id="{{project.id}}" catchtap="onSaveToExistingProject"><view><text class="project-save-name result-row-name">{{project.name}}</text><text class="project-save-status">{{project.hasLighting ? '已有灯光方案' : '保存灯光方案'}}</text></view><text class="project-save-arrow">›</text></view>
-      </scroll-view>
-      <view wx:if="{{!showNewProjectNameInput && projectSaveRows.length > 1}}" class="project-select-hint">上下滑动查看更多</view>
-      <view wx:if="{{showNewProjectNameInput}}" class="new-project-inline">
-        <input class="project-name-input" data-gesture-ignore="true" value="{{newProjectName}}" maxlength="30" placeholder="新项目名称" placeholder-class="result-placeholder" bindinput="onProjectNameInput" confirm-type="done" />
-        <view class="save-project-submit {{projectSaveBusy ? 'is-disabled' : ''}}" bindtap="saveLightingAsNewProject">{{projectSaveBusy ? '保存中…' : '创建并保存'}}</view>
-      </view>
-      <view wx:if="{{projectSaveError}}" class="project-save-error">{{projectSaveError}}</view>
-      <view wx:if="{{!showNewProjectNameInput}}" class="new-project-entry" bindtap="onNewProjectNameEntry">＋ 新建项目</view>
-  </view>
-
-  <view wx:if="{{fixtureSearchOpen || fixtureBatchOpen}}" class="fixture-search-overlay main-modal-backdrop {{fixturePickerClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseFixturePicker"></view>
-  <view wx:if="{{fixtureSearchOpen || fixtureBatchOpen}}" class="fixture-search-sheet main-modal-bottom-sheet device-picker-scope {{fixturePickerClosing ? 'main-modal-card-closing' : ''}}">
-      <view class="sheet-title-row device-picker-header"><text class="device-picker-title">{{fixtureBatchOpen ? '批量添加灯组' : (fixtureSearchGroupIndex < 0 ? '添加灯组' : '选择灯具型号')}}</text><view class="sheet-dismiss device-picker-dismiss" bindtap="onUserCloseFixturePicker">完成</view></view>
-      <view class="fixture-search-box device-picker-search-control"><text class="search-glyph">⌕</text><input class="device-picker-search-input" data-gesture-ignore="true" value="{{fixtureSearchKeyword}}" placeholder="搜索名称或型号" confirm-type="search" bindinput="onFixtureSearchInput" bindconfirm="flushFixtureSearch" /><view wx:if="{{fixtureSearchKeyword}}" class="search-clear" bindtap="clearFixtureSearch">清除</view></view>
-      <scroll-view class="fixture-category-scroll device-picker-category-scroll" scroll-x enhanced show-scrollbar="{{false}}"><view class="fixture-category-list"><view wx:for="{{fixtureSearchCategories}}" wx:key="label" class="fixture-category device-picker-category {{fixtureSearchCategory == item.label ? 'fixture-category-active device-picker-category-active' : ''}}" data-category="{{item.label}}" bindtap="selectFixtureCategory">{{item.label}}<text>{{item.count}}</text></view></view></scroll-view>
-      <view class="fixture-search-count device-picker-count">已展示 {{fixtureSearchResults.length}} / {{fixtureSearchTotal}} 款灯具<text wx:if="{{fixtureBatchOpen}}"> · 已选 {{batchSelectedItems.length}} 款 / {{batchSelectedTotal}} 台</text></view>
-      <scroll-view class="fixture-search-content-scroll device-picker-list" scroll-y enhanced show-scrollbar="{{false}}" bindscrolltolower="loadMoreFixtures" style="height: {{fixtureSearchResultsHeight}}px;">
-      <view class="fixture-search-results">
-        <view wx:for="{{fixtureSearchResults}}" wx:for-item="fixture" wx:key="model" class="fixture-search-row device-picker-row {{fixture.model == fixtureSearchSelectedModel ? 'fixture-search-row-selected device-picker-row-selected' : ''}}" data-model="{{fixture.model}}" bindtap="selectFixture"><view class="fixture-search-thumb"><image class="fixture-sprite" src="/assets/lighting/fixture-types.png" mode="scaleToFill" style="transform: translateX({{fixture.spriteOffset}});" /></view><view class="fixture-result-copy"><view class="fixture-result-identity"><text class="fixture-result-name device-picker-item-title">{{fixture.primaryName}}</text><text class="fixture-result-model">{{fixture.model}}</text></view><text wx:if="{{fixture.aliasMatch}}" class="fixture-result-alias">对照型号：{{fixture.aliasMatch}}</text><text class="fixture-result-modes device-picker-item-meta">{{fixture.modeText}}</text></view><text wx:if="{{fixtureBatchOpen}}" class="batch-fixture-check">{{fixture.batchSelected ? '✓' : '+'}}</text><text wx:elif="{{fixture.model == fixtureSearchSelectedModel}}" class="fixture-search-check">✓</text></view>
-        <view wx:if="{{!fixtureSearchResults.length}}" class="fixture-search-empty device-picker-empty">没有找到可编址灯具</view>
-      </view>
-      </scroll-view>
-      <view wx:if="{{fixtureBatchOpen && batchSelectedItems.length}}" class="batch-footer" style="height: {{fixtureBatchFooterHeight}}px;"><scroll-view class="batch-selected-list" style="height: {{batchSelectedListHeight}}px;" scroll-y enhanced show-scrollbar="{{false}}"><view wx:for="{{batchSelectedItems}}" wx:key="model" class="batch-selected-row"><text>{{item.model}}</text><view class="batch-quantity-control"><view data-model="{{item.model}}" data-delta="-1" catchtap="adjustBatchQuantity">−</view><text>{{item.quantity}}</text><view data-model="{{item.model}}" data-delta="1" catchtap="adjustBatchQuantity">＋</view></view></view></scroll-view><view class="batch-confirm" bindtap="confirmBatchAdd">添加 {{batchSelectedTotal}} 台</view></view>
-  </view>
-
-  <view wx:if="{{pendingChange}}" class="pending-overlay main-modal-backdrop {{pendingChangeClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCancelPendingChange"></view>
-  <view wx:if="{{pendingChange && pendingChange.kind != 'add'}}" class="pending-sheet main-modal-bottom-sheet {{pendingChange.kind == 'delete' ? 'pending-sheet-delete' : ''}} {{pendingChangeClosing ? 'main-modal-card-closing' : ''}}">
-      <view class="sheet-title-row"><text>{{pendingChange.title}}</text><view class="sheet-dismiss" bindtap="onUserCancelPendingChange">取消</view></view>
-      <scroll-view class="pending-content-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-      <block wx:if="{{pendingChange.kind == 'delete'}}">
-      <view class="pending-delete-card" style="--group-color: {{pendingChange.deletePreview.color}}; --group-tint: {{pendingChange.deletePreview.chipTint}};">
-        <view class="fixture-thumb pending-delete-thumb"><image class="fixture-sprite" src="/assets/lighting/fixture-types.png" mode="scaleToFill" style="transform: translateX({{pendingChange.deletePreview.spriteOffset}});" /></view>
-        <view class="pending-delete-copy"><view class="pending-delete-identity"><text class="pending-delete-name">{{pendingChange.deletePreview.primaryName}}</text><text wx:if="{{pendingChange.deletePreview.modelName}}" class="pending-delete-model">{{pendingChange.deletePreview.modelName}}</text></view><text class="pending-delete-quantity">删除 {{pendingChange.deletePreview.fixtureCountValue}} 台</text></view>
-        <view class="pending-delete-range"><text>原地址</text><text>{{pendingChange.deletePreview.universeText}} {{pendingChange.deletePreview.rangeText}}</text><text class="pending-delete-remove-label">整组移除</text></view>
-      </view>
-      <view class="pending-delete-risks">
-        <text wx:if="{{pendingChange.deleteSummary.checkedCount}}">将移除 {{pendingChange.deleteSummary.checkedCount}} 个已核对标记</text>
-        <text wx:if="{{pendingChange.deleteSummary.placedCount}}">{{pendingChange.deleteSummary.placedCount}} 台已上杆，将一并移除灯位</text>
-        <text wx:if="{{pendingChange.invalidatedCheckCount}}">剩余灯组地址变化将使 {{pendingChange.invalidatedCheckCount}} 个核对标记失效</text>
-        <text wx:if="{{!pendingChange.deleteSummary.checkedCount && !pendingChange.deleteSummary.placedCount && !pendingChange.invalidatedCheckCount}}">该组暂无已核对或已上杆灯具</text>
-        <text>删除后可在短时间内撤销</text>
-      </view>
-      <view class="pending-delete-groups-title">剩余灯组地址调整</view>
-      <view wx:if="{{pendingChange.remainingAffectedGroups.length}}" class="pending-delete-groups">
-        <view wx:for="{{pendingChange.remainingAffectedGroups}}" wx:for-item="item" wx:key="id" class="pending-delete-group-row" style="--group-color: {{item.color}}; --group-tint: {{item.chipTint}};">
-          <view class="pending-delete-group-name"><text>{{item.primaryName}}</text><text wx:if="{{item.modelName}}">{{item.modelName}}</text></view>
-          <view class="pending-delete-addresses"><view class="pending-delete-address"><text>原 {{item.beforeUniverse}}</text><text>{{item.beforeRange}}</text></view><text class="pending-delete-address-arrow">→</text><view class="pending-delete-address"><text>新 {{item.afterUniverse}}</text><text>{{item.afterRange}}</text></view></view>
-          <view class="pending-affected-meta">{{item.afterCount}} 台 · 地址变化 {{item.changedCount}} 台 · 核对失效 {{item.invalidatedCheckCount}} 个</view>
-        </view>
-      </view>
-      <view wx:elif="{{pendingChange.remainingGroupCount > 0}}" class="pending-delete-empty">其余灯组地址保持不变</view>
-      <view wx:else class="pending-delete-empty">删除后当前方案将没有灯具</view>
-      <view class="effect-next pending-delete-next"><text>下一可用地址</text><text>{{pendingChange.beforeNext}} → {{pendingChange.afterNext}}</text></view>
-      <view wx:if="{{pendingChange.removedFixtures.length}}" class="pending-removed-list pending-delete-details">
-        <view class="pending-removed-disclosure" bindtap="toggleRemovedDetails" aria-expanded="{{removedDetailsExpanded}}" aria-controls="dmx-pending-removed-details"><text>移除明细 · {{pendingChange.removedFixtureCount}} 台（已上杆 {{pendingChange.removedPlacedCount}} 台）</text><text>{{removedDetailsExpanded ? '收起' : '展开'}}</text></view>
-        <view id="dmx-pending-removed-details" class="disclosure-motion {{removedDetailsExpanded ? 'disclosure-motion-open' : ''}}" aria-hidden="{{!removedDetailsExpanded}}"><view class="disclosure-motion-inner"><view wx:for="{{pendingChange.removedFixtures}}" wx:for-item="item" wx:key="stableId" class="pending-removed-row"><text>{{item.addressText}} · {{item.groupName}} {{item.fixtureIndex}}</text><text>{{item.placementText}}</text></view></view></view>
-      </view>
-      <view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>
-      </block>
-      <block wx:else>
-      <view wx:if="{{pendingChange.fixtureName || pendingChange.fixtureModel}}" class="pending-model">{{pendingChange.fixtureName}} <text>{{pendingChange.fixtureModel}}</text></view>
-      <view wx:if="{{pendingChange.allocationModeLabel}}" class="pending-mode-value">编址方式：{{pendingChange.allocationModeLabel}}</view>
-      <view wx:if="{{pendingChange.kind == 'allocationMode' && pendingChange.universeGroups.length}}" class="pending-universe-list">
-        <view wx:for="{{pendingChange.universeGroups}}" wx:for-item="item" wx:key="groupIndex" class="pending-universe-row" data-gesture-ignore="true">
-          <text class="pending-universe-name" data-gesture-ignore="true">{{item.name}}</text>
-          <picker class="pending-universe-picker" mode="selector" range="{{universeOptions}}" value="{{item.targetUniverseIndex}}" data-index="{{item.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingUniverseChange"><view class="pending-picker" data-gesture-ignore="true">{{item.targetUniverse}}域<text data-gesture-ignore="true">⌄</text></view></picker>
-        </view>
-      </view>
-      <view wx:if="{{pendingChange.kind == 'groupUniverse'}}" class="pending-universe-list">
-        <view class="pending-universe-row" data-gesture-ignore="true">
-          <text class="pending-universe-name" data-gesture-ignore="true">起排域</text>
-          <picker class="pending-universe-picker" mode="selector" range="{{universeOptions}}" value="{{pendingChange.targetUniverseIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingUniverseChange"><view class="pending-picker" data-gesture-ignore="true">{{pendingChange.targetUniverse}}域<text data-gesture-ignore="true">⌄</text></view></picker>
-        </view>
-      </view>
-      <view wx:if="{{pendingChange.kind != 'groupUniverse' && pendingChange.groupIndex >= 0}}" class="pending-fields"><view wx:if="{{pendingChange.channelModes.length > 1}}" class="pending-field"><text>通道模式</text><picker mode="selector" range="{{pendingChange.channelModes}}" value="{{pendingChange.channelModeIndex}}" data-gesture-ignore="true" bindchange="onPendingModeChange"><view class="pending-picker" data-gesture-ignore="true">{{pendingChange.channelCount}} CH<text>⌄</text></view></picker></view><view class="pending-field"><text>灯具数量</text><view class="quantity-box" data-gesture-ignore="true"><input class="pending-quantity" type="number" value="{{pendingChange.quantityText}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindinput="onPendingQuantityInput" bindblur="onPendingQuantityBlur" /><text data-gesture-ignore="true">台</text></view></view></view>
-      <block wx:if="{{pendingChange.showEffectPreview}}">
-      <view class="effect-preview"><view><text>原范围</text><text class="effect-range">{{pendingChange.beforeRange}}</text></view><text class="effect-arrow">→</text><view><text>调整后</text><text class="effect-range">{{pendingChange.afterRange}}</text></view></view>
-      <view class="effect-next"><text>下一可用地址</text><text>{{pendingChange.beforeNext}} → {{pendingChange.afterNext}}</text></view>
-      <view wx:if="{{pendingChange.affectedGroups.length}}" class="pending-affected-list"><view wx:for="{{pendingChange.affectedGroups}}" wx:for-item="item" wx:key="id" class="pending-affected-row"><view class="pending-affected-name">{{item.name}} · {{item.beforeUniverse}} {{item.beforeRange}} → {{item.afterUniverse}} {{item.afterRange}}</view><view class="pending-affected-meta">{{item.beforeCount}} 台 → {{item.afterCount}} 台<text wx:if="{{item.removedCount}}"> · 移除 {{item.removedCount}} 台</text><text wx:if="{{item.addedCount}}"> · 新增 {{item.addedCount}} 台</text><text wx:if="{{item.changedCount}}"> · 地址变化 {{item.changedCount}} 台</text><text wx:if="{{item.invalidatedCheckCount}}"> · {{item.invalidatedCheckCount}} 个已核对标记将失效</text></view></view></view>
-      <view wx:if="{{pendingChange.removedFixtures.length}}" class="pending-removed-list"><view class="pending-removed-title">将移除的灯具（{{pendingChange.removedFixtureCount}} 台，已放置 {{pendingChange.removedPlacedCount}} 台）</view><view wx:for="{{pendingChange.removedFixtures}}" wx:for-item="item" wx:key="stableId" class="pending-removed-row"><text>{{item.addressText}} · {{item.groupName}} {{item.fixtureIndex}}</text><text>{{item.placementText}}</text></view></view>
-      </block>
-      <view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>
-      </block>
-      </scroll-view>
-      <view class="pending-confirm {{!pendingChange.valid ? 'is-disabled' : ''}}" bindtap="confirmPendingChange">{{pendingChange.kind == 'delete' ? '确认删除并重编址' : '确认'}}</view>
-  </view>
-
-  <view wx:if="{{pendingChange && pendingChange.kind == 'add'}}" class="add-confirm-sheet main-modal-center-sheet {{pendingChangeClosing ? 'main-modal-card-closing' : ''}}" style="--group-color: {{pendingChange.addPreview.color}}; --group-tint: {{pendingChange.addPreview.chipTint}};">
-    <view class="add-confirm-header"><view class="add-confirm-reselect" bindtap="reselectPendingFixture">‹ 重新选择</view><text>添加灯组</text><view class="add-confirm-header-spacer"></view></view>
-    <scroll-view class="add-confirm-content-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-    <view class="add-confirm-product">
-      <view class="fixture-thumb add-confirm-thumb"><image class="fixture-sprite" src="/assets/lighting/fixture-types.png" mode="scaleToFill" style="transform: translateX({{pendingChange.addPreview.spriteOffset}});" /></view>
-      <view class="fixture-description add-confirm-description"><view class="fixture-identity"><text class="fixture-name">{{pendingChange.addPreview.primaryName}}</text><text class="fixture-model">{{pendingChange.addPreview.modelName}}</text></view><view class="fixture-range">{{pendingChange.addPreview.rangeText}}</view></view>
-      <view class="fixture-controls add-confirm-controls" data-gesture-ignore="true">
-        <view wx:if="{{allocationMode == 'manual'}}" class="fixture-control-row" data-gesture-ignore="true"><text class="fixture-control-label" data-gesture-ignore="true">起排域</text><picker class="fixture-control-picker" mode="selector" range="{{universeOptions}}" value="{{pendingChange.targetUniverseIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" aria-label="灯组起排域" bindchange="onPendingUniverseChange"><view class="fixture-control-box" data-gesture-ignore="true">{{pendingChange.targetUniverse}}域<text class="select-chevron" data-gesture-ignore="true">⌄</text></view></picker></view>
-        <view class="fixture-control-row"><text class="fixture-control-label">通道</text><picker wx:if="{{pendingChange.channelModes.length > 1}}" class="fixture-control-picker" mode="selector" range="{{pendingChange.channelModes}}" value="{{pendingChange.channelModeIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingModeChange"><view class="fixture-control-box" data-gesture-ignore="true">{{pendingChange.channelCount}} CH<text class="select-chevron">⌄</text></view></picker><view wx:else class="fixture-control-box">{{pendingChange.channelCount}} CH</view></view>
-        <view class="fixture-control-row"><text class="fixture-control-label">数量</text><view class="quantity-box" data-gesture-ignore="true"><input type="number" value="{{pendingChange.quantityText}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindinput="onPendingQuantityInput" bindblur="onPendingQuantityBlur" /><text data-gesture-ignore="true">台</text></view></view>
-      </view>
-    </view>
-    <view wx:if="{{pendingChange.addPreview.fixtureChips.length}}" class="add-preview-chip-list"><view class="add-preview-chips"><view wx:for="{{pendingChange.addPreview.fixtureChips}}" wx:for-item="chip" wx:key="stableId" class="address-chip" style="--group-color: {{pendingChange.addPreview.color}}; --group-tint: {{pendingChange.addPreview.chipTint}};">{{chip.addressText}}</view></view></view>
-    <view class="add-preview-total">{{pendingChange.addPreview.fixtureCountValue}} 台 · 占用 {{pendingChange.addPreview.totalChannels}} 通道</view>
-    <view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>
-    </scroll-view>
-    <view class="pending-confirm {{!pendingChange.valid ? 'is-disabled' : ''}}" bindtap="confirmPendingChange">添加灯组</view>
-  </view>
-
-  <view wx:if="{{floatingVisible && floatingGroup}}" class="floating-backdrop {{floatingClosing ? 'floating-backdrop-closing' : ''}}" bindtap="closeFloatingCard"></view>
-  <view wx:if="{{floatingVisible && floatingGroup}}" class="floating-card {{floatingSwipeDragging ? 'floating-card-gesture-dragging' : ''}}" style="{{floatingStyle}}; transform: translateX({{floatingSwipeOffset}}px); --group-color: {{floatingGroup.color}}; --group-tint: {{floatingGroup.chipTint}};" bindtouchstart="onFloatingTouchStart" bindtouchmove="onFloatingTouchMove" bindtouchend="onFloatingTouchEnd" bindtouchcancel="onFloatingTouchCancel">
-      <view class="fixture-card-main floating-card-main">
-        <view class="fixture-thumb"><image class="fixture-sprite" src="/assets/lighting/fixture-types.png" mode="scaleToFill" style="transform: translateX({{floatingGroup.spriteOffset}});" /></view>
-        <view class="fixture-description">
-          <view class="fixture-identity"><text class="fixture-name">{{floatingGroup.primaryName}}</text><text wx:if="{{floatingGroup.modelName}}" class="fixture-model">{{floatingGroup.modelName}}</text></view>
-          <view class="fixture-range">{{floatingGroup.rangeText || '地址待计算'}}</view>
-        </view>
-        <view class="fixture-controls" data-gesture-ignore="true">
-          <view wx:if="{{floatingGroup.fixtureSource == 'library' && floatingGroup.channelModes.length}}" class="fixture-control-row" data-gesture-ignore="true">
-            <text class="fixture-control-label" data-gesture-ignore="true">通道</text>
-            <picker class="fixture-control-picker" mode="selector" range="{{floatingGroup.channelModes}}" value="{{floatingGroup.channelModeIndex}}" data-index="{{floatingGroup.groupIndex}}" data-gesture-ignore="true" bindchange="onCardModeChange"><view class="fixture-control-box" data-gesture-ignore="true">{{floatingGroup.channelCount}} CH<text class="select-chevron" data-gesture-ignore="true">⌄</text></view></picker>
-          </view>
-          <view wx:if="{{floatingGroup.fixtureSource == 'library'}}" class="fixture-control-row" data-gesture-ignore="true">
-            <text class="fixture-control-label" data-gesture-ignore="true">数量</text>
-            <view class="quantity-box" data-gesture-ignore="true"><input type="number" value="{{floatingGroup.fixtureCount}}" data-index="{{floatingGroup.groupIndex}}" data-gesture-ignore="true" bindinput="onCardQuantityInput" bindblur="onCardQuantityBlur" /><text data-gesture-ignore="true">台</text></view>
-          </view>
-          <view wx:else class="legacy-readonly">历史灯具</view>
-        </view>
-      </view>
-      <view class="floating-check-count">✓ {{floatingGroup.checkedCount}} / {{floatingGroup.fixtureCountValue}}</view>
-      <view wx:if="{{floatingGroup.hasChannelGuide}}" class="floating-card-meta">长按地址查看通道资料</view>
-      <scroll-view class="floating-chip-scroll" data-gesture-ignore="true" scroll-y enhanced show-scrollbar="{{false}}"><view class="address-chips floating-chips" data-gesture-ignore="true"><view wx:for="{{floatingGroup.fixtureChips}}" wx:for-item="chip" wx:key="stableId" class="address-chip {{chip.checked ? 'address-chip-checked' : ''}}" style="--group-color: {{floatingGroup.color}}; --group-tint: {{floatingGroup.chipTint}};" data-stable-id="{{chip.stableId}}" data-global-index="{{chip.globalIndex}}" data-gesture-ignore="true" bindtap="toggleFixtureCheck" catchlongpress="openFixtureChannelGuide"><text data-gesture-ignore="true">{{chip.addressText}}</text><text wx:if="{{chip.checked}}" class="chip-check" data-gesture-ignore="true">✓</text></view></view></scroll-view>
-  </view>
-
-  <view wx:if="{{fixtureChannelGuide}}" class="fixture-channel-guide-overlay main-modal-backdrop {{fixtureChannelGuideClosing ? 'main-modal-closing' : ''}}" catchtap="onUserCloseFixtureChannelGuide" catchtouchmove="stopPropagation">
-    <view class="fixture-channel-guide-sheet main-modal-panel {{fixtureChannelGuideClosing ? 'main-modal-card-closing' : ''}}" catchtap="stopPropagation">
-      <view class="fixture-channel-guide-head"><view class="fixture-channel-guide-copy"><view class="fixture-channel-guide-title">灯具通道速查</view><view class="fixture-channel-guide-meta">{{fixtureChannelGuide.model}} · {{fixtureChannelGuide.modeLabel}} · {{fixtureChannelGuide.actualRangeText}}</view></view><view class="sheet-dismiss" bindtap="onUserCloseFixtureChannelGuide">完成</view></view>
-      <scroll-view class="fixture-channel-guide-scroll" scroll-y enhanced show-scrollbar="{{false}}" catchtouchmove="stopPropagation"><view class="fixture-channel-guide-list"><view wx:for="{{fixtureChannelGuide.channels}}" wx:key="channel" class="fixture-channel-guide-row"><view class="fixture-channel-guide-row-head"><text class="fixture-channel-guide-number">CH{{item.channel}}</text><text class="fixture-channel-guide-address">{{item.actualAddress}}</text><view wx:if="{{item.ranges.length}}" class="fixture-channel-guide-expand {{fixtureChannelGuideDetailExpanded && fixtureChannelGuideDetail && fixtureChannelGuideDetail.channel == item.channel ? 'fixture-channel-guide-expand-selected' : ''}}" aria-expanded="{{fixtureChannelGuideDetailExpanded && fixtureChannelGuideDetail && fixtureChannelGuideDetail.channel == item.channel}}" aria-controls="fixture-channel-guide-detail" data-channel-index="{{index}}" bindtap="selectFixtureChannelGuideDetail">{{fixtureChannelGuideDetailExpanded && fixtureChannelGuideDetail && fixtureChannelGuideDetail.channel == item.channel ? '查看中' : '数值'}}</view></view><view class="fixture-channel-guide-name">{{item.name}}</view><view class="fixture-channel-guide-summary">{{item.summary}}</view></view></view></scroll-view>
-      <view id="fixture-channel-guide-detail" class="disclosure-motion fixture-channel-guide-detail-motion {{fixtureChannelGuideDetailExpanded ? 'disclosure-motion-open' : ''}}" aria-hidden="{{!fixtureChannelGuideDetailExpanded}}"><view class="disclosure-motion-inner"><view wx:if="{{fixtureChannelGuideDetail}}" class="fixture-channel-guide-detail"><view class="fixture-channel-guide-detail-head"><view class="fixture-channel-guide-detail-copy"><view class="fixture-channel-guide-detail-title">CH{{fixtureChannelGuideDetail.channel}} · {{fixtureChannelGuideDetail.actualAddress}}</view><view class="fixture-channel-guide-detail-name">功能：{{fixtureChannelGuideDetail.name}}</view></view><view class="fixture-channel-guide-detail-close" bindtap="closeFixtureChannelGuideDetail">关闭</view></view><scroll-view class="fixture-channel-guide-detail-ranges" scroll-y enhanced show-scrollbar="{{false}}" catchtouchmove="stopPropagation"><view wx:for="{{fixtureChannelGuideDetail.ranges}}" wx:for-item="range" wx:key="range" class="fixture-channel-guide-detail-range"><text>{{range.range}}</text><text>{{range.description}}</text></view></scroll-view></view></view></view>
-      <view wx:if="{{fixtureChannelGuide.verificationStatus}}" class="fixture-channel-guide-source">{{fixtureChannelGuide.verificationStatus}}</view>
-    </view>
-  </view>
-
-  <view wx:if="{{resultReportPreviewVisible}}" class="result-report-preview-overlay main-modal-backdrop result-sheet-overlay {{resultReportPreviewClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseResultReportPreview" catchtouchmove="stopPropagation">
-    <view class="result-report-preview-sheet main-modal-panel result-sheet result-share {{resultReportPreviewClosing ? 'main-modal-card-closing' : ''}}" catchtap="stopTap"><view class="result-report-preview-header result-header"><view class="result-report-preview-title result-title">地址方案图已生成</view><button class="result-report-preview-close panel-close-control" aria-label="关闭灯位地址方案图预览" bindtap="onUserCloseResultReportPreview"><view class="panel-close-icon" aria-hidden="true"></view></button></view><scroll-view class="result-report-preview-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}"><image class="result-report-preview-image" src="{{resultReportImagePath}}" mode="widthFix" bindtap="previewResultReportImage"></image></scroll-view><view class="result-report-preview-actions result-footer"><button class="result-report-preview-action result-report-preview-action-primary" bindtap="shareResultReportImage">分享图片</button><button class="result-report-preview-action result-report-preview-action-secondary" bindtap="saveResultReportImage">保存到相册</button></view></view>
-  </view>
+	<view wx:if="{{resultReportPreviewVisible}}" class="result-report-preview-overlay main-modal-backdrop result-sheet-overlay {{resultReportPreviewClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseResultReportPreview" catchtouchmove="stopPropagation">
+		<view class="result-report-preview-sheet main-modal-panel result-sheet result-share {{resultReportPreviewClosing ? 'main-modal-card-closing' : ''}}" catchtap="stopTap"><view class="result-report-preview-header result-header"><view class="result-report-preview-title result-title">地址方案图已生成</view><button class="result-report-preview-close panel-close-control" aria-label="关闭灯位地址方案图预览" bindtap="onUserCloseResultReportPreview"><view class="panel-close-icon" aria-hidden="true"></view></button></view><scroll-view class="result-report-preview-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}"><image class="result-report-preview-image" src="{{resultReportImagePath}}" mode="widthFix" bindtap="previewResultReportImage"></image></scroll-view><view class="result-report-preview-actions result-footer"><button class="result-report-preview-action result-report-preview-action-primary" bindtap="shareResultReportImage">分享图片</button><button class="result-report-preview-action result-report-preview-action-secondary" bindtap="saveResultReportImage">保存到相册</button></view></view>
+	</view>
 </view>

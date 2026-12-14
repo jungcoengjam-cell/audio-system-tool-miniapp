@@ -422,7 +422,7 @@ function createPackageChecks(context) {
     const dmxTheme = fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxss'), 'utf8')
     const channelGuideTheme = fs.readFileSync(path.join(root, 'pages/dmx-address/channel-guide.wxss'), 'utf8')
     const sharedTheme = fs.readFileSync(path.join(root, 'styles/theme-page-shared.wxss'), 'utf8')
-    ;['.fixture-search-sheet', '.fixture-channel-guide-sheet', '.floating-card', '.pending-sheet', '.save-project-sheet', '.result-report-preview-sheet']
+    ;['.fixture-search-sheet', '.floating-card', '.pending-sheet', '.save-project-sheet', '.result-report-preview-sheet']
       .forEach((selector) => assert(dmxTheme.includes(selector), `DMX 页面缺少真实弹层覆盖：${selector}`))
     assert(sharedTheme.includes('.picker-value.picker-value') && sharedTheme.includes('.selector-model.selector-model') && sharedTheme.includes('.metric.metric') &&
       sharedTheme.includes('.selector-search.selector-search') && sharedTheme.includes('.input-shell.input-shell') &&
@@ -442,7 +442,7 @@ function createPackageChecks(context) {
       recordsTheme.slice(recordsDarkStart).includes('background:var(--theme-surface)') &&
       hasRecordThemeClasses &&
       dmxTheme.includes('.fixture-search-row-selected{background:var(--control)') &&
-      dmxTheme.includes('.fixture-result-model{color:var(--text)') && dmxTheme.includes('.fixture-channel-guide-detail-ranges') &&
+      dmxTheme.includes('.fixture-result-model{color:var(--text)') && dmxTheme.includes('.guide-range') && dmxTheme.includes('.guide-range-number') &&
       dmxTheme.slice(dmxDarkStart).includes('.address-chip{background:var(--group-tint)'), '深色主题内部真实结构覆盖不完整')
     assert(sharedTheme.includes('page .field-label.field-label') && sharedTheme.includes('page .input-wrap.input-wrap') && sharedTheme.includes('input::placeholder') && sharedTheme.includes('.selector-panel') && sharedTheme.includes('button[disabled]'),
       '第二批共享主题规则未覆盖输入、占位符、选择器和禁用态')
@@ -458,9 +458,12 @@ function createPackageChecks(context) {
       .map((match) => match[2].replace(/\s+/g, '')).join(';')
     assert(['--page-bg:var(--theme-page-bg)', '--surface:var(--theme-surface)', '--control:var(--theme-control)', '--line:var(--theme-divider)', '--text:var(--theme-text)', '--muted:var(--theme-text-secondary)', '--subtle:var(--theme-text-tertiary)', '--accent:var(--theme-accent)'].every((declaration) => dmxBaseRootDeclarations.includes(declaration)),
     'DMX 页面别名应映射到全局主题 surface/control/text/divider/accent token')
+    assert(dmxBaseDeclarations('.guide-range').includes('color:var(--text)') &&
+      dmxBaseDeclarations('.guide-range-number').includes('color:var(--theme-accent-text)') &&
+      dmxBaseDeclarations('.guide-selected').includes('background:var(--theme-accent-soft)'), '浮卡数值范围、功能和选中通道须继承主题')
     assert(dmxBaseDeclarations('.page-scroll').includes('background:var(--page-bg)'), 'DMX 滚动页面未继承根主题背景')
     assert(dmxBaseDeclarations('.quantity-box input').includes('color:var(--theme-text)'), 'DMX 数量输入缺少主题文字色')
-    ;['.fixture-search-sheet', '.fixture-channel-guide-sheet', '.floating-card', '.pending-sheet', '.save-project-sheet', '.result-report-preview-sheet']
+    ;['.fixture-search-sheet', '.floating-card', '.pending-sheet', '.save-project-sheet', '.result-report-preview-sheet']
       .forEach((selector) => assert(dmxBaseDeclarations(selector).includes('background:var(--surface)') &&
         (dmxBaseDeclarations(selector).includes('color:var(--text)') || selector === '.floating-card'),
       `DMX 实际弹层未继承深色表面与文字：${selector}`))

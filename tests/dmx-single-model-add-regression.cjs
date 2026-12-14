@@ -20,15 +20,15 @@ assert(wxml.includes('bindchange="onPendingModeChange"')
   'The pending add sheet must expose supported mode, quantity and confirmation controls')
 assert(wxml.includes('class="layout-entry" bindtap="openFixtureLayout"'),
   'The current lighting-layout navigation must remain reachable')
-assert.match(wxml, /wx:if="\{\{allocationMode == 'manual'\}\}" class="fixture-control-row"[\s\S]{0,420}bindchange="onGroupUniverseChange"/,
-  'Manual fixture cards must expose the native target-universe picker')
+assert.match(wxml, /pendingChange\.kind == 'edit' && allocationMode == 'manual'[\s\S]{0,650}bindchange="onPendingUniverseChange"/,
+  'Editing a manual group must expose its target-universe picker')
 assert.match(wxml, /pendingChange\.kind == 'allocationMode'[\s\S]{0,750}bindchange="onPendingUniverseChange"/,
   'The manual-mode confirmation must expose candidate group-universe pickers')
 assert.match(wxml, /pendingChange\.kind == 'groupUniverse'[\s\S]{0,550}bindchange="onPendingUniverseChange"/,
   'The group-universe confirmation must reuse the candidate picker handler')
 assert.match(wxml, /allocationMode == 'manual'[\s\S]{0,360}pendingChange\.targetUniverseIndex[\s\S]{0,180}bindchange="onPendingUniverseChange"/,
   'Manual single-group add confirmation must allow changing its target universe')
-assert(wxml.includes("pendingChange.kind != 'groupUniverse' && pendingChange.groupIndex >= 0"),
+assert(wxml.includes("pendingChange.kind != 'groupUniverse' && pendingChange.groupIndex >= 0 && !pendingChange.readOnlyFixture"),
   'A target-universe confirmation must not render an empty quantity input')
 assert(wxml.includes('wx:if="{{pendingChange.showEffectPreview}}"'),
   'An invalid domain assignment must hide effect rows until it can be calculated')
@@ -553,6 +553,57 @@ function testManualEmptyDomainStartsAtConfiguredAddress() {
   }
 }
 
+function testFixtureVisuals() {
+  const { dmxFixtures } = require('../data/stage-lighting')
+  const { getFixtureVisual } = require('../pages/common/fixture-visual')
+  const runtime = createRuntime()
+  try {
+    runtime.seed([])
+    const page = runtime.make('main')
+    page.addGroup()
+    page.applyFixtureSearch(dmxFixtures.length)
+    const rows = new Map(page.data.fixtureSearchResults.map(row => [row.model, row]))
+    assert.equal(rows.size, dmxFixtures.length)
+    const visualSource = fs.readFileSync(require.resolve('../pages/common/fixture-visual'), 'utf8')
+    for (const entry of ['group', 'fixture', 'pendingChange.addPreview', 'pendingChange.deletePreview']) {
+      assert(wxml.includes(`src="{{${entry}.spriteSrc}}" style="transform:translateX({{${entry}.spriteOffset}})"`))
+    }
+    for (const { model } of dmxFixtures) {
+      const { spriteSrc, spriteOffset } = rows.get(model)
+      assert.deepEqual({ spriteSrc, spriteOffset }, getFixtureVisual({ fixtureModel: model, groupName: '自定义灯组' }), model)
+    }
+    for (const [sheet, models] of Object.entries({
+      types: ['TL-SL323', 'TL-SL302', 'TL-SL101'],
+      wash: ['TL-SL201', 'TL-SE3401', 'TL-SL344'],
+      effects: ['TL-SL3101', 'TL-SV3301', 'TL-SM3601'],
+      fx: ['TL-SL611', 'TL-SL641', 'TL-SL651'],
+    })) {
+      assert(visualSource.includes('/assets/lighting/fixture-' + sheet + '.png'), 'Keep a literal path for package asset detection')
+      const png = fs.readFileSync(path.join(root, 'assets/lighting/fixture-' + sheet + '.png'))
+      assert.equal(png.readUInt32BE(16), 3 * png.readUInt32BE(20), sheet + ' must have three square cells')
+      models.forEach((model, index) => {
+        assert.equal(rows.get(model).spriteSrc, '/assets/lighting/fixture-' + sheet + '.png', model)
+        assert.equal(rows.get(model).spriteOffset, -index * 100 / 3 + '%', model)
+      })
+    }
+    assert.deepEqual(getFixtureVisual({ groupName: '摇头染色灯' }), getFixtureVisual({ model: 'TL-SL155' }))
+    assert.deepEqual(getFixtureVisual({ name: '帕灯' }), getFixtureVisual({ model: 'TL-SL201' }))
+    selectFixtureAfterPickerExit(runtime, page, 'TL-SL201')
+    const add = page.data.pendingChange.addPreview
+    page.confirmPendingChange()
+    const card = page.data.groupCards[0]
+    page.requestDeleteGroup(runtime.event({ index: 0 }))
+    const layout = runtime.make()
+    runtime.place(layout, 0)
+    layout.openCanvasManagement()
+    for (const row of [add, card, page.data.pendingChange.deletePreview, layout.data.previewItems[0]]) {
+      assert.equal(row.spriteSrc, rows.get('TL-SL201').spriteSrc)
+      assert.equal(row.spriteOffset, rows.get('TL-SL201').spriteOffset)
+    }
+  } finally { runtime.dispose() }
+}
+
+testFixtureVisuals()
 testSingleModelAddAndRestore()
 testManualDomainOverflow()
 testConcurrentWorkspaceConflict()

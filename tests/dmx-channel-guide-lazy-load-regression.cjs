@@ -85,21 +85,32 @@ function finishPendingChangeClose() {
 }
 function openGuideThroughWxmlBoundHandler() {
   const fixture = page._calculationResult.fixtures[0]
-  assert(fixture && Number.isInteger(fixture.globalIndex))
-  page.openFixtureChannelGuide({ currentTarget: { dataset: { globalIndex: fixture.globalIndex } } })
+  page.openFloatingCard({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(page.data.floatingGroup.fixtureModel, page.data.groups[0].fixtureModel)
+  page.openFixtureChannelGuide()
   return fixture
 }
 function assertGuideMatchesProfile(guide, channelGuideApi, model, channelCount) {
   const expectedMode = channelGuideApi.getDmxChannelMode(model, channelCount)
   assert(expectedMode, `${model} ${channelCount} CH profile mode is missing`)
-  const actualMetadata = guide.channels.map(({ channel, name, summary, ranges }) => ({
-    channel, name, summary, ranges,
-  }))
+  const singleRow = expectedMode.channels.every(channel => (channel.ranges || []).length <= 2)
+  assert.equal(guide.singleRangeRow, singleRow)
+  const actualMetadata = guide.channels.map(({ channel, name, summary }, index) => {
+    page.selectFixtureChannelGuideDetail({ currentTarget: { dataset: { channelIndex: index } } })
+    const detail = page.data.fixtureChannelGuideDetail
+    assert.equal(page.data.fixtureChannelGuide.singleRangeRow, singleRow, 'The selected channel must not resize the range area')
+    assert.equal(detail.channel, channel)
+    assert(!('actualAddress' in detail))
+    assert(!('hasNumeric' in detail))
+    assert.equal(detail.name, name)
+    assert.equal(detail.summary, summary)
+    return { channel, name, summary, ranges: detail.ranges }
+  })
+  page.closeFixtureChannelGuideDetail()
   assert.deepEqual(actualMetadata, expectedMode.channels,
     `${model} ${channelCount} CH channel order or metadata is stale`)
-  assert.equal(guide.channels[0].actualAddress, 'A001', `${model} ${channelCount} CH first address changed`)
-  assert.equal(guide.channels.at(-1).actualAddress,
-    `A${String(channelCount).padStart(3, '0')}`, `${model} ${channelCount} CH last address changed`)
+  assert.doesNotMatch(JSON.stringify(guide), /"(?:actualAddress|actualRangeText|actualAddressText|startAddress|endAddress|addressText|universe|globalIndex|stableId)":/)
+  assert.equal(guide.channels[0].channelText, 'CH01')
 }
 
 let profileDataModuleInitializations = 0
@@ -149,9 +160,9 @@ try {
     if (isUncached && profilePartSet.has(resolved)) profilePartInitializations += 1
     if (isUncached && resolved === guideModule) guideModuleInitializations += 1
     const loaded = originalLoad.apply(this, arguments)
-    if (resolved === guideModule && loaded && typeof loaded.buildActualDmxChannelGuide === 'function' && !loaded.__lazyLoadProbeWrapped) {
-      const originalBuild = loaded.buildActualDmxChannelGuide
-      loaded.buildActualDmxChannelGuide = function countedGuideBuild(...args) {
+    if (resolved === guideModule && loaded && typeof loaded.buildDmxChannelGuide === 'function' && !loaded.__lazyLoadProbeWrapped) {
+      const originalBuild = loaded.buildDmxChannelGuide
+      loaded.buildDmxChannelGuide = function countedGuideBuild(...args) {
         guideBuildCalls += 1
         return originalBuild.apply(this, args)
       }
@@ -163,8 +174,9 @@ try {
   require(pageModule)
   assert(page && typeof page.onLoad === 'function', 'the real DMX page definition was not composed')
   const dmxWxml = fs.readFileSync(require.resolve('../pages/dmx-address/dmx-address.wxml'), 'utf8')
-  assert(dmxWxml.includes('catchlongpress="openFixtureChannelGuide"'),
-    'test handler is no longer the real WXML guide-opening route')
+  assert.equal(dmxWxml.match(/="openFixtureChannelGuide"/g)?.length, 1)
+  assert.match(dmxWxml, /(?:bind|catch)tap="openFixtureChannelGuide"/)
+  assert.doesNotMatch(dmxWxml, /longpress="openFixtureChannelGuide"|actualAddress/)
 
   page.onLoad({})
   assert.equal(page._contextId, 'temporary')
@@ -182,8 +194,9 @@ try {
   assert.equal(profilePartInitializations, 0, 'onShow eagerly initialized a profile data partition')
   assert.equal(guideModuleInitializations, 0, 'onShow eagerly initialized the channel-guide module')
   assert.equal(guideBuildCalls, 0)
-  assert.equal(page.data.groupCards[0].fixtureChips[0].channelGuideAvailable, true,
-    'lightweight availability metadata did not expose the selected fixture guide')
+  page.openFloatingCard({ currentTarget: { dataset: { index: 0 } } })
+  assert.equal(guideModuleInitializations, 0, 'opening the group must not load channel data')
+  assert.equal(profileDataModuleInitializations, 0)
 
   const initialQueryCount = guideBuildCalls
   const firstFixture = openGuideThroughWxmlBoundHandler()
@@ -198,7 +211,20 @@ try {
   assert.equal(profilePartInitializations, profilePartPaths.length,
     'first guide open did not initialize each profile data partition exactly once')
   assert.equal(guideBuildCalls, initialQueryCount + 1, 'first guide open did not build the selected profile once')
+  page.selectFixtureChannelGuideDetail({ currentTarget: { dataset: { channelIndex: 4 } } })
+  const detail = page.data.fixtureChannelGuideDetail
+  assert.equal(detail.name, '频闪')
+  assert.deepEqual(detail.ranges, [
+    { range: '0–15', description: '开光' },
+    { range: '16–132', description: '频闪，由慢到快' },
+    { range: '133–239', description: '开光' },
+    { range: '240–247', description: '随机频闪' },
+    { range: '248–255', description: '开光' },
+  ])
+  for (const method of ['onGuideValueInput', 'onGuideSliderChange', 'updateGuideValue']) assert(!(method in page))
+  for (const key of ['guideValue', 'guideSliderValue', 'guideMatchText']) assert(!(key in page.data))
   closeGuideThroughBoundHandler()
+  assert.equal(page.data.floatingGroup.fixtureModel, 'TL-SV3103')
 
   openGuideThroughWxmlBoundHandler()
   assert.equal(page.data.fixtureChannelGuide.model, 'TL-SV3103')
@@ -210,7 +236,8 @@ try {
   assert.equal(guideBuildCalls, initialQueryCount + 2, 'reopening should resolve current profile data through the cached module')
   closeGuideThroughBoundHandler()
 
-  page.onCardModeChange({
+  page.editFloatingGroup()
+  page.onPendingModeChange({
     currentTarget: { dataset: { index: '0' } },
     detail: { value: '1' },
   })
@@ -230,7 +257,8 @@ try {
   assert.equal(profilePartInitializations, profilePartPaths.length)
   closeGuideThroughBoundHandler()
 
-  page.openModelPicker({ currentTarget: { dataset: { index: '0' } } })
+  page.editFloatingGroup()
+  page.reselectPendingFixture()
   assert.equal(page.data.fixtureSearchOpen, true)
   page.selectFixture({ currentTarget: { dataset: { model: 'TL-SV3104' } } })
   runSheetCloseTimer('fixturePicker', 180)
@@ -251,12 +279,11 @@ try {
 
   page.switchFixtureSource({ currentTarget: { dataset: { index: '0', source: 'custom' } } })
   assert.equal(page.data.groups[0].fixtureSource, 'custom')
-  const unavailableFixture = page._calculationResult.fixtures[0]
   const toastCount = toasts.length
-  page.openFixtureChannelGuide({ currentTarget: { dataset: { globalIndex: unavailableFixture.globalIndex } } })
+  openGuideThroughWxmlBoundHandler()
   assert.equal(page.data.fixtureChannelGuide, null)
   assert.equal(toasts.length, toastCount + 1)
-  assert.equal(toasts.at(-1), '该型号暂无已核对的通道资料')
+  assert.equal(toasts.at(-1), '该型号或模式暂无已核对的通道资料')
   assert.equal(profileDataModuleInitializations, 1)
 
   page.switchFixtureSource({ currentTarget: { dataset: { index: '0', source: 'library' } } })

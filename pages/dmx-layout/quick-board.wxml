@@ -1,0 +1,38 @@
+<view class="qb-dock" style="height:{{toolbarHeight}}px">
+	<view class="qb-drawer {{placementMode || quickSelected ? 'qb-open' : ''}}">
+		<block wx:if="{{quickSelected}}">
+			<text class="qb-address">{{quickSelected.address}}</text>
+			<view class="qb-grow">
+				<view>{{quickSelected.location}}</view>
+				<view class="qb-muted">{{quickSelected.model}} · {{quickSelected.ch}} CH · {{quickSelected.checked ? '已核对' : '未核对'}}</view>
+			</view>
+		</block>
+		<block wx:else>
+			<picker class="qb-grow" range="{{quickGroups}}" value="{{quickGroupIndex}}" bindchange="onQuickGroup">
+				<view class="qb-group" style="border-color:{{quickColor}}">{{quickGroups[quickGroupIndex]}}</view>
+			</picker>
+			<picker range="{{quickPending}}" range-key="address" value="{{0}}" bindchange="onQuickAddress">
+				<view class="qb-muted">待放 · 余 {{quickPending.length}} 台</view>
+				<view class="qb-address">{{quickPending[0].address}}</view>
+			</picker>
+			<view class="qb-muted">下一台<view>{{quickPending[1].address || '—'}}</view></view>
+		</block>
+	</view>
+	<view class="qb-bar">
+		<block wx:if="{{quickSelected}}">
+			<button bindtap="finishPlacement">返回查看</button>
+			<button bindtap="removeQuick">撤出</button>
+			<button bindtap="startPlacement">继续布灯</button>
+			<button class="qb-primary" bindtap="onQuickPanelTap">从这台核对</button>
+		</block>
+		<block wx:else>
+			<view wx:if="{{placementMode}}" class="qb-targets">
+				<button wx:for="{{placementModes}}" wx:key="mode" data-mode="{{item.mode}}" class="{{placementMode == item.mode ? 'qb-active' : ''}}" aria-pressed="{{placementMode == item.mode}}" bindtap="onPlacementModeTap">{{item.title}}</button>
+			</view>
+			<text wx:else>已布 {{placedFixtureCount}}/{{totalFixtures}} 台</text>
+			<button disabled="{{!quickCanUndo}}" bindtap="undoQuick">撤销</button>
+			<button wx:if="{{placementMode}}" class="qb-primary" bindtap="finishPlacement">完成布灯</button>
+			<button wx:else class="qb-primary" bindtap="startPlacement">＋ 布灯</button>
+		</block>
+	</view>
+</view>

@@ -95,6 +95,13 @@ function createLayoutPlacementMethods(dependencies = {}) {
     rodName, rodRows, saveLightingScheme, schemeFingerprint, touchDistance, transformViewPointInverse,
     vibrate, zoomViewAt, wx, Date, setTimeout, clearTimeout } = dependencies
   return {
+    openCanvasManagement() {
+      const selected = this.data.quickSelected
+      this._previewScrollLeft = 0
+      this.setData({ selectedFixtureId: selected ? selected.id : '' })
+      this.openPlacementPanel(selected && selected.targetId)
+      if (selected && selected.targetId !== 'ground') this.requestPreviewScrollIntoView(selected.id)
+    },
     openPlacementPanel(targetRodId) {
       if (!this._layout) return
       this.cancelSheetClose('placement')
@@ -121,7 +128,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
       this.beginSheetClose('placement', 'placementClosing', () => {
         this._placementOrderSnapshot = null
         this._unfilteredPlacementGroups = null
-        this.setData({ placementVisible: false, placementClosing: false, selectedFixtureId: '', placementPreviewFocus: false, placementScrollIntoView: '' }, () => this.restoreStageCanvas())
+        this.setData({ placementVisible: false, placementClosing: false, selectedFixtureId: '', quickSelected: null, highlightFixtureId: '', placementPreviewFocus: false, placementScrollIntoView: '' }, () => this.restoreStageCanvas())
       })
     },
     clearSelectedRodLayout() {
@@ -209,7 +216,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
       if (!this._alive || !this._visible || !this.data.placementVisible || this.data.placementClosing) return
       this.settlePendingFixtureTap()
       if (this._placementTransferPending) return
-      const rodId = String(event.currentTarget.dataset.rodId || '')
+      const rodId = String(event.currentTarget?.dataset.rodId || this.data.placementTargets[event.detail.value].id)
       if (rodId !== 'ground' && !rodRows(this._layout).some((rod) => String(rod.id) === rodId)) return
       this._placementTargetNeedsReselect = false
       this._activeRodId = rodId === 'ground' ? '' : rodId
@@ -528,7 +535,9 @@ function createLayoutPlacementMethods(dependencies = {}) {
     },
     toggleSelectedFixtureMark(fixtureId, tap) {
       if (!tap && this._pendingFixtureTap) this.cancelPendingFixtureTap()
-      if (!this._alive || !this._visible || !this.data.placementVisible || this.data.placementClosing) return
+      const tour = this.data.quickPanel === 'tour' && !this.data.quickPanelClosing
+        && this.data.quickView.current.id === fixtureId
+      if (!this._alive || !this._visible || (!tour && (!this.data.placementVisible || this.data.placementClosing))) return
       fixtureId = String(fixtureId || this.data.selectedFixtureId || '')
       const selectedFixture = this._fixtures.find((item) => String(item.stableId) === fixtureId)
       if (!selectedFixture || !this._contextId) return
@@ -548,6 +557,10 @@ function createLayoutPlacementMethods(dependencies = {}) {
       const fixture = current.ok && current.valid ? current.result.fixtures.find((item) => String(item.stableId) === fixtureId) : null
       if (!fixture || fixtureFingerprint(fixture) !== fixtureFingerprint(selectedFixture)
         || tap && fixtureFingerprint(fixture) !== tap.fixtureFingerprint) {
+        if (tour) {
+          this.loadWorkspace()
+          return wx.showToast({ title: '灯具信息已变化，请重新核对', icon: 'none' })
+        }
         this.refreshAfterPlacementConflict('灯具地址或型号已变化，地址标记未更改')
         return
       }
@@ -572,9 +585,13 @@ function createLayoutPlacementMethods(dependencies = {}) {
         this._persistedLayoutFingerprint = layoutFingerprint(refreshed.scheme.layout)
       }
       this.setLayoutDirty(false)
-      this.updateLayoutData()
-      this.drawLayout()
+      if (tour) this.refreshQuickBoard()
+      else {
+        this.updateLayoutData()
+        this.drawLayout()
+      }
       if (!tap || !tap.previewLayout) vibrate('light')
+      return true
     },
     moveSelectedFixtureToGround() {
       this.cancelPendingFixtureTap()
@@ -820,9 +837,11 @@ function createLayoutPlacementMethods(dependencies = {}) {
       this._dragPosition = false
       state.dragging = true
       this._activeRodId = String(currentPosition.rodId || this._activeRodId)
+      this._quickMark = ''
       this.setData({
+        quickSelected: null, quickMark: null, highlightFixtureId: '',
         manipulationText: isGroundPosition(currentPosition)
-          ? '长按并拖动可在舞台内调整；转移到灯杆请用面板按钮'
+          ? '拖动到舞台内调整位置'
           : '拖动到目标灯杆，松手吸附',
         selectedFixtureId: id,
       })
@@ -853,6 +872,10 @@ function createLayoutPlacementMethods(dependencies = {}) {
       this._dragPosition = null
       if (this.data) this.setData({ manipulationText: '', scrollEnabled: true })
     },
+    findRodLabelAt(point) {
+      return (this._rodHitAreas || []).find(area => point.x >= area.left && point.x <= area.right
+        && point.y >= area.top && point.y <= area.bottom)
+    },
     onCanvasTouchStart(event) {
       if (!this._alive || !this._visible) return
       const touches = event.touches || []
@@ -874,10 +897,12 @@ function createLayoutPlacementMethods(dependencies = {}) {
         return
       }
       const point = this.canvasPoint(event)
-      const fixture = this.findFixtureAt(point)
-      const rod = fixture ? null : this.findRodAt(point)
+      const label = this.findRodLabelAt(point)
+      const fixture = label ? null : this.findFixtureAt(point)
+      const rod = label || fixture ? null : this.findRodAt(point)
       this._touchState = {
         start: point,
+        labelId: label && label.id,
         last: point,
         startedAt: Date.now(),
         touchId: touches[0] && touches[0].identifier,
@@ -938,8 +963,7 @@ function createLayoutPlacementMethods(dependencies = {}) {
       if (state.fixtureId && !state.dragging && delta > 8) {
         if (this._pressTimer) clearTimeout(this._pressTimer)
         this._pressTimer = null
-        const position = this._layout.positionsById && this._layout.positionsById[state.fixtureId]
-        if (!isGroundPosition(position) && this.beginFixtureDrag(state.fixtureId, false)) {
+        if (this.beginFixtureDrag(state.fixtureId, false)) {
           const candidate = this.updateFixtureDragPreview(point)
           state.dragT = candidate ? candidate.t : null
           this.drawLayout()
@@ -996,7 +1020,10 @@ function createLayoutPlacementMethods(dependencies = {}) {
         if (this._dragPosition) {
           this._dragPosition = null
           this._dragOriginalLayout = null
-          if (this.saveLayoutOnly(this._layout) && this._alive && this._visible) vibrate('light')
+          if (this.saveLayoutOnly(this._layout) && this._alive && this._visible) {
+            this.selectQuick(state.fixtureId)
+            vibrate('light')
+          }
         } else {
           this._layout = clone(this._dragOriginalLayout || this._layout)
           this._dragOriginalLayout = null
@@ -1014,68 +1041,33 @@ function createLayoutPlacementMethods(dependencies = {}) {
         this.drawLayout()
         return
       }
-      const startFixture = state.fixtureId
-        ? this._fixtures.find((item) => String(item.stableId) === state.fixtureId)
-        : this.findFixtureAt(state.start)
-      const endFixture = this.findFixtureAt(releasePoint)
-      if (startFixture || endFixture) {
-        if (!startFixture || !endFixture || String(startFixture.stableId) !== String(endFixture.stableId)) return this.drawLayout()
-        const fixture = startFixture
-        const current = this._layout.positionsById[fixture.stableId]
-        this._placementTargetNeedsReselect = false
-        this.consumePlacementCancelledNotice()
-        this.cancelSheetClose('placement')
-        const previousRodId = String(this._activeRodId || '')
-        if (isGroundPosition(current)) this._activeRodId = ''
-        else if (current && current.rodId) this._activeRodId = String(current.rodId)
-        if (previousRodId !== String(this._activeRodId || '')) this._previewScrollLeft = 0
-        this._placementOrderSnapshot = null
-        this.cancelPendingFixtureTap()
-        this.suspendStageCanvas()
-        this.setData({ selectedFixtureId: fixture.stableId, placementVisible: true, placementClosing: false, placementFilterText: '', placementSearchExpanded: false, placementPreviewFocus: false, placementScrollIntoView: '' })
-        this.updateLayoutData()
-        if (current && String(current.rodId || '') === String(this._activeRodId || '') && !isGroundPosition(current)) {
-          this.requestPreviewScrollIntoView(String(fixture.stableId))
-        }
+      const label = this.findRodLabelAt(releasePoint)
+      if (state.labelId || label) {
+        if (label && label.id === state.labelId) this.openQuickPanel(label.id)
         return
       }
-      const startRod = state.rodId
-        ? this.getGeometry().rods.find((item) => String(item.id) === state.rodId)
-        : this.findRodAt(state.start)
-      const endRod = this.findRodAt(releasePoint)
-      if (startRod || endRod) {
-        if (!startRod || !endRod || String(startRod.id) !== String(endRod.id)) return this.drawLayout()
-        const rod = startRod
-        this._placementTargetNeedsReselect = false
-        this.consumePlacementCancelledNotice()
-        this.cancelSheetClose('placement')
-        this.cancelPendingFixtureTap()
-        if (String(this._activeRodId) !== String(rod.id)) this._previewScrollLeft = 0
-        this._activeRodId = rod.id
-        this._placementOrderSnapshot = null
-        this.suspendStageCanvas()
-        this.setData({ selectedFixtureId: '', placementVisible: true, placementClosing: false, placementFilterText: '', placementSearchExpanded: false, placementPreviewFocus: false, placementScrollIntoView: '' })
-        this.updateLayoutData()
+      const fixture = this.findFixtureAt(releasePoint)
+      if (state.fixtureId || fixture) {
+        if (fixture && state.fixtureId === String(fixture.stableId)) this.selectQuick(state.fixtureId)
         return
       }
-      const geometry = this.getGeometry()
-      const stage = geometry && geometry.stage
-      const inside = (screenPoint) => {
-        const point = transformViewPointInverse(screenPoint, this._view)
-        return Boolean(stage && point.x >= stage.left && point.x <= stage.left + stage.width
-          && point.y >= stage.top && point.y <= stage.top + stage.height)
+      if (!this.data.placementMode) {
+        if (this.data.quickSelected || this.data.quickMark) this.selectQuick('')
+        return
       }
-      if (!inside(state.start) || !inside(releasePoint)) return this.drawLayout()
-      this.cancelSheetClose('placement')
-      this.cancelPendingFixtureTap()
-      this._previewScrollLeft = 0
-      this._activeRodId = ''
-      this._placementOrderSnapshot = null
-      this._placementTargetNeedsReselect = false
-      this.consumePlacementCancelledNotice()
-      this.suspendStageCanvas()
-      this.setData({ selectedFixtureId: '', placementVisible: true, placementClosing: false, placementFilterText: '', placementSearchExpanded: false, placementPreviewFocus: false, placementScrollIntoView: '' })
-      this.updateLayoutData()
+      const point = transformViewPointInverse(releasePoint, this._view)
+      const rod = this.findRodAt(releasePoint)
+      if (state.rodId || rod) {
+        if (rod && state.rodId === String(rod.id)) this.placeQuickAt(state.rodId, projectPointToRod(rod, point))
+        else this.finishPlacement()
+        return
+      }
+      const { stage } = this.getGeometry()
+      const start = transformViewPointInverse(state.start, this._view)
+      const inside = p => p.x >= stage.left && p.x <= stage.left + stage.width
+        && p.y >= stage.top && p.y <= stage.top + stage.height
+      if (inside(start) && inside(point)) this.placeQuickAt('ground', (point.x - stage.left) / stage.width, (point.y - stage.top) / stage.height)
+      else this.finishPlacement()
     },
     onCanvasTouchCancel(event) {
       this.cancelPendingFixtureTap()
@@ -1189,11 +1181,12 @@ function createLayoutLocateMethods(dependencies = {}) {
       const geometry = this.getGeometry()
       const rod = position?.rodId && geometry.rods.find((item) => String(item.id) === String(position.rodId))
       if (!rod && !isGroundPosition(position)) {
-        this.setData({ selectedFixtureId: '', highlightFixtureId: '' })
+        this.setData({ highlightFixtureId: '' })
+        this.selectQuick('')
         wx.showToast({ title: fixture.addressText + ' 尚未布置', icon: 'none' })
-        this.drawLayout()
         return
       }
+      this.selectQuick(id)
       this.setData({ selectedFixtureId: id, highlightFixtureId: id })
       if (rod) this._activeRodId = String(position.rodId)
       this.animateViewTo(layoutFixturePoint(geometry, rod, position))

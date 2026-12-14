@@ -11,7 +11,6 @@ function readLayoutViewportMetrics(wxApi, isLandscape, eventSize = {}) {
   const systemInfo = readInfo('getSystemInfoSync')
   const info = { ...systemInfo, ...windowInfo }
   const safeArea = info.safeArea && typeof info.safeArea === 'object' ? info.safeArea : {}
-  const safeInsets = info.safeAreaInsets && typeof info.safeAreaInsets === 'object' ? info.safeAreaInsets : {}
   const finitePositive = (value) => {
     const number = Number(value)
     return Number.isFinite(number) && number > 0 && number <= 10000 ? number : 0
@@ -55,11 +54,15 @@ function readLayoutViewportMetrics(wxApi, isLandscape, eventSize = {}) {
   const statusBarHeight = isLandscape && capsule && capsuleTop < rawStatusBarHeight
     ? capsuleTop
     : rawStatusBarHeight
-  const validSafeBottom = Number(safeArea.bottom)
-  const insetBottom = Number(safeInsets.bottom)
-  const safeBottom = Number.isFinite(validSafeBottom) && validSafeBottom > 0 && validSafeBottom <= windowHeight
-    ? windowHeight - validSafeBottom
-    : boundedNonnegative(insetBottom, windowHeight)
+  // WeChat may report the safe-area edge in screen coordinates on a shorter window.
+  const bottom = finitePositive(safeArea.bottom)
+  const screenHeight = finitePositive(windowInfo.screenHeight) || finitePositive(systemInfo.screenHeight)
+  const referenceHeight = bottom >= windowHeight && screenHeight ? screenHeight : windowHeight
+  const safeBottom = Math.min(windowHeight, Math.max(
+    bottom ? referenceHeight - bottom : 0,
+    finitePositive(windowInfo.safeAreaInsets?.bottom),
+    finitePositive(systemInfo.safeAreaInsets?.bottom),
+  ))
   const maxNavigationBody = Math.max(0, windowHeight - statusBarHeight)
   const requestedNavigationBody = capsule
     ? Math.max(44, capsuleBottom - statusBarHeight + 8)
@@ -79,17 +82,14 @@ function readLayoutViewportMetrics(wxApi, isLandscape, eventSize = {}) {
   const overlayAvailableHeight = Math.max(0, windowHeight - overlaySafeTop - safeBottom)
   const placementCardMaxHeight = Math.max(0, Math.min(600, windowHeight * .94, overlayAvailableHeight))
   const selectorHeight = isLandscape ? 0 : 44
-  const toolbarBaseHeight = isLandscape ? 58 : 62
-  const toolbarHeight = toolbarBaseHeight + safeBottom
-  const toolbarContentBottomPadding = 4 + safeBottom
-  const canvasShellHeight = Math.max(0, windowHeight - navigationHeight - selectorHeight - toolbarHeight)
+  const toolbarHeight = 62 + safeBottom
+  const canvasShellHeight = Math.max(0, windowHeight - navigationHeight - selectorHeight - 44 - toolbarHeight)
   return {
     windowWidth,
     windowHeight,
     statusBarHeight,
     navigationHeight,
     toolbarHeight,
-    toolbarContentBottomPadding,
     navTitleCenter,
     shareTop,
     shareRight,

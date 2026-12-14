@@ -16,9 +16,15 @@ for (const count of [100, 200]) {
     const first = main._calculationResult.fixtures[0]
     runtime.checkMain(main, first)
     const page = runtime.make('portrait')
+    assert.equal(page.data.quickChecked, 1, 'The canvas keeps verified marks before management opens')
+    assert.equal(page.data.quickPending.length, count)
+    assert.deepEqual(Object.keys(page.data.quickPending[0]).sort(), ['address', 'id'])
+    assert.equal(page.data.quickPending[0].id, first.stableId)
+    assert.equal(page.data.placementGroups.length, 0, 'Closed management defers its full fixture payload')
+    page.openCanvasManagement()
     const initial = page.data.placementGroups[0].fixtures
     assert.equal(initial.length, count)
-    assert.equal(initial[0].checked, true, 'Closed panel keeps verified marks')
+    assert.equal(initial[0].checked, true, 'Opening management restores verified marks')
     assert.deepEqual(Object.keys(initial[0]).sort(), chipFields)
     assert.equal(page._scheme.checksById[first.stableId].fingerprint, JSON.stringify(['TL-SL323', 2, 'A', 1, 2]))
     const layout = clone(page._layout)

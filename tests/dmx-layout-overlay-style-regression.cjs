@@ -243,7 +243,7 @@ function verifyStyleMatrix() {
 }
 
 function verifyOverlayMarkup() {
-  const stageCanvasCondition = 'wx:if="{{!layoutPanelVisible && !locateVisible && !placementVisible && !previewVisible && !isGeneratingImage && !exportCanvasActive}}"'
+  const stageCanvasCondition = 'wx:if="{{!quickPanel && !layoutPanelVisible && !locateVisible && !placementVisible && !previewVisible && !isGeneratingImage && !exportCanvasActive}}"'
   assertIncludes(pageWxml, stageCanvasCondition, 'Stage canvas must be removed while a blocking panel/export state is active')
   assert(/<canvas[^>]*id="dmxLayoutCanvas"/.test(pageWxml), 'The actual stage canvas element must exist')
   assert(/<view wx:if="\{\{placementVisible\}\}" class="overlay placement-overlay[^"]*"[^>]*bindtap="closePlacementPanel"/.test(pageWxml),

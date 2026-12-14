@@ -444,7 +444,113 @@ async function runCase(label, counts, groupNames = []) {
   }
 }
 
+function checkPlacementHighlights() {
+  const renderer = require('../pages/common/layout-renderer')
+  const model = require('../pages/common/layout-model')
+  const layout = model.createDefaultStageLayout('12', '8', (kind, index) => kind + '-' + index)
+  layout.positionsById = { a: { rodId: layout.internalRods[0].id, t: .5 }, b: { kind: 'ground', x: .6, y: .375 } }
+  const fixtures = ['a', 'b'].map((id, i) => ({
+    stableId: id, groupIndex: i, addressText: i ? 'A003' : 'A001', reportLabel: id, checked: !i,
+  }))
+  for (const apronDirection of ['top', 'bottom', 'left', 'right']) {
+    layout.apronDirection = apronDirection
+    const geometry = model.createStageGeometry(layout, 370, 620)
+    for (const theme of ['light', 'dark']) {
+      const snapshot = { layout, fixtures, geometry, theme: renderer.getCanvasTheme(theme) }
+      const plain = createRecordingContext()
+      renderer.renderStageDiagram(plain, snapshot)
+      for (const placementMode of ['', 'rod', 'ground']) {
+        const ctx = createRecordingContext()
+        const rodHitAreas = []
+        renderer.renderStageDiagram(ctx, snapshot, { placementMode, rodHitAreas })
+        assert.deepEqual(rodHitAreas.map(area => area.id).sort(), geometry.rods.map(rod => rod.id).sort())
+        assert(rodHitAreas.every(a => a.left < a.right && a.top < a.bottom))
+        const rails = ctx.calls.filter(c => c.op === 'setStrokeStyle' && c.args[0] === 'rgba(36,146,255,.32)')
+        assert.equal(rails.length, placementMode === 'rod' ? geometry.rods.length : 0)
+        const tint = theme === 'dark' ? '#112b43' : '#e6f3ff'
+        assert.equal(ctx.calls.some(c => c.op === 'setFillStyle' && c.args[0] === tint), placementMode === 'ground')
+        const horizontal = apronDirection === 'top' || apronDirection === 'bottom'
+        const seats = ctx.calls.filter(c => c.op === 'quadraticCurveTo')
+        const across = horizontal ? 0 : 1
+        const center = horizontal ? geometry.audience.x : geometry.audience.y
+        assert(seats.some(c => c.args[across] < center) && seats.some(c => c.args[across] > center),
+          apronDirection + ': seating should flank the central aisle')
+        assert(seats.every(c => Math.abs(c.args[across] - center) > 15), 'Keep the central aisle clear')
+        const noninteractive = createRecordingContext()
+        renderer.renderStageDiagram(noninteractive, snapshot, { placementMode })
+        assert.deepEqual(noninteractive.calls, plain.calls, 'Placement highlights must stay off noninteractive diagrams')
+      }
+    }
+  }
+}
+
+function checkPictureSymbols() {
+  const renderer = require('../pages/common/layout-renderer')
+  const model = require('../pages/common/layout-model')
+  const layout = model.createDefaultStageLayout()
+  const rod = layout.internalRods[0]
+  layout.positionsById = {
+    a: { rodId: rod.id, t: .25 }, b: { kind: 'ground', x: .3, y: .375 },
+    c: { rodId: rod.id, t: .75 }, d: { kind: 'ground', x: .7, y: .625 },
+  }
+  const fixtures = ['LED PAR', '摇头灯', '平板柔光灯', '成像灯'].map((groupName, groupIndex) => ({
+    stableId: 'abcd'[groupIndex], groupName, groupIndex, addressText: 'A00' + (2 * groupIndex + 1),
+  }))
+  // The legend draws at a different size. Compare operation order and paint colors independently of scale.
+  const signature = calls => calls.map(({ op, args }) => op.endsWith('Style') ? op + ':' + args[0] : op).join('|')
+  for (const theme of ['light', 'dark']) {
+    const snapshot = { layout, fixtures, theme: renderer.getCanvasTheme(theme) }
+    const [page] = renderer.buildLightingExportPages(snapshot, { includeFixtureLegend: true })
+    const geometry = model.createStageGeometry(layout, page.diagramWidth, page.diagramHeight)
+    const canvas = createRecordingContext()
+    renderer.renderStageDiagram(canvas, { ...snapshot, geometry }, { rodHitAreas: [], view: { s: 1, x: page.diagramX, y: page.diagramTop } })
+    const picture = createRecordingContext()
+    renderer.renderLightingExportPage(picture, snapshot, page, theme)
+    const marked = createRecordingContext()
+    renderer.renderLightingExportPage(marked, {
+      ...snapshot, fixtures: fixtures.map(f => ({ ...f, checked: true })),
+      selectedRodId: rod.id, selectedFixtureId: 'a', highlightFixtureId: 'b', draggingFixtureId: 'a',
+    }, page, theme)
+    assert.deepEqual(marked.calls, picture.calls, 'Export must omit all selection, drag and check indicators')
+    const title = picture.calls.findIndex(call => call.text === '灯具图例')
+    assert(title > 0)
+    const diagram = picture.calls.slice(0, title)
+    assert(diagram.filter(c => c.op === 'quadraticCurveTo').length > 2, 'PNG should retain auditorium seating')
+    const icons = new Set()
+    const canvasOps = signature(canvas.calls), pictureOps = signature(diagram)
+    let start = title + 1
+    for (const fixture of fixtures) {
+      const address = (layout.positionsById[fixture.stableId].kind === 'ground' ? '地 · ' : '') + fixture.addressText
+      assert(diagram.some(call => call.text === address))
+      const end = picture.calls.findIndex((call, i) => i >= start && call.text?.includes(fixture.groupName))
+      assert(end > start)
+      const icon = signature(picture.calls.slice(start, end - 2))
+      const color = renderer.LAYOUT_GROUP_COLORS[fixture.groupIndex % renderer.LAYOUT_GROUP_COLORS.length]
+      assert(icon.includes(color))
+      assert(canvasOps.includes(icon), 'Canvas and legend disagree for ' + fixture.groupName)
+      assert(pictureOps.includes(icon), 'Export and legend disagree for ' + fixture.groupName)
+      icons.add(icon.replaceAll(color, 'group'))
+      start = end + 1
+    }
+    assert.equal(icons.size, fixtures.length, 'Different fixture types need distinct shapes')
+    const { x1, y1 } = geometry.rods[0]
+    const rail = calls => calls.filter(c => ['moveTo', 'arc'].includes(c.op)
+      && c.args[0] === x1 + page.diagramX && Math.abs(c.args[1] - y1 - page.diagramTop) < 1)
+    const layers = rail(canvas.calls)
+    assert(layers.filter(c => c.op === 'moveTo').length > 1, 'Metal rails need layered strokes')
+    assert(layers.filter(c => c.op === 'arc').length > 1, 'End caps need concentric layers')
+    assert.deepEqual(rail(diagram), layers)
+    const report = createRecordingContext()
+    const labeled = { ...snapshot, fixtures: fixtures.map(f => ({ ...f, reportLabel: f.stableId })) }
+    renderer.renderLightingReportPage(report, labeled, renderer.buildLightingReportPages(labeled)[0], theme)
+    assert(report.calls.some(c => c.text === 'a'))
+    assert(!report.calls.some(c => c.text === 'A001' || c.text === '灯具图例'))
+  }
+}
+
 async function main() {
+  checkPictureSymbols()
+  checkPlacementHighlights()
   const empty = runEmptyDiagramHeightCase()
   const small = await runCase('small', [4, 4])
   const single = await runCase('single', [1])

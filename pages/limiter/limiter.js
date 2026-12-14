@@ -1,6 +1,6 @@
 const { createLimiterProjectData, createLimiterProjectMethods } = require('./limiter-project')
 const resultActionMethods = require('../common/result-actions')
-const { openBasis, productDetailAfterClose } = require('../common/tool-links')
+const { productDetailAfterClose } = require('../common/tool-links')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishLimiterModuleLoad = startMeasurement('限幅器/脚本加载')
 const { amplifiers, speakers } = require('../../data/equipment')
@@ -228,6 +228,12 @@ function resultView(state) {
       ? '请按计算结果提示检查当前配置。' : calculated.missingMessage,
     canReset: INPUT_FIELDS.some((field) => inputValue(state, field) != null),
   }
+  if (valid) {
+    const { amplifierRatedPower: amp, totalRatedPower: speaker } = result
+    fields.ampLimited = amp < speaker
+    fields.samePower = amp === speaker
+    fields.limitPercent = Math.min(amp, speaker) / Math.max(amp, speaker) * 100
+  }
   return fields
 }
 
@@ -269,10 +275,15 @@ const limiterProjectMethods = createLimiterProjectMethods({
 
 Page({
   ...resultActionMethods,
-  openBasis,
+  toggleResultNotes() {
+    this.hideResultActions()
+    vibrate('light')
+    this.setData({ notesExpanded: !this.data.notesExpanded })
+  },
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
+    notesExpanded: false,
     selectedAmplifier: null, selectedSpeaker: null,
     counts: [1, 2, 3, 4],
     wirings: [{ value: 'parallel', label: '并联' }, { value: 'series', label: '串联' }],
@@ -370,7 +381,6 @@ Page({
   },
 
   onShow() {
-    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     if (this.data.projectSheetVisible) this.resetProjectKeyboardState({ captureBaseline: true })
@@ -1205,6 +1215,7 @@ Page({
     cancelResultReportGeneration(this)
     this.resultReportSignature = ''
     const empty = {
+      notesExpanded: false,
       amplifierIndex: -1, speakerIndex: -1, countIndex: -1, wiringIndex: -1,
       modeIndex: -1, sensitivityIndex: -1, highPassFrequencyIndex: -1,
       selectedAmplifier: null, selectedSpeaker: null, activeGroup: 'device',

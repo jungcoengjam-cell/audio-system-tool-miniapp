@@ -3,12 +3,14 @@ markToolLoadStage?.('/pages/products/library', 'module')
 const { vibrate } = require('../../utils/haptics')
 const finishLibraryModuleLoad = startMeasurement('产品资料库/脚本加载')
 const { PRODUCT_COUNTS } = require('../../data/app-meta')
+const { getFixtureVisual } = require('../common/fixture-visual')
 const {
   ALL_CATEGORY,
   buildProductComparison,
   filterProducts,
   getCategories,
   getProductFilters,
+  getProduct,
   getRecentProducts,
 } = require('./utils/products')
 
@@ -17,18 +19,22 @@ const SEARCH_REFRESH_DELAY = 140
 
 function decorateProducts(products, selectedModels) {
   const selectedSet = new Set(selectedModels)
-  return products.map((item) => ({
-    model: item.model,
-    category: item.category,
-    meta: item.meta,
-    statusLabel: item.statusLabel,
-    statusKey: item.statusKey,
-    abilityLabels: item.abilityLabels,
-    verifiedType: item.verifiedType,
-    crossReferenceMatched: Boolean(item.crossReferenceMatched),
-    crossReferenceHint: item.crossReferenceHint || '',
-    compareSelected: selectedSet.has(item.model),
-  }))
+  return products.map((item) => {
+    const light = item.type === 'lighting' ? getProduct('lighting', item.model) : null
+    return {
+      ...(light?.categoryKey === 'fixture' ? getFixtureVisual(light) : {}),
+      model: item.model,
+      category: item.category,
+      meta: item.meta,
+      statusLabel: item.statusLabel,
+      statusKey: item.statusKey,
+      abilityLabels: item.abilityLabels,
+      verifiedType: item.verifiedType,
+      crossReferenceMatched: Boolean(item.crossReferenceMatched),
+      crossReferenceHint: item.crossReferenceHint || '',
+      compareSelected: selectedSet.has(item.model),
+    }
+  })
 }
 
 function decorateRecentProducts(products) {

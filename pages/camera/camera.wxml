@@ -64,7 +64,7 @@
           <view class="input-section input-section-first">
             <view wx:if="{{legacyCustomUnsupported}}" class="camera-legacy-input-note">旧自定义配置未加载；先选择库内型号。</view>
             <view wx:else class="field">
-              <view class="tool-basis-heading"><view class="field-label">摄像机型号</view><view class="tool-basis-link" role="button" data-tool="camera" catchtap="openBasis">计算依据</view></view>
+              <view class="field-label">摄像机型号</view>
               <view id="cameraModelPicker" class="picker-value equipment-value" bindtap="openCameraSelector">
                 <view class="equipment-info">
                   <view class="equipment-model">{{selectedCamera.model}}</view>

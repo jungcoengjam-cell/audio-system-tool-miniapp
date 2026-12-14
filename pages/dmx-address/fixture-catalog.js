@@ -1,6 +1,7 @@
 const FIXTURE_SEARCH_LIMIT = 36
 const ALL_FIXTURE_CATEGORIES = '全部'
 const { findModelAliasMatches, formatModelAliasMatches } = require('../../utils/model-alias-search')
+const { getFixtureVisual } = require('../common/fixture-visual')
 
 function getFixtureCategory(name = '') {
 if (/烟机|雾机|雪花机|泡泡机|火花机|水雾机/.test(name)) return '舞台特效'
@@ -11,12 +12,12 @@ if (/PAR灯|帕灯|染色灯|观众灯|天地排|天幕灯/.test(name)) return '
 return '效果灯'
 }
 
-function createFixtureCatalog(dmxFixtures, { getFixtureDisplayName, getFixtureSpriteIndex }) {
+function createFixtureCatalog(dmxFixtures, { getFixtureDisplayName }) {
 const FIXTURE_SEARCH_ROWS = dmxFixtures.map((fixture) => ({
 model: fixture.model,
 name: fixture.name,
 primaryName: getFixtureDisplayName(fixture),
-spriteOffset: `${-(getFixtureSpriteIndex(fixture) * 100 / 3)}%`,
+...getFixtureVisual(fixture),
 category: getFixtureCategory(fixture.name),
 modeText: fixture.channelModes.map((mode) => `${mode} CH`).join(' / '),
 searchText: `${fixture.model} ${fixture.name}`.toLowerCase(),

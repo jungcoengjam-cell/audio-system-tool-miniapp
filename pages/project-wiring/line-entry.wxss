@@ -1,0 +1,102 @@
+.workspace-editor-sheet .workspace-editor-section {
+  box-sizing: border-box;
+  margin-bottom: 10px;
+  padding: 14px 12px;
+  border: 0;
+  border-radius: 15px;
+  background: var(--workspace-surface);
+}
+.workspace-editor-sheet .workspace-control,
+.workspace-editor-sheet .workspace-step-input {
+  background: var(--workspace-bg);
+  border-color: transparent;
+  border-radius: 10px;
+}
+.workspace-editor-sheet .workspace-control-error { border-color: var(--theme-danger); }
+.workspace-editor-sheet .workspace-pair-fields .workspace-control {
+  font-family: monospace;
+  font-weight: 600;
+}
+.entry-title,
+.wiring-page button.entry-title,
+.entry-ports .workspace-port-labels,
+.entry-ports .workspace-field-label,
+.entry-preview .workspace-section-heading {
+  color: var(--workspace-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.entry-title,
+.wiring-page button.entry-title,
+.entry-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.workspace-editor-sheet .entry-cable { padding-top: 6px; padding-bottom: 6px; }
+.entry-cable .workspace-notes { margin-bottom: 8px; }
+.entry-muted,
+.entry-index,
+.entry-summary text:first-child {
+  color: var(--workspace-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.entry-ports .workspace-port-labels { margin-top: 0; }
+.entry-ports .workspace-port-labels-removable { padding-left: 22px; }
+.entry-index { flex: 0 0 22px; }
+.entry-review-hint { margin-bottom: 8px; line-height: 1.45; }
+.entry-preview { margin-bottom: 8px; }
+.entry-route-warning {
+  flex: none;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--theme-warning-soft);
+  color: var(--theme-warning);
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.entry-ports .workspace-stepper-row {
+  min-height: 44px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  gap: 6px;
+  border-top: 1px solid var(--workspace-border);
+}
+.entry-ports .workspace-stepper { flex: none; border: 0; border-radius: 10px; }
+.entry-ports .workspace-step-input { width: 46px; border-radius: 0; }
+.entry-preview,
+.entry-actions {
+  margin-top: 10px;
+  border-top: 1px solid var(--workspace-border);
+}
+.entry-summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  line-height: 1.5;
+}
+.entry-summary text:nth-child(even) {
+  flex: 1;
+  min-width: 0;
+  font: 600 15px/1.4 monospace;
+  text-align: center;
+  word-break: break-all;
+}
+.entry-summary text:nth-child(3) { color: var(--workspace-muted); }
+.entry-actions { margin-bottom: -10px; }
+.wiring-page .entry-actions button.workspace-text-button,
+.wiring-page .entry-preview button.workspace-text-button { font-size: 14px; font-weight: 500; }
+.workspace-editor-sheet .workspace-status { margin-top: 10px; }
+.workspace-continuous-sheet .workspace-stepper { flex: none; }
+.workspace-continuous-sheet .workspace-stepper-row .workspace-field-label { font-size: 14px; }
+@media (max-width: 350px) {
+  .workspace-editor-sheet .workspace-editor-section { padding-right: 8px; padding-left: 8px; }
+  .workspace-editor-sheet .workspace-control { padding-right: 6px; padding-left: 6px; }
+  .workspace-editor-sheet .workspace-length-control .workspace-control { padding-right: 24px; }
+  .wiring-page .entry-actions button.workspace-text-button { font-size: 13px; }
+  .workspace-continuous-sheet .workspace-step-input { width: 44px; }
+}

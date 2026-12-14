@@ -60,6 +60,7 @@ function buildWorkspace(value, { normalized = false } = {}) {
   if (finishNormalize) finishNormalize({ lineCount: schedule.lines.length, deviceCount: sourceDevices.length })
   const finishModel = profilingEnabled ? startMeasurement('D1.workspace.model-build') : null
   const { devices, deviceMap } = buildWiringDevices(sourceDevices, schedule.lines)
+  const locations = new Map(devices.map((device) => [device.key, new Set()]))
   const groups = []
   const groupMap = new Map()
   const lines = schedule.lines.map((line) => {
@@ -77,10 +78,13 @@ function buildWorkspace(value, { normalized = false } = {}) {
       const device = deviceMap.get(key)
       if (device) device.lineCount += 1
     })
+    if (fromLocation) locations.get(fromDeviceKey)?.add(fromLocation)
+    if (toLocation) locations.get(toDeviceKey)?.add(toLocation)
     const fromDeviceLabel = from.choiceLabel || from.name
     const toDeviceLabel = to.choiceLabel || to.name
     const item = {
       ...line,
+      fromDeviceKey, toDeviceKey,
       displayNumber: 0,
       circleLabel: '',
       directionKey,
@@ -146,6 +150,7 @@ function buildWorkspace(value, { normalized = false } = {}) {
     group.lineCount += 1
     return item
   })
+  devices.forEach((device) => { device.locationLabel = [...locations.get(device.key)].join('、') })
   groups.forEach((group) => {
     let displayNumber = 1
     group.directions.forEach((direction) => {

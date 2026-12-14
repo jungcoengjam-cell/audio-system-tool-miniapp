@@ -59,7 +59,6 @@
               </view>
               <view class="note-line"><text>会议门槛</text><text>一级 ≥ 98 dB · 二级 ≥ 95 dB</text></view>
               <view class="note-line" wx:if="{{result.speakerCount > 1}}"><text>单只 {{result.singleSelectedSpl}} dB SPL</text><text>数量翻倍约增 {{result.summationMode === 'coherent' ? 6 : 3}} dB</text></view>
-              <view class="tool-basis-link" role="button" data-tool="spl" catchtap="openBasis">计算依据</view>
             </view>
           </view>
         </view>

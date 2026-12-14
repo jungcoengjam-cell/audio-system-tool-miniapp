@@ -76,7 +76,7 @@ function createWorkspaceInteractionMethods(runtime) {
     workspaceActionControl(event) {
       const data = dataset(event)
       if (data.actionType === 'connect') return 'connect'
-      if (data.actionType === 'rename-device') return 'device'
+      if (data.actionType === 'related' || data.actionType === 'rename-device') return 'device'
       if (data.deleteType === 'device') return 'delete-device'
       if (data.deleteType === 'line') return 'delete-line'
       if (data.deleteType === 'group') return 'delete-group'
@@ -85,7 +85,7 @@ function createWorkspaceInteractionMethods(runtime) {
 
     workspaceActionRowKey(event) {
       const data = dataset(event)
-      const type = data.deleteType || (data.actionType === 'connect' || data.actionType === 'rename-device' ? 'device' : '')
+      const type = data.deleteType || (data.actionType === 'connect' || data.actionType === 'related' || data.actionType === 'rename-device' ? 'device' : '')
       const id = text(data.id)
       return type && id ? `${type}:${id}` : ''
     },
@@ -96,7 +96,7 @@ function createWorkspaceInteractionMethods(runtime) {
       if (!id || !this._workspace) return false
       if (data.deleteType === 'line') return this._workspace.groups.some((group) => group.lines.some((line) => line.id === id))
       if (data.deleteType === 'group') return this._workspace.groups.some((group) => group.key === id)
-      if (data.actionType === 'rename-device' || data.actionType === 'connect' || data.deleteType === 'device') {
+      if (data.actionType === 'related' || data.actionType === 'rename-device' || data.actionType === 'connect' || data.deleteType === 'device') {
         const matches = this._workspace.devices.filter((device) => device.id === id)
         const key = text(data.deviceKey)
         if (key) return matches.some((device) => device.key === key)

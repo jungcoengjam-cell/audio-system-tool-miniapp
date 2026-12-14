@@ -35,7 +35,7 @@ function createDmxSheetLifecycleMethods(runtime) {
       }
       if (key === 'fixtureChannelGuide') {
         const guide = data.fixtureChannelGuide
-        return guide ? `${guide.model || ''}:${guide.actualRangeText || ''}:${guide.channelCount || ''}` : ''
+        return guide ? `${guide.model}:${guide.channelCount}` : ''
       }
       if (key === 'resultReportPreview') {
         return `${Number(Boolean(data.resultReportPreviewVisible))}:${String(data.resultReportImagePath || '')}:${Number(this.resultReportRevision) || 0}`

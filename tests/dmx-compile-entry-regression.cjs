@@ -77,7 +77,34 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // 2026-12-12 DMX list typography and the shared player stylesheet imported by app.wxss.
 // Restoring the two previous stylesheets reproduces the previous digest for all 16 traces.
 // Previous frozen digest: 6a4a4d0eb6c4d7280acfdc10b50364b5137011b9c5af35554efcbe031e310f85
-const FROZEN_TRACE_SHA256 = '831477e3c317ef38f5b8bd1b778c3a2a8d600ed132bf0e4a8cb0819fc306a460'
+// The group-card and channel-guide update changes only the address page WXML/WXSS hashes.
+// Previous digest: 831477e3c317ef38f5b8bd1b778c3a2a8d600ed132bf0e4a8cb0819fc306a460
+// Resetting the range detail scroll position changes only the address page WXML hash.
+// Previous digest: b83fa5a598e8e51e5e062879ab94ebe0330bdb5012aff34d3228179ee1647a0a
+// Restricting swipe handling to the header and restoring ordinary scrolling changed only the address WXML/WXSS.
+// Previous digest: 9452f530abeb767a1317f8505e6d9f9f8901d7a0973a6e65bba40550092eb9f1
+// Keeping the guide and its channel list stationary changes only the address page WXML/WXSS.
+// Previous digest: 515f2d066201a4ee2860a698fbfd1102f59c372a8b897d86e69d682391d8f31b
+// Read-only two-column channel ranges change only the address page WXML/WXSS hashes.
+// Previous digest: 554ce7176770e6e80dc62c7a1b744a4b7587c91732a6628f8a5835f224ce6b1c
+// The guide header's icon-only return action changes only the address WXML/WXSS in all 16 traces.
+// Previous digest: 70717e2927a596161ece87314ca7df6b1651f840628fa10ad7aaf65c5881eef2
+// Backdrop dismissal and sliding address/guide panes change only the address page WXML/WXSS.
+// Previous digest: 129add8a63b4096016d7be66c796d5b79c8a99f05bf70268d6be24a32e849139
+// Restoring the previous layout WXML/WXSS removes both quick includes and imports
+// and reproduces digest 0f17353289809c9d6b3e049d330b9cd858fbaba4d486418e8845bc717956b065.
+// Single-canvas dock and rod management replace the separate quick board.
+// Previous digest: ada2e4c0c8c29f041b1b666154ad34d8610a2cb20bb45a6dda3705c02277fff3
+// Compact address markup, imported quick panel template and disabled undo colors.
+// The placement drawer now separates viewing, rod placement and ground placement.
+// Previous digest: a997330274c6824339afbbd08868bb2a787ddb8bd0d9d7e6d1c73bea39d7ad2f
+// Raised dock clips the native surface while retaining the full stage coordinate space.
+// Both dock picker arrows are positioned independently of wrapping text.
+// Address footer prioritizes the layout after addressing. Stage dock reserves the bottom safe area.
+// Previous digest: 779257b0ea228218e239c28b98e1cd564b160a6b4624eda6e57997cf616a4312
+// Fixture thumbnails use the shared sheet and offset in the address and layout previews.
+// Previous digest: a0e75f1e5cfba1ea7298528a11bfa6d0056eb022876d22c5740a9198c57a4f2b
+const FROZEN_TRACE_SHA256 = 'fef23ed34cc54680feadc324f8adaacf40aab49665172a9478ad7cb082d1013d'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'
@@ -271,10 +298,10 @@ function normalizeApprovedDevicePickerCompileInput(trace) {
   assert.equal(occurrences, 1, 'DMX compiler input must include one shared picker stylesheet')
   assert.equal(args.slice(3).filter((file) => file === toolUiTokensStyle).length, 1,
     'DMX compiler input must include one approved shared token stylesheet')
-  assert.equal(args[2], '9', 'compiler input count includes shared tool tokens and player controls')
-  assert.equal(args[6], sharedPickerStyle,
+  assert.equal(args[2], '11', 'compiler input count includes both quick layout stylesheets')
+  assert.equal(args[8], sharedPickerStyle,
     'shared picker stylesheet must follow the page theme stylesheet in compiler inputs')
-  assert.equal(args[7], toolUiTokensStyle,
+  assert.equal(args[9], toolUiTokensStyle,
     'shared token stylesheet must follow the shared picker stylesheet in compiler inputs')
   assert.ok(Object.hasOwn(trace.summary.sources, sharedPickerStyle),
     'compiler summary must record the shared picker stylesheet source hash')
@@ -285,7 +312,7 @@ function normalizeApprovedDevicePickerCompileInput(trace) {
 
   const normalizedTrace = JSON.parse(JSON.stringify(trace))
   const normalizedArgs = normalizedTrace.summary.results[1].args
-  normalizedArgs.splice(6, 1)
+  normalizedArgs.splice(8, 1)
   normalizedArgs[2] = String(normalizedArgs.length - 3)
   normalizedTrace.spawnCalls[1].args = normalizedArgs.slice()
   delete normalizedTrace.summary.sources[sharedPickerStyle]
@@ -330,37 +357,17 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
   }
 
   if (relativePath === 'pages/dmx-address/dmx-address.wxml') {
-    // 校验新增的灯具分页文案与事件后，沿用原编译入口摘要检查其他输入。
+    source = source.replace(/^\t+/gm, tabs => '  '.repeat(tabs.length))
+    // 首页、四列首地址及双列通道表直接纳入编译摘要，保留独立的分页与弹窗检查。
     replaceExactlyOnce('已展示 {{fixtureSearchResults.length}} / {{fixtureSearchTotal}} 款灯具', '{{fixtureSearchTotal}} 款灯具')
     replaceExactlyOnce(' bindscrolltolower="loadMoreFixtures"', '')
-    const layoutEntry = '<view class="layout-entry" bindtap="openFixtureLayout"><view class="layout-entry-icon"><view class="layout-map-panel layout-map-left"></view><view class="layout-map-panel layout-map-middle"></view><view class="layout-map-panel layout-map-right"></view></view><text class="layout-entry-title">灯位图</text><text class="layout-entry-arrow">›</text></view>'
-    replaceExactlyOnce(
-      `    </view>\n  </scroll-view>\n\n  <view class="layout-footer">${layoutEntry}</view>\n`,
-      `      ${layoutEntry}\n    </view>\n  </scroll-view>\n`,
-    )
-    replaceExactlyOnce(
-      `aria-label="{{chip.addressText}}{{chip.checked ? ' 地址已设置' : ''}}{{chip.previewOverflow ? '，后面还有更多地址' : ''}}"><text class="address-chip-preview-label">{{chip.addressText}}</text>`,
-      `aria-label="{{chip.addressText}}{{chip.checked ? ' 地址已设置' : ''}}"><text wx:if="{{chip.previewOverflow}}" class="address-chip-preview-label"><text wx:for="{{chip.previewAddressCharacters}}" wx:for-item="character" wx:key="id" style="color: {{character.color}};">{{character.value}}</text></text><text wx:else class="address-chip-preview-label">{{chip.addressText}}</text>`,
-    )
     replaceExactlyOnce(
       '<text wx:if="{{fixture.aliasMatch}}" class="fixture-result-alias">对照型号：{{fixture.aliasMatch}}</text>',
       '',
     )
     replaceExactlyOnce(
-      `                <view wx:if="{{allocationMode == 'manual'}}" class="fixture-control-row" data-gesture-ignore="true">\n                  <text class="fixture-control-label" data-gesture-ignore="true">起排域</text>\n                  <picker class="fixture-control-picker" mode="selector" range="{{universeOptions}}" value="{{group.targetUniverseIndex}}" data-index="{{groupIndex}}" data-gesture-ignore="true" aria-label="灯组起排域" bindchange="onGroupUniverseChange"><view class="fixture-control-box" data-gesture-ignore="true">{{group.targetUniverse}}域<text class="select-chevron" data-gesture-ignore="true">⌄</text></view></picker>\n                </view>\n`,
-      '',
-    )
-    replaceExactlyOnce(
       `      <view wx:if="{{pendingChange.kind == 'allocationMode' && pendingChange.universeGroups.length}}" class="pending-universe-list">\n        <view wx:for="{{pendingChange.universeGroups}}" wx:for-item="item" wx:key="groupIndex" class="pending-universe-row" data-gesture-ignore="true">\n          <text class="pending-universe-name" data-gesture-ignore="true">{{item.name}}</text>\n          <picker class="pending-universe-picker" mode="selector" range="{{universeOptions}}" value="{{item.targetUniverseIndex}}" data-index="{{item.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingUniverseChange"><view class="pending-picker" data-gesture-ignore="true">{{item.targetUniverse}}域<text data-gesture-ignore="true">⌄</text></view></picker>\n        </view>\n      </view>\n`,
       '',
-    )
-    replaceExactlyOnce(
-      `      <view wx:if="{{pendingChange.kind == 'groupUniverse'}}" class="pending-universe-list">\n        <view class="pending-universe-row" data-gesture-ignore="true">\n          <text class="pending-universe-name" data-gesture-ignore="true">起排域</text>\n          <picker class="pending-universe-picker" mode="selector" range="{{universeOptions}}" value="{{pendingChange.targetUniverseIndex}}" data-index="{{pendingChange.groupIndex}}" data-gesture-ignore="true" bindchange="onPendingUniverseChange"><view class="pending-picker" data-gesture-ignore="true">{{pendingChange.targetUniverse}}域<text data-gesture-ignore="true">⌄</text></view></picker>\n        </view>\n      </view>\n`,
-      '',
-    )
-    replaceExactlyOnce(
-      '<view wx:if="{{pendingChange.kind != \'groupUniverse\' && pendingChange.groupIndex >= 0}}" class="pending-fields">',
-      '<view wx:if="{{pendingChange.groupIndex >= 0}}" class="pending-fields">',
     )
     replaceExactlyOnce('      <block wx:if="{{pendingChange.showEffectPreview}}">\n', '')
     replaceExactlyOnce('      </block>\n      <view wx:if="{{pendingChange.error}}" class="pending-error">{{pendingChange.error}}</view>\n      </block>\n      </scroll-view>',
@@ -382,23 +389,7 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
       '<view class="sheet-dismiss" bindtap="onUserCloseSaveProjectDialog">完成</view>',
     )
   } else if (relativePath === 'pages/dmx-address/dmx-address.wxss') {
-    replaceExactlyOnce(
-      '.page-content{box-sizing:border-box;width:100%;padding:0 var(--tool-gutter) 12px}',
-      '.page-content{box-sizing:border-box;width:100%;padding:0 var(--tool-gutter) calc(28px + env(safe-area-inset-bottom))}',
-    )
-    replaceExactlyOnce(
-      '.layout-footer{box-sizing:border-box;width:100%;flex-shrink:0;padding:8px var(--tool-gutter) calc(8px + env(safe-area-inset-bottom));background:var(--page-bg)}\n',
-      '',
-    )
-    replaceExactlyOnce(
-      '.layout-entry{display:flex;box-sizing:border-box;width:100%;min-height:48px;margin:0;padding:0 13px;align-items:center;gap:14px;border:1px solid var(--theme-divider);border-radius:var(--tool-list-radius);background:var(--theme-surface);color:var(--theme-text);font-size:16px;font-weight:600}',
-      '.layout-entry{display:flex;box-sizing:border-box;min-height:56px;margin-top:11px;padding:0 13px;align-items:center;gap:14px;border:1px solid var(--theme-divider);border-radius:var(--tool-list-radius);background:var(--theme-surface);color:var(--theme-text);font-size:16px;font-weight:600}',
-    )
     replaceExactlyOnce('  .layout-footer{padding-right:12px;padding-left:12px}\n', '')
-    replaceExactlyOnce(
-      '.address-chip-preview.address-chip-overflow{background:linear-gradient(to right,var(--group-tint),transparent)}\n.address-chip-overflow .address-chip-preview-label{opacity:.52}\n',
-      '',
-    )
     replaceExactlyOnce(
       '.fixture-control-row{display:grid;height:var(--tool-inline-height);min-height:var(--tool-inline-height);grid-template-columns:36px minmax(0,1fr);align-items:center;gap:4px}\n',
       '.fixture-control-row{display:grid;height:var(--tool-inline-height);min-height:var(--tool-inline-height);grid-template-columns:28px minmax(0,1fr);align-items:center;gap:4px}\n',
@@ -429,6 +420,7 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
       '',
     )
   } else if (relativePath === 'pages/dmx-layout/dmx-layout.wxml') {
+    source = source.replace(/^\t+/gm, tabs => '  '.repeat(tabs.length))
     const start = source.indexOf('  <view wx:if="{{locateVisible}}" class="overlay locate-overlay ')
     const end = source.indexOf('  <view wx:if="{{placementVisible}}" class="overlay placement-overlay ')
     assert(start >= 0 && end > start && !source.includes('bindtap="openLocatePanel"'),
@@ -437,12 +429,12 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
     assert(locator.includes('bindtap="closeLocatePanel"') && locator.includes('bindconfirm="searchFixture"')
       && locator.includes('data-fixture-id="{{item.id}}" bindtap="onLocateResultTap"'),
     'the locator must close, search and select the fixture by stable ID')
-    assert.equal(crypto.createHash('sha256').update(locator).digest('hex'),
+    assert.equal(crypto.createHash('sha256').update(locator.replace('<view class="sheet-handle"/>', '<view class="sheet-handle"></view>')).digest('hex'),
       '6c34a67bcedbc4889c01f8534a04201562d710eae693f6a246a9f3a7a25db956',
       'project locator markup changed outside the approved 6.0.9 panel')
     replaceExactlyOnce(locator, '')
     replaceExactlyOnce(
-      '<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">\n            <view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"></view>\n',
+      '<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">\n            <view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"/>\n',
       '<view wx:for="{{placementGroups}}" wx:key="id" class="fixture-group">\n',
     )
     replaceExactlyOnce(
@@ -481,13 +473,6 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
     )
     replaceExactlyOnce(
       '\n.export-heading button.sheet-close.panel-close-control{box-sizing:border-box;display:flex;flex:0 0 44px;width:44px;min-width:44px;max-width:44px;height:44px;min-height:44px;max-height:44px;margin:0;padding:0;align-items:center;justify-content:center;border:0;border-radius:50%;background:var(--theme-panel-close-bg);color:var(--theme-panel-close-color);font-size:0;line-height:1}\n',
-      '',
-    )
-  } else if (relativePath === 'styles/tool-ui-tokens.wxss') {
-    replaceExactlyOnce(
-      '.tool-basis-link{display:flex;box-sizing:border-box;flex:none;width:fit-content;min-height:44px;margin-left:auto;padding-left:8px;align-items:center;justify-content:flex-end;color:var(--theme-accent-text);font-size:13px;font-weight:500;line-height:1.35;white-space:nowrap}\n'
-      + '.tool-basis-heading{display:flex;margin-top:-8px;align-items:center;justify-content:space-between}\n'
-      + '.tool-basis-heading .field-label,.tool-basis-heading .section-label{margin-bottom:0}\n',
       '',
     )
   } else if (relativePath === 'app.wxss') {
@@ -749,18 +734,24 @@ function verifyTrace(trace) {
   assert.equal(wcsc.exe, path.join(expectedBinaryDirectory, 'wcsc.exe'))
   assert.deepEqual(wcsc.args.slice(0, 3), ['-js', '-pc', String(wcsc.args.length - 3)])
   assert.equal(Number(wcsc.args[2]), wcsc.args.length - 3)
-  assert.equal(wcsc.args[2], '9', 'compiler includes shared picker, tool tokens and player controls')
+  assert.equal(wcsc.args[2], '11', 'compiler includes shared styles and both quick layout stylesheets')
+  for (const partial of ['quick-board', 'quick-panels']) {
+    for (const [command, extension] of [[wcc, 'wxml'], [wcsc, 'wxss']]) {
+      const source = `pages/dmx-layout/${partial}.${extension}`
+      assert.equal(command.args.slice(3).filter(file => file === source).length, 1, source)
+    }
+  }
   assert.equal(wcsc.args.slice(3).filter(file => file === 'styles/result-actions.wxss').length, 1)
   const toolUiTokensStyle = 'styles/tool-ui-tokens.wxss'
   assert.equal(wcsc.args.slice(3).filter((file) => file === toolUiTokensStyle).length, 1,
     'DMX compiler must include exactly one shared token stylesheet')
-  assert.equal(wcsc.args[7], toolUiTokensStyle,
+  assert.equal(wcsc.args[9], toolUiTokensStyle,
     'shared token stylesheet must follow the shared picker stylesheet')
   assert.ok(Object.hasOwn(summary.sources, toolUiTokensStyle),
     'compiler summary must record the shared token stylesheet source hash')
   assert.equal(wcsc.args.slice(3).filter((file) => file === 'styles/device-picker-shared.wxss').length, 1,
     'DMX compiler must include exactly one shared picker stylesheet')
-  assert.equal(wcsc.args[6], 'styles/device-picker-shared.wxss',
+  assert.equal(wcsc.args[8], 'styles/device-picker-shared.wxss',
     'shared picker stylesheet must follow the page theme stylesheet')
   assert.ok(wcc.args.length > 3)
   assert.ok(wcsc.args.length > 3)

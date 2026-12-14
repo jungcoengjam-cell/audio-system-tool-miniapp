@@ -615,7 +615,7 @@ const pageDefinition = {
       canRetry: false,
       lineCount: 0,
       statusCounts: { pending: 0, connected: 0, checked: 0 },
-      searchText: '',
+      searchText: '', otherTabSearch: '', uncheckedOnly: false, relatedDeviceKey: '', relatedDeviceName: '',
       reportImages: [],
       reportImagePath: '',
       reportPageIndex: 0,

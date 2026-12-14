@@ -176,11 +176,9 @@ function modalOpacity(themeSource, selector, reducedMotion) {
     expect(animation === 'none!important', selector + ' must honor reduced-motion animation suppression')
     return opacityFor(themeSource, selector)
   }
-  const normalSource = withoutCssBlock(themeSource, '@media (prefers-reduced-motion: reduce)')
-  const normalAnimation = finalPropertiesFor(normalSource, selector, ['animation']).animation
-  expect(normalAnimation, selector + ' must have its normal modal animation')
-  const animationName = normalAnimation.trim().split(/\s+/)[0]
-  return endKeyframeOpacity(normalSource, animationName)
+  expect(animation, selector + ' must have its normal modal animation')
+  const animationName = animation.trim().split(/\s+/)[0]
+  return endKeyframeOpacity(themeSource, animationName)
 }
 
 function backdropFor(themeSource, overlaySelector, theme) {
@@ -190,15 +188,18 @@ function backdropFor(themeSource, overlaySelector, theme) {
     : undefined
   const overlay = finalPropertiesFor(themeSource, overlaySelector, ['background']).background
   expect(page && overlay, 'page and bound overlay backgrounds must resolve')
-  const alpha = /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*([\d.]+)\s*\)$/i.exec(overlay)
-  expect(alpha, overlaySelector + ' backdrop must retain a measurable black overlay')
-  return composite([0, 0, 0], resolvedThemeColor(theme, page), Number(alpha[1]))
+  const rgba = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\)$/i.exec(overlay)
+  expect(rgba, overlaySelector + ' backdrop must retain a measurable overlay')
+  const rgb = rgba.slice(1, 4).map(Number)
+  if (overlaySelector !== '.floating-backdrop') expect(rgb.every(value => value === 0), 'picker backdrop must stay black')
+  return composite(rgb, resolvedThemeColor(theme, page), Number(rgba[4]))
 }
 
 function opacityForCurrentElement(themeSource, selectors) {
   const value = sourceOrderedPropertiesFor(themeSource, selectors, ['opacity']).opacity
   if (value === undefined) return 1
-  const opacity = Number(value)
+  // The measured flight sets --content-opacity only during the transition.
+  const opacity = Number(value.replace(/^var\(--content-opacity,\s*([\d.]+)\)$/, '$1'))
   expect(Number.isFinite(opacity) && opacity >= 0 && opacity <= 1,
     'current DMX element opacity must resolve between 0 and 1')
   return opacity
@@ -221,7 +222,7 @@ function renderedContrast(foreground, background, textOpacity, parentOpacity, ba
 }
 
 function selectedRole(theme, selectors, ancestors, animatedSelectors, overlaySelector, textSelectors, reducedMotion) {
-  const source = cssForTheme(theme)
+  const source = reducedMotion ? cssForTheme(theme) : withoutCssBlock(cssForTheme(theme), '@media (prefers-reduced-motion: reduce)')
   const selected = sourceOrderedPropertiesFor(source, selectors, ['background', 'color'])
   const selectedName = selectors[selectors.length - 1]
   expect(selected.background && selected.color, selectedName + ' must bind its selected colors')
@@ -325,25 +326,27 @@ check('dmx-current-picker-and-group-controls', () => {
     && dmxWxml.includes('bindchange="onLightingContextChange"')
     && dmxWxml.includes('{{contextName}}'),
   'current project/context selection must remain bound to the approved context picker')
-  expect(/<picker class="allocation-picker"[^>]*range="\{\{allocationModeOptions\}\}"[^>]*value="\{\{allocationModeIndex\}\}"[^>]*bindchange="onAllocationModePickerChange"/.test(dmxWxml),
-    'allocation mode must remain an actual picker bound to the current mode options and handler')
+  expect(dmxWxml.includes('bindtap="openAllocationSettings"')
+    && /<picker[^>]*range="\{\{allocationModeOptions\}\}"[^>]*value="\{\{pendingChange.allocationModeIndex\}\}"[^>]*bindchange="onPendingAllocationModeChange"/.test(dmxWxml)
+    && dmxWxml.includes('bindinput="onPendingStartAddressInput"'),
+    'allocation settings must offer mode and start address together')
   expect(/wx:for="\{\{groupCards\}\}"[^>]*wx:key="_lightingGroupId"/.test(dmxWxml),
     'current group cards must retain stable identity')
-  expect(dmxWxml.includes('group.primaryName') && dmxWxml.includes('group.rangeText'),
+  expect(dmxWxml.includes('group.primaryName') && dmxWxml.includes('group.rangeLines'),
     'current group summary must show fixture identity and address range')
   expect(dmxWxml.includes('bindtap="openFloatingCard"') && dmxWxml.includes('catchtap="requestDeleteGroup"'),
     'current group actions must retain floating edit and delete entry points')
-  expect(dmxWxml.includes('bindchange="onCardModeChange"')
-    && dmxWxml.includes('bindinput="onCardQuantityInput"')
-    && dmxWxml.includes('bindblur="onCardQuantityBlur"'),
+  expect(dmxWxml.includes('bindchange="onPendingModeChange"')
+    && dmxWxml.includes('bindinput="onPendingQuantityInput"')
+    && dmxWxml.includes('bindblur="onPendingQuantityBlur"'),
   'library fixture mode and quantity edits must remain bound in the current group card')
   expect(dmxWxml.includes('class="fixture-control-label"') && dmxWxml.includes('class="select-chevron"'),
     'current control labels and picker affordance replace retired editor labels and arrow classes')
-  expect(dmxWxml.includes('bindtap="openFixtureLayout"') && dmxWxml.includes('class="layout-entry-title">灯位图'),
+  expect(dmxWxml.includes('bindtap="openFixtureLayout"') && dmxWxml.includes('bindtap="openFixtureLayout">灯位图'),
     'the layout entry must remain a labeled current action')
-  expect(dmxWxml.includes('bindtap="openModelPicker"')
-    && dmxWxml.includes('group.channelCount}} CH')
-    && dmxWxml.includes('group.fixtureCount}}')
+  expect(dmxWxml.includes('bindtap="reselectPendingFixture"') && dmxWxml.includes('bindtap="editFloatingGroup"')
+    && dmxWxml.includes('floatingGroup.channelCount}} CH')
+    && dmxWxml.includes('group.fixtureCountValue}}')
     && dmxWxml.includes('selectedUniverseLabel}}域')
     && dmxWxml.includes('startAddressDisplay'),
   'current group and address controls must keep their mode, quantity, domain and address units explicit')
@@ -362,17 +365,17 @@ check('dmx-current-search-and-guide-bindings', () => {
     && dmxWxml.includes('class="fixture-search-check">✓'),
   'selected model remains visible through row treatment and a marker')
   expect(dmxWxml.includes('fixtureChannelGuide.channels')
-    && dmxWxml.includes('item.actualAddress')
+    && dmxWxml.includes('item.channelText') && !dmxWxml.includes('actualAddress')
     && dmxWxml.includes('item.name')
-    && dmxWxml.includes('item.summary')
+    && dmxWxml.includes('range.description') && dmxWxml.includes('range.range')
     && dmxWxml.includes('fixtureChannelGuideDetail.ranges'),
-  'channel guide retains actual address, function, summary and range details')
+  'channel guide retains channel number, function and range details')
   expect(!dmxWxml.includes('{{fixtureChannelGuide.source}}')
     && !dmxWxml.includes('{{fixtureChannelGuide.sourcePageText}}')
     && dmxWxml.includes('wx:if="{{fixtureChannelGuide.verificationStatus}}"')
     && dmxWxml.includes('{{fixtureChannelGuide.verificationStatus}}'),
   'channel guide hides source and page references and renders non-empty verification state')
-  expect(/fixture-channel-guide-detail-close[^>]*bindtap="closeFixtureChannelGuideDetail"/.test(dmxWxml),
+  expect(/guide-detail-head[\s\S]{0,200}bindtap="closeFixtureChannelGuideDetail"/.test(dmxWxml),
     'channel detail must retain its own close action')
 })
 
@@ -381,21 +384,18 @@ check('dmx-result-summary-and-theme-aliases', () => {
     && dmxWxml.includes('selectedOccupancyUniverse.occupiedText')
     && dmxWxml.includes('nextAvailableAddress'),
   'current occupancy summary must show used space and the next address')
-  expect(dmxWxml.includes('group.cardFixtureChips')
+  expect(dmxWxml.includes('floatingGroup.fixtureChips')
     && dmxWxml.includes("chip.checked ? 'address-chip-checked' : ''")
     && dmxWxml.includes('bindtap="toggleFixtureCheck"')
-    && dmxWxml.includes('catchlongpress="openFixtureChannelGuide"'),
-  'per-fixture address check and long-press guide behavior must remain available')
-  const chipStyle = /class="address-chip(?:\s|\")[^\"]*"[^>]*style="([^\"]+)"/.exec(dmxWxml)
-  expect(chipStyle && chipStyle[1].includes('--group-color:') && chipStyle[1].includes('--group-tint:')
-    && !/(?:^|;)\s*(?:background(?:-color)?|border(?:-color)?)\s*:/.test(chipStyle[1]),
-  'group styling must flow through custom properties, not a stale inline fill/border snapshot')
-  expect(/\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--text\)/.test(dmxWxss)
-    && /\.fixture-range::before\{[^}]*background:var\(--group-color\)/.test(dmxWxss),
-    'addresses must use theme text, with group identity retained by the chip tint and range marker')
-  expect(/\.layout-entry\{[^}]*color:var\(--(?:text|theme-text)\)/.test(dmxWxss)
-    && /\.layout-entry-title\{[^}]*color:var\(--text\)/.test(dmxWxss),
-  'layout entry title must inherit the current local primary-text token')
+    && dmxWxml.includes('catchlongpress="stopPropagation"')
+    && dmxWxml.includes('bindtap="openFixtureChannelGuide"'),
+  'address checking must stay separate from the group guide')
+  expect(/class="fixture-card [^>]*--group-color:\{\{group.color\}\}/.test(dmxWxml)
+    && /\.group-dot\{[^}]*background:var\(--group-color\)/.test(dmxWxss)
+    && /\.floating-chips \.address-chip\{[^}]*background:var\(--page-bg\)/.test(dmxWxss),
+  'group identity and address background must follow the current theme')
+  expect(/\.layout-entry[^{]*\{[^}]*color:var\(--theme-accent-text\)[^}]*background:var\(--theme-accent-soft\)/.test(dmxWxss),
+    'layout navigation must use theme accent label and background')
 })
 
 check('dmx-current-theme-token-bindings', () => {
@@ -478,15 +478,17 @@ check('dmx-selected-category-count-contrast', () => {
 })
 
 check('dmx-selected-channel-guide-contrast', () => {
-  expect(dmxWxml.includes("fixtureChannelGuideDetail && fixtureChannelGuideDetail.channel == item.channel ? 'fixture-channel-guide-expand-selected' : ''"),
+  expect(dmxWxml.includes("fixtureChannelGuideDetailExpanded && fixtureChannelGuideDetail.channel == item.channel ? 'guide-selected' : ''"),
     'selected guide state is not bound to the current channel detail')
   ;['light', 'dark'].forEach(theme => {
     ;[false, true].forEach(reducedMotion => {
-      const role = selectedRole(theme, ['.fixture-channel-guide-expand', '.fixture-channel-guide-expand-selected'],
-        [['.page-root'], ['.fixture-channel-guide-overlay'], ['.fixture-channel-guide-sheet'], ['.fixture-channel-guide-scroll'],
-          ['.fixture-channel-guide-list'], ['.fixture-channel-guide-row'],
-          ['.fixture-channel-guide-row-head'], ['.fixture-channel-guide-expand', '.fixture-channel-guide-expand-selected']],
-        ['.main-modal-backdrop', '.main-modal-panel'], '.fixture-channel-guide-overlay', [], reducedMotion)
+      const role = selectedRole(theme, ['.fixture-channel-guide-row', '.guide-selected'],
+        [['.page-root'], ['.floating-card', '.floating-guide', '.floating-guide:not(.guide-closing)'],
+          ['.floating-content', '.floating-guide .floating-content'], ['.floating-body'],
+          ['.floating-guide-pane', '.floating-guide:not(.guide-closing) .floating-guide-pane'],
+          ['.guide-viewport'], ['.fixture-channel-guide-scroll'], ['.fixture-channel-guide-list'],
+          ['.fixture-channel-guide-row', '.guide-selected']],
+        [], '.floating-backdrop', ['.fixture-channel-guide-number'], reducedMotion)
       expect(role.background[2] > role.background[1] && role.background[1] > role.background[0],
         theme + ' selected guide must retain its blue visual identity')
       expect(role.ratio >= 4.5,
@@ -537,12 +539,11 @@ check('dmx-current-selection-and-theme-state-semantics', () => {
     && /\.fixture-search-row-selected\{[^}]*background:var\(--control\)/.test(dmxWxss),
   'selected search model must use the neutral current-theme surface')
   expect(dmxWxml.includes("chip.checked ? 'address-chip-checked' : ''")
-    && /<text[^>]*>\{\{chip\.addressText\}\}<\/text><text wx:if="\{\{chip\.checked\}\}" class="chip-check"[^>]*>✓<\/text>/.test(dmxWxml)
-    && /\.address-chip\{[^}]*display:flex;[^}]*gap:2px/s.test(dmxWxss)
-    && /\.address-chip\{[^}]*background:var\(--group-tint\)[^}]*color:var\(--text\)/s.test(dmxWxss)
-    && /\.floating-chips \.chip-check\{color:var\(--text\)\}/.test(dmxWxss)
-    && !/\.address-chip-checked\{[^}]*\b(?:border|background|color)\s*:/s.test(dmxWxss),
-  'checked addresses must retain their base chip styling and use a theme-readable separate check marker')
+    && /class="chip-index"[^>]*>[^<]*<text wx:if="\{\{chip\.checked\}\}">✓<\/text>/.test(dmxWxml)
+    && dmxWxml.includes('{{chip.addressText}}')
+    && /\.floating-chips \.address-chip-checked\{[^}]*color:var\(--theme-success\)/.test(dmxWxss)
+    && /\.address-chip-checked \.chip-index\{color:inherit\}/.test(dmxWxss),
+  'checked addresses retain a visible marker and theme success color')
   expect(dmxWxml.includes('fixture.batchSelected ? \'✓\' : \'+\'')
     && dmxWxml.includes('class="fixture-result-name device-picker-item-title"')
     && /\.fixture-result-name\{[^}]*color:var\(--text\)/.test(dmxWxss)
@@ -637,7 +638,7 @@ check('layout-direct-drag-copy-and-six-state-canvas-contract', () => {
     'both declared canvases must use the supported 2D renderer')
   const mainCondition = /\bwx:if="\{\{([^}]+)\}\}"/.exec(mainCanvases[0])
   expect(mainCondition, 'stage canvas must retain its occlusion condition')
-  const states = ['layoutPanelVisible', 'locateVisible', 'placementVisible', 'previewVisible', 'isGeneratingImage', 'exportCanvasActive']
+  const states = ['quickPanel', 'layoutPanelVisible', 'locateVisible', 'placementVisible', 'previewVisible', 'isGeneratingImage', 'exportCanvasActive']
   const condition = mainCondition[1]
   expect(/^[\w\s!&|()]+$/.test(condition), 'stage canvas condition must remain a boolean expression over state names')
   const identifiers = condition.match(/[A-Za-z_$][\w$]*/g) || []

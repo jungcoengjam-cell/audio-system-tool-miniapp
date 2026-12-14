@@ -153,7 +153,7 @@ function testFormMarkupBindings() {
   const forms = [
     { name: 'device', markup: markup.slice(deviceStart, detailStart), expected: ['wiring-device-name', 'wiring-device-count'] },
     { name: 'editor', markup: markup.slice(editorStart, continuousStart), expected: [
-      'wiring-editor-from-location', 'wiring-editor-to-location',
+      'wiring-entry-count', 'wiring-editor-from-location', 'wiring-editor-to-location',
       'wiring-pair-{{index}}-from', 'wiring-pair-{{index}}-to',
       'wiring-editor-connector-a', 'wiring-editor-connector-b', 'wiring-editor-spec', 'wiring-editor-length', 'wiring-editor-notes',
     ] },

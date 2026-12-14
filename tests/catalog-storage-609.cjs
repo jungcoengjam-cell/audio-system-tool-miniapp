@@ -16,8 +16,9 @@ function loadPage(path) {
   require(path)
   page.setData = (patch, callback) => {
     for (const [key, value] of Object.entries(patch)) {
-      const match = key.match(/^products\[(\d+)\]\.compareSelected$/)
-      if (match) page.data.products[match[1]].compareSelected = value
+      const match = key.match(/^products\[(\d+)\](\.compareSelected)?$/)
+      if (match?.[2]) page.data.products[match[1]].compareSelected = value
+      else if (match) page.data.products[match[1]] = value
       else if (key === 'productComparison.onlyDifferent') page.data.productComparison.onlyDifferent = value
       else page.data[key] = value
     }
@@ -78,6 +79,21 @@ assert.equal(data.productComparison, null)
 const template = fs.readFileSync(require.resolve('../pages/products/library.wxml'), 'utf8')
 assert.match(template, /!productComparison.onlyDifferent \|\| row.different/)
 assert.match(template, /!productComparison.hasDifferences.*现有参数没有差异/)
+assert.match(template, /wx:if="{{item.spriteSrc}}" class="product-mark fixture-mark"><image src="{{item.spriteSrc}}" style="transform:translateX\({{item.spriteOffset}}\)"/)
+assert.match(template, /wx:else class="product-mark".*'LGT'/)
+assert(data.products.every(item => !item.spriteSrc))
+library.onTypeTap({ currentTarget: { dataset: { index: 3 } } })
+const { stageLightingProducts } = require('../data/stage-lighting')
+const { getFixtureVisual } = require('../pages/common/fixture-visual')
+for (let i = 0; i < stageLightingProducts.length && data.hasMoreProducts; i++) library.loadMoreProducts()
+const byModel = new Map(data.products.map(item => [item.model, item]))
+assert.equal(byModel.size, 149)
+assert.equal(data.products.filter(item => item.spriteSrc).length, 123)
+for (const product of stageLightingProducts) {
+  const { spriteSrc, spriteOffset } = byModel.get(product.model)
+  if (product.type === 'lightingFixture') assert.deepEqual({ spriteSrc, spriteOffset }, getFixtureVisual(product), product.model)
+  else assert.equal(spriteSrc, undefined, product.model)
+}
 
 const settings = loadPage('../pages/settings/settings')
 settings.onShow()

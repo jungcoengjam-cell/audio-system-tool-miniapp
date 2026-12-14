@@ -774,6 +774,9 @@ test('invalid rod settings show every bad rod, locate the first, and clear only 
     page.openLayoutSettings()
     const layoutBefore = clone(page._layout)
     const writesBefore = runtime.stats.writes
+    assert.deepEqual(page.data.draftDimensions.map(item => item.key), ['stageWidthText', 'stageDepthText'])
+    assert.deepEqual(page.data.draftRodSections.map(item => item.key), ['internalRods', 'frontRods'])
+    assert.deepEqual(page.data.draftArrangements.map(item => item.value), ['preserve', 'uniform'])
     const firstRod = page.data.layoutDraft.internalRods[0]
     const secondRod = page.data.layoutDraft.frontRods[0]
     page.setData({ 'layoutDraft.internalRods[0].distanceText': '0' })
@@ -956,6 +959,399 @@ test('manual-domain fixture sorting includes E through G in address order', () =
       'Sorting must preserve stable fixture identities')
     assert.deepEqual(page._fixtures.map((fixture) => fixture.addressText), addressesBefore,
       'Sorting must not change fixture addresses')
+  } finally { runtime.dispose() }
+})
+
+function tapCanvas(page, point) {
+  page.onCanvasTouchStart({ touches: [point] })
+  page.onCanvasTouchEnd({ touches: [], changedTouches: [point] })
+}
+
+function tapRodLabel(runtime, page, id) {
+  runtime.drain(runtime.frames)
+  const area = page._rodHitAreas.find(item => item.id === id)
+  assert(area, 'Renderer must publish a hit area for the visible rod label')
+  tapCanvas(page, { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 })
+}
+
+test('viewing never places lights, a missed target exits placement and a completed group stops', () => {
+  const runtime = createRuntime()
+  try {
+    runtime.seed(['Front', 'Back'].map(name => ({
+      name, fixtureSource: 'library', fixtureModel: 'TL-SL323', channelCount: '2', fixtureCount: '2', targetUniverse: 'A',
+    })))
+    const page = makeCurrentPage(runtime)
+    const { rods, stage } = page.getGeometry()
+    const rod = model.pointOnRod(rods[0], .25)
+    const floor = { x: stage.left + stage.width * .6, y: stage.top + stage.height * .375 }
+    const revision = currentRevision(runtime, page._contextId)
+    assert.equal(page.data.placementMode, '')
+    tapCanvas(page, rod)
+    tapCanvas(page, floor)
+    page.startPlacement()
+    assert.equal(page.data.placementMode, 'rod')
+    tapCanvas(page, floor)
+    assert.equal(page.data.placementMode, '')
+    page.startPlacement()
+    page.onPlacementModeTap(runtime.event({ mode: 'ground' }))
+    assert.equal(page.data.placementMode, 'ground')
+    tapCanvas(page, rod)
+    assert.equal(page.data.placementMode, '')
+    assert.equal(currentRevision(runtime, page._contextId), revision)
+    assert.deepEqual(page._layout.positionsById, {})
+
+    const [a, b, c] = page._fixtures.map(f => f.stableId)
+    page.startPlacement()
+    tapCanvas(page, rod)
+    page.finishPlacement()
+    assert.equal(page.data.placementMode, '')
+    tapCanvas(page, model.pointOnRod(rods[0], .75))
+    assert.deepEqual(Object.keys(page._layout.positionsById), [a])
+    page.startPlacement()
+    assert.equal(page.data.quickPending[0].id, b)
+    tapCanvas(page, rod)
+    assert.equal(page.data.placementMode, '')
+    assert.equal(page.data.quickSelected.id, a)
+    page.startPlacement()
+    assert.equal(page.data.quickSelected, null)
+    tapCanvas(page, model.pointOnRod(rods[0], .75))
+    assert.equal(page.data.placementMode, '')
+    assert.equal(page.data.quickPending.length, 0)
+    tapCanvas(page, model.pointOnRod(rods[1], .5))
+    assert.equal(currentRevision(runtime, page._contextId), revision + 2)
+    page.startPlacement()
+    assert.equal(page.data.quickPending[0].id, c)
+    page.onHide()
+    page.onShow()
+    assert.equal(page.data.placementMode, '')
+    const reopened = makeCurrentPage(runtime)
+    assert.equal(reopened.data.placementMode, '')
+    assert.deepEqual(reopened._layout.positionsById, page._layout.positionsById)
+    reopened.startPlacement()
+    assert.equal(reopened.data.quickPending[0].id, c)
+  } finally { runtime.dispose() }
+})
+
+test('placement and fixture details crop only the native surface while preserving geometry and touch coordinates', () => {
+  for (const [windowHeight, height, lift] of [[844, 620, 76], [460, 260, 56]]) {
+    const runtime = createRuntime()
+    try {
+      seedSingleGroup(runtime)
+      runtime.rect.height = height
+      const page = makeCurrentPage(runtime)
+      page.onResize({ size: { windowWidth: 390, windowHeight } })
+      runtime.drain(runtime.frames)
+      const geometry = clone(page.getGeometry())
+      const point = model.pointOnRod(geometry.rods[0], .625)
+      const touch = { clientX: point.x + runtime.rect.left, clientY: point.y + runtime.rect.top }
+      const checkSurface = visibleHeight => {
+        runtime.drain(runtime.frames)
+        assert.equal(runtime.mainCanvas.height, visibleHeight * 2)
+        assert.deepEqual(runtime.mainCanvas.context.transform, [2, 0, 0, 2, 0, 0])
+        assert.deepEqual(page.canvasDimensions(), { width: runtime.rect.width, height })
+        assert.deepEqual(page.getGeometry(), geometry)
+        const logical = page.canvasPoint({}, touch)
+        assert(Math.abs(logical.x - point.x) < 1e-6 && Math.abs(logical.y - point.y) < 1e-6)
+      }
+      checkSurface(height)
+      page.startPlacement()
+      checkSurface(height - lift)
+      runtime.state.selectorFields['#dmxLayoutCanvas'] = { node: runtime.mainCanvas, width: runtime.rect.width, height: height - lift }
+      page.measureCanvas(() => page.drawLayout())
+      checkSurface(height - lift)
+      tapCanvas(page, touch)
+      const id = page._fixtures[0].stableId
+      assert(Math.abs(page._layout.positionsById[id].t - .625) < 1e-12)
+      delete runtime.state.selectorFields['#dmxLayoutCanvas']
+      page.finishPlacement()
+      checkSurface(height)
+      tapCanvas(page, touch)
+      assert.equal(page.data.quickSelected.id, id)
+      checkSurface(height - lift)
+      page.finishPlacement()
+      checkSurface(height)
+      assert.equal(Object.keys(page._layout.positionsById).length, 1)
+    } finally { runtime.dispose() }
+  }
+})
+
+test('a pinch or pan while placing does not consume the address and project switching ends placement', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    const other = require('../utils/records').createProject('New venue')
+    const page = makeCurrentPage(runtime)
+    const context = page._contextId
+    const before = currentRevision(runtime, context)
+    const rod = page.getGeometry().rods[0]
+    const [a, b, c] = [.25, .5, .75].map(t => model.pointOnRod(rod, t))
+    page.startPlacement()
+    page.onQuickAddress(runtime.event({}, { value: 1 }))
+    page.onCanvasTouchStart({ touches: [a] })
+    page.onCanvasTouchMove({ touches: [b] })
+    page.onCanvasTouchEnd({ touches: [], changedTouches: [b] })
+    page.onCanvasTouchStart({ touches: [a, b] })
+    page.onCanvasTouchMove({ touches: [a, c] })
+    page.onCanvasTouchEnd({ touches: [], changedTouches: [a, c] })
+    assert.equal(page.data.placementMode, 'rod')
+    assert.equal(page.data.quickPending[0].id, page._fixtures[1].stableId)
+    assert.equal(currentRevision(runtime, context), before)
+    assert.deepEqual(page._layout.positionsById, {})
+    page.selectLightingContext(runtime.event({ contextId: other.id }))
+    assert.equal(page._contextId, other.id)
+    assert.equal(page.data.placementMode, '')
+    assert.deepEqual(page.data.quickPending, [])
+  } finally { runtime.dispose() }
+})
+
+test('quick batch previews are transient and undo preserves shared tour checks', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    const main = runtime.make('main')
+    runtime.checkMain(main, main._calculationResult.fixtures[0])
+    main.onHide()
+    const page = runtime.make('portrait', {})
+    assert.equal(page._canvasNode, runtime.mainCanvas)
+    const context = page._contextId
+    const rod = page._layout.internalRods[0].id
+    const ids = page._fixtures.map(fixture => fixture.stableId)
+    const reversed = ids.slice().reverse()
+    const before = currentRevision(runtime, context)
+    page.startPlacement()
+    tapRodLabel(runtime, page, rod)
+    assert.equal(page.data.placementMode, '')
+    assert.equal(page.data.quickPanel, 'batch')
+    assert.deepEqual(page.data.quickView.selectedIds, ids, 'Verified unplaced lights stay eligible')
+    page.toggleQuickBatchFixture(runtime.event({ id: ids[1] }))
+    assert.deepEqual(page.data.quickView.selectedIds, [ids[0], ids[2], ids[3]])
+    page.closeQuickPanel(true)
+    assert.equal(currentRevision(runtime, context), before)
+    assert.deepEqual(page._layout.positionsById, {})
+
+    tapRodLabel(runtime, page, rod)
+    page.setQuickDirection(runtime.event({ reverse: 1 }))
+    assert.deepEqual(page.data.quickView.selectedIds, reversed)
+    page.confirmQuickBatch()
+    assert.equal(currentRevision(runtime, context), before + 1)
+    const saved = currentScheme(runtime, context).layout.positionsById
+    assert.deepEqual(reversed.map(id => saved[id].t), [.125, .375, .625, .875])
+    assert(reversed.every(id => saved[id].rodId === rod))
+    page.closeQuickPanel(true)
+    tapRodLabel(runtime, page, rod)
+    assert.equal(page.data.quickPanel, 'tour')
+    assert.equal(page.data.quickView.checkedCount, 1)
+    assert.equal(page.data.quickView.current.id, ids[3])
+    page.stepQuickTour(runtime.event({ step: 1 }))
+    assert.equal(page.data.quickView.current.id, ids[2])
+    page.setQuickDirection(runtime.event({ reverse: 1 }))
+    assert.equal(page.data.quickView.current.id, ids[0])
+    assert.equal(page.data.quickView.current.checked, true)
+    page.stepQuickTour(runtime.event({ step: 1 }))
+    assert.equal(page.data.quickView.current.id, ids[1])
+    page.toggleQuickCheck()
+    assert.equal(page.data.quickView.checkedCount, 2)
+    page.closeQuickPanel(true)
+    page.undoQuick()
+    const undone = currentScheme(runtime, context)
+    assert.deepEqual(undone.layout.positionsById, {})
+    assert.deepEqual(Object.keys(undone.checksById).sort(), ids.slice(0, 2).sort())
+    main.onShow()
+    assert.deepEqual(main._scheme.checksById, undone.checksById)
+  } finally { runtime.dispose() }
+})
+
+test('quick placement advances, protects existing positions and isolates projects', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    const other = require('../utils/records').createProject('另一场演出')
+    const page = runtime.make('portrait', {})
+    const context = page._contextId
+    const [first, second, third, fourth] = page._fixtures.map(fixture => fixture.stableId)
+    const [rod, next] = page._layout.internalRods.map(item => item.id)
+    const { stage, rods } = page.getGeometry()
+    page.startPlacement()
+    page.onPlacementModeTap(runtime.event({ mode: 'ground' }))
+    tapCanvas(page, { x: stage.left + stage.width * .375, y: stage.top + stage.height * .375 })
+    page.onPlacementModeTap(runtime.event({ mode: 'rod' }))
+    tapCanvas(page, model.pointOnRod(rods[0], .8))
+    const placed = currentScheme(runtime, context).layout.positionsById
+    assert.equal(placed[first].kind, 'ground')
+    assert(Math.abs(placed[first].x - .375) < 1e-6 && Math.abs(placed[first].y - .375) < 1e-6)
+    assert.equal(placed[second].rodId, rod)
+    assert.equal(page.applyQuickBatch(next, [first, third]), false)
+    assert.equal(page.applyQuickBatch(rod, [third]), false)
+    page.openQuickPanel(next)
+    assert.deepEqual(page.data.quickView.selectedIds, [third, fourth])
+    page.confirmQuickBatch()
+    const saved = currentScheme(runtime, context).layout.positionsById
+    assert.deepEqual(saved[first], placed[first])
+    assert.deepEqual(saved[second], placed[second])
+    assert(saved[third].t < saved[fourth].t)
+    page.closeQuickPanel(true)
+    assert.equal(page._canvasNode, runtime.mainCanvas)
+    assert.deepEqual(page._layout.positionsById, saved)
+    page.openQuickPanel('ground', first)
+    page.toggleQuickCheck()
+    page.closeQuickPanel(true)
+    page.selectQuick(first)
+    page.removeQuick()
+    const withdrawn = currentScheme(runtime, context)
+    assert(!withdrawn.layout.positionsById[first])
+    assert(withdrawn.checksById[first])
+    page.openQuickPanel(next)
+    page.selectLightingContext(runtime.event({ contextId: other.id }))
+    assert.equal(page._contextId, other.id)
+    assert.equal(page.data.placementMode, '')
+    assert.equal(page.data.quickPanel, '')
+    assert.equal(page.data.quickCanUndo, false)
+    assert.equal(page.data.quickSelected, null)
+    assert.deepEqual(page.data.quickPending, [])
+    assert(!page.getQuickModel().rows.some(row => row.fixtures.length))
+    assert.deepEqual(currentScheme(runtime, context), withdrawn)
+  } finally { runtime.dispose() }
+})
+
+test('canvas taps place successive lights precisely, select a light and undo one placement', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    const page = runtime.make('portrait', {})
+    const rod = page.getGeometry().rods[0]
+    const [a, b, c] = page._fixtures.map(f => f.stableId)
+    const touch = model.pointOnRod(rod, .75)
+    page.startPlacement()
+    tapCanvas(page, model.pointOnRod(rod, .5))
+    tapCanvas(page, model.pointOnRod(rod, .25))
+    tapCanvas(page, touch)
+    const saved = currentScheme(runtime, page._contextId).layout.positionsById
+    assert.deepEqual([a, b, c].map(id => saved[id].t), [.5, .25, .75])
+    const before = currentRevision(runtime, page._contextId)
+    tapCanvas(page, touch)
+    assert.equal(page.data.quickSelected.id, c)
+    assert.equal(page.data.placementMode, '')
+    assert.equal(page._canvasNode, runtime.mainCanvas)
+    assert(!page.data.placementVisible)
+    assert.equal(page.data.quickPending.length, 1)
+    page.onQuickPanelTap(runtime.event())
+    assert.equal(page.data.quickView.current.id, c)
+    page.closeQuickPanel()
+    page.onHide()
+    page.onShow()
+    assert.equal(page.data.quickPanel, '')
+    assert.equal(page.data.quickView, null)
+    assert.equal(page.data.quickPanelClosing, false)
+    assert.equal(currentRevision(runtime, page._contextId), before)
+    assert.deepEqual(page._layout.positionsById, saved)
+    assert.equal(page._canvasNode, runtime.mainCanvas)
+    page.undoQuick()
+    assert.deepEqual(currentScheme(runtime, page._contextId).layout.positionsById, { [a]: saved[a], [b]: saved[b] })
+  } finally { runtime.dispose() }
+})
+
+test('canvas ground placement, dragging, cancellation, pinch and pan keep distinct effects', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    const page = makeCurrentPage(runtime)
+    const { stage, rods } = page.getGeometry()
+    const [ground, lamp] = page._fixtures.map(f => f.stableId)
+    const floor = { x: stage.left + stage.width * .375, y: stage.top + stage.height * .375 }
+    assert.equal(page.findRodAt(floor), null)
+    page.startPlacement()
+    page.onPlacementModeTap(runtime.event({ mode: 'ground' }))
+    tapCanvas(page, { clientX: page._canvasRect.left + floor.x, clientY: page._canvasRect.top + floor.y })
+    const placed = page._layout.positionsById[ground]
+    assert.equal(placed.kind, 'ground')
+    assert(Math.abs(placed.x - .375) < 1e-6 && Math.abs(placed.y - .375) < 1e-6)
+    const start = model.pointOnRod(rods[0], .25)
+    const end = model.pointOnRod(rods[1], .75)
+    page.onPlacementModeTap(runtime.event({ mode: 'rod' }))
+    tapCanvas(page, start)
+    page.finishPlacement()
+    const revision = currentRevision(runtime, page._contextId)
+    page.onCanvasTouchStart({ touches: [start] })
+    page.onCanvasTouchMove({ touches: [end] })
+    assert.equal(page._layout.positionsById[lamp].rodId, rods[1].id)
+    page.onCanvasTouchCancel({ touches: [] })
+    assert.equal(page._layout.positionsById[lamp].rodId, rods[0].id)
+    assert.equal(currentRevision(runtime, page._contextId), revision)
+    page.onCanvasTouchStart({ touches: [start] })
+    page.onCanvasTouchMove({ touches: [end] })
+    page.onCanvasTouchEnd({ touches: [], changedTouches: [end] })
+    const saved = currentScheme(runtime, page._contextId).layout.positionsById
+    assert.equal(saved[lamp].rodId, rods[1].id)
+    assert.equal(saved[lamp].t, .75)
+    assert.deepEqual(saved[ground], placed)
+    assert.equal(Object.keys(saved).length, 2)
+    const moved = { x: start.x + 20, y: start.y + 10 }
+    page.onCanvasTouchStart({ touches: [start] })
+    page.onCanvasTouchMove({ touches: [moved] })
+    page.onCanvasTouchEnd({ touches: [], changedTouches: [moved] })
+    assert.equal(page._view.x, 20)
+    page.onCanvasTouchStart({ touches: [moved, end] })
+    page.onCanvasTouchMove({ touches: [moved, { x: end.x + 50, y: end.y }] })
+    page.onCanvasTouchEnd({ touches: [moved], changedTouches: [end] })
+    page.onCanvasTouchEnd({ touches: [], changedTouches: [moved] })
+    assert(page._view.s > 1)
+    assert.equal(currentRevision(runtime, page._contextId), revision + 1)
+    assert.deepEqual(page._layout.positionsById, saved)
+    assert.equal(page.data.quickPanel, '')
+    assert(!page.data.placementVisible)
+  } finally { runtime.dispose() }
+})
+
+test('the canvas search locates a moved ground light and keeps the next pending address', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    withControlledClock(({ advance }) => {
+      const page = makeCurrentPage(runtime)
+      const [first, next] = page._fixtures
+      const { stage } = page.getGeometry()
+      const start = { x: stage.left + stage.width * .25, y: stage.top + stage.height * .375 }
+      const end = { x: stage.left + stage.width * .75, y: start.y }
+      page.startPlacement()
+      page.onPlacementModeTap(runtime.event({ mode: 'ground' }))
+      tapCanvas(page, start)
+      page.finishPlacement()
+      page.onCanvasTouchStart({ touches: [start] })
+      page.onCanvasTouchMove({ touches: [end] })
+      page.onCanvasTouchEnd({ touches: [], changedTouches: [end] })
+      const saved = currentScheme(runtime, page._contextId).layout.positionsById
+      assert.equal(saved[first.stableId].kind, 'ground')
+      assert.equal(saved[first.stableId].x, .75)
+      const revision = currentRevision(runtime, page._contextId)
+      page.openCanvasLocate()
+      assert.equal(page._canvasNode, null)
+      page.onSearchInput(runtime.event({}, { value: first.addressText }))
+      page.searchFixture()
+      assert.deepEqual(page.data.searchResults.map(row => row.id), [first.stableId])
+      page.onLocateResultTap(runtime.event({ fixtureId: first.stableId }))
+      advance(300)
+      assert.equal(page.data.highlightFixtureId, first.stableId)
+      assert.equal(page._canvasNode, runtime.mainCanvas)
+      assert.equal(page.data.quickPending[0].id, next.stableId)
+      assert.equal(currentRevision(runtime, page._contextId), revision)
+      assert.deepEqual(page._layout.positionsById, saved)
+    })
+  } finally { runtime.dispose() }
+})
+
+test('rotating during a quick preview restores the canvas without placing lights', () => {
+  const runtime = createRuntime()
+  try {
+    seedSingleGroup(runtime)
+    const page = runtime.make('portrait', {})
+    const before = currentRevision(runtime, page._contextId)
+    page.openQuickPanel(page._layout.internalRods[0].id)
+    assert.equal(page.data.quickPanel, 'batch')
+    page.onResize({ size: { windowWidth: 844, windowHeight: 390 } })
+    assert.equal(page.data.quickPanel, '')
+    assert.equal(page._canvasNode, runtime.mainCanvas)
+    assert.deepEqual(page._layout.positionsById, {})
+    assert.equal(currentRevision(runtime, page._contextId), before)
   } finally { runtime.dispose() }
 })
 

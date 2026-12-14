@@ -2,7 +2,7 @@ const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require
 markToolLoadStage?.('/pages/gain-structure/gain-structure', 'module')
 const { createGainProjectData, createGainProjectMethods } = require('./gain-project')
 const resultActionMethods = require('../common/result-actions')
-const { openBasis, productDetailAfterClose } = require('../common/tool-links')
+const { productDetailAfterClose } = require('../common/tool-links')
 const finishGainModuleLoad = startMeasurement('增益架构/脚本加载')
 const { amplifiers } = require('../../data/equipment')
 const { amplifierInputStages } = require('../../data/amplifier-input-stages')
@@ -216,6 +216,8 @@ function decorateResult(result) {
   return {
     ...result,
     ...resultHead,
+    dspLevelText: `${result.targetDspOutputDbu > 0 ? '+' : ''}${result.targetDspOutputDbu.toFixed(2)}`,
+    ampLevelText: `${result.fullPowerInputDbu > 0 ? '+' : ''}${result.fullPowerInputDbu.toFixed(2)}`,
     executionMode: 'dsp',
     executionModeLabel: 'DSP 最终输出',
     dspInputSetting: `节目峰值约 ${result.targetPeakDbfs} dBFS；平均电平随节目内容与动态变化`,
@@ -387,10 +389,10 @@ const gainProjectMethods = createGainProjectMethods({
 
 Page({
   ...resultActionMethods,
-  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
+    gainDetailsOpen: false,
     amplifierCategories,
     ...buildAmplifierState(-1),
     groupTabs,
@@ -496,7 +498,6 @@ Page({
   },
 
   onShow() {
-    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     if (this.data.hasValidResult && this.data.result?.valid) {
@@ -557,6 +558,12 @@ Page({
     cancelResultReportGeneration(this)
     printPerformanceSummary('增益架构/')
     finalizeResultEditor(this)
+  },
+
+  toggleGainDetails() {
+    this.hideResultActions()
+    vibrate('light')
+    this.setData({ gainDetailsOpen: !this.data.gainDetailsOpen })
   },
 
   onGroupTap(event) {
@@ -1285,6 +1292,7 @@ Page({
       activeGroup: 'amplifier',
       targetPeakIndex: 1,
       result: null,
+      gainDetailsOpen: false,
       ...buildCalculationView(null, false),
       hasDraftInputs: false,
       hasSavedDraft: false,

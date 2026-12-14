@@ -1,7 +1,6 @@
 const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require('../../utils/performance')
 markToolLoadStage?.('/pages/led-screen/led-screen', 'module')
 const resultActionMethods = require('../common/result-actions')
-const { openBasis } = require('../common/tool-links')
 const finishLedScreenModuleLoad = startMeasurement('LED大屏/脚本加载')
 const { calculateLedScreenPlan, LED_PIXEL_PITCHES, LED_UNIT_SPECS, PREFERRED_RATIO_ERROR } = require('../../utils/led-screen')
 const { findValueIndex, readPreferences, writePreferences, writePreferencesDetailed } = require('../../utils/preferences')
@@ -366,7 +365,6 @@ finishLedScreenModuleLoad()
 
 Page({
   ...resultActionMethods,
-  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   ...ledOperationMethods,
   ...ledProjectMethods,
@@ -466,7 +464,6 @@ Page({
   },
 
   onShow() {
-    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     measure(this)

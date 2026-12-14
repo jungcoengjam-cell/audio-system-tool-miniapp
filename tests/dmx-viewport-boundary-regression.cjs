@@ -8,7 +8,6 @@ const {
   getLightingViewportMetrics,
   getFixtureSearchScrollMetrics,
   computeFloatingCardFrame,
-  getAddressCardChipColumns,
 } = require('../pages/dmx-address/viewport')
 
 const layoutCalls = []
@@ -42,6 +41,23 @@ assert.equal(malformedLayout.windowWidth, 320)
 assert.equal(malformedLayout.windowHeight, 160)
 assert(Number.isFinite(malformedLayout.canvasShellHeight) && malformedLayout.canvasShellHeight >= 0)
 assert(malformedLayout.overlaySafeTop + malformedLayout.overlaySafeBottom <= malformedLayout.windowHeight)
+
+for (const [description, windowInfo, systemInfo, inset] of [
+  ['screen-relative bottom beyond the window', { screenHeight: 844, safeArea: { bottom: 810 } }, {}, 34],
+  ['window-relative bottom', { safeArea: { bottom: 766 } }, {}, 34],
+  ['positive inset with a zero computed gap', { safeArea: { bottom: 800 }, safeAreaInsets: { bottom: 34 } }, {}, 34],
+  ['legacy inset survives a zero window inset', { safeAreaInsets: { bottom: 0 } }, { safeAreaInsets: { bottom: 34 } }, 34],
+  ['multiple inset sources are not summed', { safeArea: { bottom: 766 }, safeAreaInsets: { bottom: 21 } }, {}, 34],
+  ['no home indicator', { safeArea: { bottom: 800 } }, {}, 0],
+]) {
+  const metrics = readLayoutViewportMetrics({
+    getWindowInfo: () => ({ windowWidth: 390, windowHeight: 800, ...windowInfo }),
+    getSystemInfoSync: () => systemInfo,
+  }, false)
+  assert.equal(metrics.overlaySafeBottom, inset, description)
+  assert.equal(metrics.toolbarHeight, 62 + inset, description)
+  assert.equal(metrics.navigationHeight + 44 + 44 + metrics.canvasShellHeight + metrics.toolbarHeight, 800, description)
+}
 
 const previousWx = global.wx
 const addressCalls = []
@@ -94,9 +110,11 @@ assert(Number.isFinite(emptyCard.cardHeight) && Number.isFinite(crowdedCard.card
 assert(crowdedCard.cardHeight > emptyCard.cardHeight, 'many chips should grow the floating card up to the safe viewport')
 assert(crowdedCard.targetTop + crowdedCard.cardHeight <= 844 - 12)
 
-assert.equal(getAddressCardChipColumns(320), 6)
-assert.equal(getAddressCardChipColumns(350), 7)
-assert.equal(getAddressCardChipColumns(351), 7)
-assert.equal(getAddressCardChipColumns(390), 8)
+for (const windowWidth of [320, 350, 351, 390]) {
+  const frame = computeFloatingCardFrame({ fixtureChips: Array(200).fill({}) }, { windowWidth, windowHeight: 320 }, 64, 16)
+  assert(frame.targetLeft >= 0 && frame.targetLeft + frame.targetWidth <= windowWidth)
+  assert(frame.targetTop >= 64 && frame.targetTop + frame.cardHeight <= 304)
+  assert(frame.targetWidth >= 4 * 44 && frame.cardHeight > 0)
+}
 
 console.log('DMX viewport boundary regression passed')

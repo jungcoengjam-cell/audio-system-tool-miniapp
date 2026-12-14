@@ -1,4 +1,5 @@
 const { shorten, createStageGeometry, getSceneBounds, layoutFixturePoint } = require('./layout-model')
+const { getFixtureProduct } = require('./fixture-visual')
 
 const GROUP_COLORS = ['#5856d6', '#007aff', '#00a878', '#d97706', '#c24182', '#4759c9']
 const LAYOUT_GROUP_COLORS = ['#8a2bff', '#007aff', '#00b8ba']
@@ -173,10 +174,175 @@ function drawFixtureMiniature(ctx, point, type, color, size) {
   }
 }
 
+function disc(ctx, x, y, radius, fill) {
+  ctx.setFillStyle(fill)
+  ctx.beginPath()
+  ctx.arc(x, y, radius, 0, 2 * Math.PI)
+  ctx.fill()
+}
+
+function drawMetalRail(ctx, start, end, scale, purple, dark, active) {
+  const vertical = start.x === end.x
+  const thickness = Math.max(3, Math.min(8, 4 * scale))
+  const edge = purple ? '#6346ac' : dark ? '#505e70' : '#758597'
+  const face = purple ? '#9676ea' : dark ? '#8999ae' : '#a9b8c9'
+  const shine = purple ? '#cebbff' : dark ? '#c4d0de' : '#edf4fc'
+  const stripe = (width, color, offset = 0) => {
+    const dx = vertical ? offset : 0
+    const dy = vertical ? 0 : offset
+    ctx.setLineWidth(width)
+    ctx.setStrokeStyle(color)
+    ctx.beginPath()
+    ctx.moveTo(start.x + dx, start.y + dy)
+    ctx.lineTo(end.x + dx, end.y + dy)
+    ctx.stroke()
+  }
+  if (active) {
+    stripe(thickness + 14, dark ? 'rgba(64,161,255,.2)' : 'rgba(28,133,255,.12)')
+    stripe(thickness + 5, 'rgba(36,146,255,.32)')
+  }
+  stripe(thickness, edge)
+  stripe(thickness * .65, face, -thickness * .08)
+  stripe(thickness * .22, shine, -thickness * .2)
+  for (const p of [start, end]) {
+    disc(ctx, p.x, p.y, thickness * .93, edge)
+    disc(ctx, p.x, p.y, thickness * .56, shine)
+    disc(ctx, p.x, p.y, thickness * .28, face)
+  }
+}
+
+function drawStageLamp(ctx, point, fixture, color, size, dark, checked, focused, markers) {
+  const { x, y } = point
+  const body = dark ? '#8391a5' : '#344253'
+  const bezel = dark ? '#233043' : '#182331'
+  const trim = dark ? '#d6e2ef' : '#90a1b6'
+  const rect = (dx, dy, width, height, fill) => {
+    ctx.setFillStyle(fill)
+    ctx.fillRect(x + dx * size, y + dy * size, width * size, height * size)
+  }
+  const ring = size * .58 + 2
+  if (markers) markers.push({ x, y, radius: focused ? ring + 2 : size * .47 + 1 })
+  if (focused) {
+    ctx.setStrokeStyle(dark ? '#8ac8ff' : '#005eb8')
+    ctx.setLineWidth(2)
+    ctx.beginPath()
+    ctx.arc(x, y, ring, 0, 2 * Math.PI)
+    ctx.stroke()
+  }
+  const polygon = (fill, ...coords) => {
+    ctx.setFillStyle(fill)
+    ctx.beginPath()
+    ctx.moveTo(x + coords[0] * size, y + coords[1] * size)
+    for (let i = 2; i < coords.length; i += 2) ctx.lineTo(x + coords[i] * size, y + coords[i + 1] * size)
+    ctx.fill()
+  }
+  const product = getFixtureProduct(fixture)
+  const name = product?.name || [fixture.groupName, fixture.name, fixture.fixtureModel, fixture.model, fixture.fixtureType].join(' ')
+  const type = /摇头|moving/i.test(name) ? 'moving'
+    : /平板|柔光板|panel/i.test(name) ? 'panel'
+    : /par|染色灯/i.test(name) ? 'par' : classifyFixtureVisualType(product || fixture)
+  if (size < 10) {
+    disc(ctx, x, y, size * .48, body)
+    disc(ctx, x, y, size * .34, color)
+  } else if (type === 'profile') {
+    polygon(body, -.34, -.14, -.1, -.46, .14, -.13, .07, -.07, -.1, -.3, -.25, -.08)
+    polygon(dark ? '#64778e' : bezel, -.45, -.33, .32, .01, .24, .28, -.54, .09)
+    polygon(body, -.42, -.27, .26, .01, .23, .1, -.45, -.1)
+    polygon(trim, -.17, -.24, -.08, -.21, -.21, .2, -.3, .17)
+    polygon(body, .03, -.19, .12, -.16, -.03, .31, -.12, .28)
+    disc(ctx, x + size * .29, y + size * .13, size * .255, dark ? trim : bezel)
+    disc(ctx, x + size * .29, y + size * .13, size * .206, color)
+    disc(ctx, x + size * .33, y + size * .11, size * .103, '#e1f4ff')
+  } else if (type === 'moving') {
+    polygon(body, -.49, -.19, -.36, -.19, -.31, .17, .31, .17, .36, -.19, .49, -.19, .42, .23, .21, .33, -.21, .33, -.42, .23)
+    polygon(bezel, -.28, .29, .28, .29, .36, .46, -.36, .46)
+    rect(-.24, .32, .48, .055, trim)
+    disc(ctx, x, y - size * .17, size * .3, bezel)
+    disc(ctx, x, y - size * .17, size * .22, color)
+    disc(ctx, x - size * .055, y - size * .24, size * .085, '#e9f4ff')
+  } else if (type === 'panel') {
+    polygon(body, -.43, -.45, .43, -.45, .3, -.25, -.3, -.25)
+    polygon(body, -.43, .45, .43, .45, .3, .25, -.3, .25)
+    for (const side of [-1, 1]) polygon(dark ? '#bac8d9' : bezel, .5 * side, -.35, .33 * side, -.22, .33 * side, .22, .5 * side, .35)
+    rect(-.31, -.225, .62, .45, color)
+    rect(-.24, -.15, .48, .3, '#d9f3ff')
+  } else {
+    rect(-.5, -.1, 1, .2, body)
+    disc(ctx, x, y, size * .45, body)
+    disc(ctx, x, y, size * .405, bezel)
+    disc(ctx, x, y, size * .33, color)
+    const count = size >= 16 ? 6 : 4
+    for (let i = 0; i < count; i++) {
+      const angle = i * Math.PI * 2 / count
+      disc(ctx, x + Math.cos(angle) * size * .21, y + Math.sin(angle) * size * .21, size * .063, '#fff')
+    }
+    disc(ctx, x, y, size * .075, '#fff')
+  }
+  if (checked) {
+    const r = Math.min(7, size * .29)
+    const bx = x + size * .42, by = y - size * .42
+    markers.push({ x: bx, y: by, radius: r + 1 })
+    disc(ctx, bx, by, r + 1, dark ? '#1c1c1e' : '#fff')
+    disc(ctx, bx, by, r, dark ? '#63d391' : '#218654')
+    if (r >= 3) {
+      ctx.beginPath()
+      ctx.setStrokeStyle(dark ? '#102b21' : '#fff')
+      ctx.setLineWidth(Math.max(1, r * .26))
+      ctx.moveTo(bx - r * .5, by)
+      ctx.lineTo(bx - r * .13, by + r * .38)
+      ctx.lineTo(bx + r * .53, by - r * .4)
+      ctx.stroke()
+    }
+  }
+}
+
+function drawAudienceRows(ctx, audience, apron, span, unit, dark, bounds, occupied) {
+  const horizontal = apron === 'top' || apron === 'bottom'
+  const direction = apron === 'bottom' || apron === 'right' ? 1 : -1
+  const pitch = Math.min(25, Math.max(10, span / 20))
+  const width = pitch * .72
+  const aisle = horizontal ? 38 : 22
+  const count = Math.min(14, Math.floor((span * .48 - aisle) / pitch))
+  const seat = dark ? '#202936' : '#e4eaf1'
+  const rim = dark ? '#354459' : '#c7d2de'
+  for (let row = 0; row < 2; row++) {
+    for (let i = 0; i < count; i++) {
+      const across = aisle + pitch * (i + .5 + row * .35)
+      const depth = Math.max(0, pitch - unit * .4) + pitch * (row * 1.12 - .68 * (across / (span * .5)) ** 2)
+      for (const side of [-1, 1]) {
+        const x = audience.x + (horizontal ? side * across : direction * depth)
+        const y = audience.y + (horizontal ? direction * depth : side * across)
+        if (x - width < bounds.x || y - width < bounds.y || x + width > bounds.x + bounds.width || y + width > bounds.y + bounds.height) continue
+        if (occupied.some(b => x > b.left - width && x < b.right + width && y > b.top - width && y < b.bottom + width)) continue
+        ctx.setFillStyle(seat)
+        ctx.fillRect(x - width * .42, y - width * .42, width * .84, width * .84)
+        ctx.setStrokeStyle(rim)
+        ctx.setLineWidth(width * .18)
+        ctx.beginPath()
+        const edge = width * .45
+        if (horizontal) {
+          ctx.moveTo(x - edge, y)
+          ctx.quadraticCurveTo(x - edge, y + direction * edge, x, y + direction * edge)
+          ctx.quadraticCurveTo(x + edge, y + direction * edge, x + edge, y)
+        } else {
+          ctx.moveTo(x, y - edge)
+          ctx.quadraticCurveTo(x + direction * edge, y - edge, x + direction * edge, y)
+          ctx.quadraticCurveTo(x + direction * edge, y + edge, x, y + edge)
+        }
+        ctx.stroke()
+      }
+    }
+  }
+}
+
 function renderStageDiagram(ctx, snapshot, options = {}) {
   const geometry = snapshot.geometry
   if (!geometry?.stage) return
   const theme = snapshot.theme || CANVAS_THEMES.light
+  const interactive = !!options.rodHitAreas
+  const picture = options.exportMode && !options.reportLabels
+  const stageSymbols = interactive || picture
+  const dark = theme.background === '#000000'
   const view = options.view || { s: 1, x: 0, y: 0 }
   const scale = Number.isFinite(view.s) && view.s > 0 ? view.s : 1
   const stage = geometry.stage
@@ -206,8 +372,16 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const left = item.align === 'right' ? x - width : item.align === 'center' ? x - width / 2 : x
     return { left, right: left + width, top: y - fontSize * .96, bottom: y + fontSize * .32 }
   }
+  const markers = []
+  const labels = []
+  const touchesMarker = ({ left, right, top, bottom }) => markers.some(({ x, y, radius }) =>
+    Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom)) < radius)
   const drawAnnotations = () => {
-    const reserved = []
+    const reserved = options.rodHitAreas ? options.rodHitAreas.slice() : []
+    const pad = Math.max(1.5, 2.5 * scale)
+    labels.forEach(({ start, end }) => reserved.push({
+      left: start.x - pad, right: end.x + pad, top: start.y - pad, bottom: end.y + pad,
+    }))
     annotations.sort((a, b) => b.priority - a.priority || a.order - b.order).forEach((item) => {
       const fontSize = item.size * pixelRatio
       const width = measureCanvasTextWidth(ctx, item.value, fontSize)
@@ -218,23 +392,35 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
         const inset = 6 * pixelRatio
         if (bounds.left < inset || bounds.right > viewportWidth - inset
           || bounds.top < inset || bounds.bottom > viewportHeight - inset) continue
-        const overlaps = reserved.some((other) => bounds.left < other.right + 4 * pixelRatio
-          && bounds.right + 4 * pixelRatio > other.left
-          && bounds.top < other.bottom + 4 * pixelRatio
-          && bounds.bottom + 4 * pixelRatio > other.top)
-        if (overlaps) continue
+        const gap = 4 * pixelRatio
+        const overlaps = reserved.some((other) => bounds.left < other.right + gap
+          && bounds.right + gap > other.left
+          && bounds.top < other.bottom + gap
+          && bounds.bottom + gap > other.top)
+        if (overlaps || stageSymbols && touchesMarker(bounds)) continue
+        const ruleX = origin.x - margin * scale
+        if (stageSymbols && bounds.right >= ruleX && (item === depthAnnotation
+          || sideStage && direction < 0 && bounds.left <= ruleX)) {
+          ctx.setFillStyle(options.background || (dark ? '#000000' : '#ffffff'))
+          ctx.fillRect(bounds.left - 2, bounds.top, width + 4, bounds.bottom - bounds.top)
+        }
         text(item.value, x, y, item.size, item.color, item.align)
         reserved.push(bounds)
         break
       }
     })
+    if (stageSymbols && !options.hideAudienceLabel) {
+      const span = apron === 'bottom' || apron === 'top' ? stageWidth : stageHeight
+      const bounds = options.gridViewport || { x: 0, y: 0, width: viewportWidth, height: viewportHeight }
+      drawAudienceRows(ctx, audience, apron, span, geometry.pixelsPerMeter * scale, dark, bounds, reserved)
+    }
   }
   if (options.background) {
     ctx.setFillStyle(options.background)
     ctx.fillRect(options.backgroundX || 0, options.backgroundY || 0, options.backgroundWidth || geometry.canvasWidth, options.backgroundHeight || geometry.canvasHeight)
   }
   if (!options.hideGrid && geometry.pixelsPerMeter * scale >= 22) {
-    const gridStep = geometry.pixelsPerMeter * .5
+    const gridStep = geometry.pixelsPerMeter * (stageSymbols ? 1 : .5)
     const viewportWidth = Number(options.backgroundWidth) || geometry.canvasWidth
     const viewportHeight = Number(options.backgroundHeight) || geometry.canvasHeight
     const worldLeft = -((Number(view.x) || 0) / scale)
@@ -255,21 +441,23 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       ctx.rect(gridViewport.x, gridViewport.y, gridViewport.width, gridViewport.height)
       ctx.clip()
     }
-    ctx.setStrokeStyle(options.gridColor || (theme.background === '#000000' ? '#111214' : '#f3f5f8'))
-    ctx.setLineWidth(Math.max(.5, scale))
+    ctx.setStrokeStyle(options.gridColor || (stageSymbols ? dark ? '#10151b' : '#f1f4f8' : dark ? '#111214' : '#f3f5f8'))
+    ctx.setLineWidth(stageSymbols ? .5 : Math.max(.5, scale))
     for (let x = firstX; x <= worldRight; x += gridStep) drawStageLine(ctx, view, x, worldTop, x, worldBottom)
     for (let y = firstY; y <= worldBottom; y += gridStep) drawStageLine(ctx, view, worldLeft, y, worldRight, y)
     if (canClipGrid) ctx.restore()
   }
-  ctx.setFillStyle(theme.stage)
-  ctx.setStrokeStyle(theme.border)
-  ctx.setLineWidth(Math.max(1, 2 * scale))
+  const ground = interactive && options.placementMode === 'ground'
+  const deck = stageSymbols ? dark ? '#19212c' : '#f5f8fc' : theme.stage
+  ctx.setFillStyle(ground ? dark ? '#112b43' : '#e6f3ff' : deck)
+  ctx.setStrokeStyle(stageSymbols ? dark ? '#647489' : '#9eafc1' : theme.border)
+  ctx.setLineWidth(stageSymbols ? 1.2 : Math.max(1, 2 * scale))
   ctx.fillRect(origin.x, origin.y, stageWidth, stageHeight)
   ctx.strokeRect(origin.x, origin.y, stageWidth, stageHeight)
 
   if (!options.hideGrid && geometry.pixelsPerMeter * scale >= 22) {
-    ctx.setStrokeStyle(options.gridColor || (theme.background === '#000000' ? '#17171a' : '#eef0f4'))
-    ctx.setLineWidth(Math.max(.5, scale))
+    ctx.setStrokeStyle(options.gridColor || (stageSymbols ? dark ? '#2c3a49' : '#dfe7f1' : dark ? '#17171a' : '#eef0f4'))
+    ctx.setLineWidth(stageSymbols ? .55 : Math.max(.5, scale))
     for (let distance = .5; distance < geometry.widthMeters; distance += .5) {
       const x = stage.left + distance * geometry.pixelsPerMeter
       if (x < stage.left + stage.width) drawStageLine(ctx, view, x, stage.top, x, stage.top + stage.height)
@@ -281,8 +469,8 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   }
 
   const margin = 28
-  ctx.setStrokeStyle(theme.accent)
-  ctx.setLineWidth(Math.max(1, 1.5 * scale))
+  ctx.setStrokeStyle(stageSymbols ? dark ? '#6599ca' : '#6895c2' : theme.accent)
+  ctx.setLineWidth(stageSymbols ? 1 : Math.max(1, 1.5 * scale))
   const widthY = stage.top - margin
   drawStageLine(ctx, view, stage.left, widthY, stage.left + stage.width, widthY)
   drawStageLine(ctx, view, stage.left, widthY - 5, stage.left, widthY + 5)
@@ -313,11 +501,41 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   const canvasWidth = Number(options.backgroundWidth) || geometry.canvasWidth
   const depthLabelMinX = measureCanvasTextWidth(ctx, depthText, 16 * pixelRatio) + 8 * pixelRatio
   depthLabel.x = Math.min(canvasWidth - 12 * pixelRatio, Math.max(depthLabelMinX, depthLabel.x))
-  queueAnnotation(depthText, depthLabel.x, depthLabel.y, 16, theme.text, 'right', 120)
+  queueAnnotation(depthText, depthLabel.x, depthLabel.y, 16, theme.text, 'right', 120,
+    options.rodHitAreas ? annotationOffsets([0], [0, -24, 24, -32, 32, -48, 48, -58, 58, -stageHeight / 2 - 8, stageHeight / 2 + 22]) : undefined)
+  const depthAnnotation = annotations[annotations.length - 1]
 
   const apron = geometry.apronDirection
+  const horizontal = apron === 'bottom' || apron === 'top'
+  const sideStage = stageSymbols && !horizontal
+  const direction = apron === 'bottom' || apron === 'right' ? 1 : -1
+  const frontRods = geometry.rods.filter((rod) => rod.type === 'front')
+  const sideGap = sideStage && frontRods.length
+    ? Math.min(...frontRods.map(rod => rod.distance)) * geometry.pixelsPerMeter * scale : Infinity
+  const lip = Math.max(3, Math.min(7, 4 * scale))
+  if (stageSymbols) {
+    const span = horizontal ? stageWidth : stageHeight
+    const depth = horizontal ? stageHeight : stageWidth
+    const band = Math.min(lip * 1.8, span / 12, depth / 12)
+    const strip = (across, fromBack, width, height, fill) => {
+      const along = direction > 0 ? fromBack : depth - fromBack - height
+      ctx.setFillStyle(fill)
+      if (horizontal) ctx.fillRect(origin.x + across, origin.y + along, width, height)
+      else ctx.fillRect(origin.x + along, origin.y + across, height, width)
+    }
+    const edge = dark ? '#3c5068' : '#bfccda'
+    const glint = dark ? '#687e96' : '#e3eaf1'
+    strip(0, 0, span, band * .72, edge)
+    strip(0, band * .72, span, 1, glint)
+    for (const x of [0, span - band]) {
+      strip(x, 0, band, depth, edge)
+      strip(x + band * .35, 0, band * .3, depth, glint)
+    }
+    strip(0, depth, span, lip + 1, dark ? '#10467d' : '#8cbdeb')
+    strip(0, depth + 1, span, 1, dark ? '#70bcff' : '#c3e4ff')
+  }
   ctx.setStrokeStyle(options.apronColor || theme.accent)
-  ctx.setLineWidth(Math.max(3, 4 * scale))
+  ctx.setLineWidth(stageSymbols ? 2.5 : Math.max(3, 4 * scale))
   const apronLine = apron === 'bottom'
     ? { x1: stage.left, y1: stage.top + stage.height, x2: stage.left + stage.width, y2: stage.top + stage.height }
     : apron === 'top'
@@ -326,10 +544,26 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
         ? { x1: stage.left, y1: stage.top, x2: stage.left, y2: stage.top + stage.height }
         : { x1: stage.left + stage.width, y1: stage.top, x2: stage.left + stage.width, y2: stage.top + stage.height }
   drawStageLine(ctx, view, apronLine.x1, apronLine.y1, apronLine.x2, apronLine.y2)
+  if (stageSymbols) {
+    const center = stageScreenPoint({ x: (apronLine.x1 + apronLine.x2) / 2, y: (apronLine.y1 + apronLine.y2) / 2 }, view)
+    const dx = horizontal ? 0 : direction
+    const dy = horizontal ? direction : 0
+    ctx.setFillStyle(theme.accent)
+    ctx.beginPath()
+    ctx.moveTo(center.x - dy * 8, center.y - dx * 8)
+    ctx.lineTo(center.x + dx * (lip + 4), center.y + dy * (lip + 4))
+    ctx.lineTo(center.x + dy * 8, center.y + dx * 8)
+    ctx.fill()
+  }
   const apronPoint = stageScreenPoint(geometry.apronLabel, view)
   const apronXShift = apron === 'left' ? -12 : apron === 'right' ? 12 : 0
   const apronYShift = apron === 'top' ? -8 : apron === 'bottom' ? 21 : 5
-  if (!options.hideApronLabel) {
+  if (!options.hideApronLabel && sideStage) {
+    const edge = direction > 0 ? origin.x + stageWidth : origin.x
+    const x = edge + direction * Math.min(34, sideGap / 2 + (sideGap < 46 ? 1 : 3))
+    queueAnnotation(geometry.apronLabel.text, x, apronPoint.y + 5, sideGap < 46 ? 12 : sideGap < 64 ? 13 : 17, theme.accent, 'center', 110,
+      annotationOffsets([0], [0, -22, 22, -44, 44]))
+  } else if (!options.hideApronLabel) {
     queueAnnotation(
       geometry.apronLabel.text,
       apronPoint.x + apronXShift * scale,
@@ -341,7 +575,6 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       annotationOffsets([0, -34 * pixelRatio, 34 * pixelRatio, -68 * pixelRatio, 68 * pixelRatio], [0, -22 * pixelRatio, 22 * pixelRatio, -44 * pixelRatio, 44 * pixelRatio, 66 * pixelRatio]),
     )
   }
-  const frontRods = geometry.rods.filter((rod) => rod.type === 'front')
   if (!options.hideFrontDistance) frontRods.forEach((rod) => {
     const value = `${Number(rod.distance).toFixed(1)} m`
     ctx.setStrokeStyle(theme.secondary)
@@ -353,7 +586,7 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       drawStageLine(ctx, view, x - 4, apronY, x + 4, apronY)
       drawStageLine(ctx, view, x - 4, rod.y1, x + 4, rod.y1)
       const label = stageScreenPoint({ x: x + 10, y: (apronY + rod.y1) / 2 }, view)
-      queueAnnotation(value, label.x, label.y + 4 * scale, 13, theme.text, 'left', 100,
+      queueAnnotation(value, label.x, label.y + 4 * scale, 13, theme.text, 'left', interactive ? 44 : 100,
         annotationOffsets([0, 28 * pixelRatio, -28 * pixelRatio, 56 * pixelRatio, -56 * pixelRatio], [0, -20 * pixelRatio, 20 * pixelRatio, -40 * pixelRatio, 40 * pixelRatio]))
     } else {
       const y = stage.top + Math.min(24, stage.height * .08)
@@ -362,8 +595,9 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       drawStageLine(ctx, view, apronX, y - 4, apronX, y + 4)
       drawStageLine(ctx, view, rod.x1, y - 4, rod.x1, y + 4)
       const label = stageScreenPoint({ x: (apronX + rod.x1) / 2, y: y + 15 }, view)
-      queueAnnotation(value, label.x, label.y, 13, theme.text, 'center', 100,
-        annotationOffsets([0, 32 * pixelRatio, -32 * pixelRatio, 64 * pixelRatio, -64 * pixelRatio], [0, -20 * pixelRatio, 20 * pixelRatio, -40 * pixelRatio, 40 * pixelRatio]))
+      queueAnnotation(value, label.x, label.y, sideStage && sideGap < 64 ? 11 : 13, theme.text, 'center', 100,
+        sideStage ? annotationOffsets([0, -direction * 2], [0, 10, 16, -24, -36, 44])
+          : annotationOffsets([0, 32 * pixelRatio, -32 * pixelRatio, 64 * pixelRatio, -64 * pixelRatio], [0, -20 * pixelRatio, 20 * pixelRatio, -40 * pixelRatio, 40 * pixelRatio]))
     }
   })
   const frontDistance = frontRods.length ? Math.max(...frontRods.map((rod) => rod.distance)) : .3
@@ -378,16 +612,24 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   const curveStart = stageScreenPoint(curve.start, view)
   const curveControl = stageScreenPoint(curve.control, view)
   const curveEnd = stageScreenPoint(curve.end, view)
-  ctx.setStrokeStyle(theme.secondary)
-  ctx.setLineWidth(Math.max(1, scale))
-  ctx.setLineDash([6 * scale, 5 * scale], 0)
-  ctx.beginPath()
-  ctx.moveTo(curveStart.x, curveStart.y)
-  ctx.quadraticCurveTo(curveControl.x, curveControl.y, curveEnd.x, curveEnd.y)
-  ctx.stroke()
-  ctx.setLineDash([], 0)
+  if (!stageSymbols) {
+    ctx.setStrokeStyle(theme.secondary)
+    ctx.setLineWidth(Math.max(1, scale))
+    ctx.setLineDash([6 * scale, 5 * scale], 0)
+    ctx.beginPath()
+    ctx.moveTo(curveStart.x, curveStart.y)
+    ctx.quadraticCurveTo(curveControl.x, curveControl.y, curveEnd.x, curveEnd.y)
+    ctx.stroke()
+    ctx.setLineDash([], 0)
+  }
   const audience = stageScreenPoint(geometry.audience, view)
-  if (!options.hideAudienceLabel) {
+  if (!options.hideAudienceLabel && sideStage) {
+    const size = Math.min(16, Math.max(11, Math.floor(geometry.pixelsPerMeter * scale * .67)))
+    const inset = size * 1.5 + 7
+    const x = Math.max(inset, Math.min(viewportWidth - inset, audience.x + direction * 3))
+    queueAnnotation(geometry.audience.text, x, audience.y + 5, size, theme.secondary, 'center', 80,
+      annotationOffsets([0], [0, -18, 18]))
+  } else if (!options.hideAudienceLabel) {
     queueAnnotation(geometry.audience.text, audience.x, audience.y, 16, theme.secondary, 'center', 80,
       annotationOffsets([0, -34 * pixelRatio, 34 * pixelRatio, -68 * pixelRatio, 68 * pixelRatio], [0, -24 * pixelRatio, 24 * pixelRatio, -48 * pixelRatio, 48 * pixelRatio, 72 * pixelRatio]))
   }
@@ -422,6 +664,27 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     if (options.reportLabels) return String(fixture.reportLabel || '')
     return String(fixture.addressText || '')
   }
+  const labelColors = dark ? ['#c6a6ff', '#8ac8ff', '#62dddd'] : ['#6d1bd4', '#005dbb', '#007275']
+  const addressColor = color => options.fixtureLabelColor || (stageSymbols ? labelColors[LAYOUT_GROUP_COLORS.indexOf(color)] : color)
+  // Only enlarge symbols with clearance in the exported image, including nearby ground lights.
+  const clearance = new Map()
+  if (picture) {
+    const points = []
+    const addPoint = (rod, position) => {
+      const { x, y } = layoutFixturePoint(geometry, rod, position)
+      let nearest = 56
+      for (const other of points) {
+        if (Math.abs(x - other.x) >= 56 || Math.abs(y - other.y) >= 56) continue
+        const distance = Math.hypot(x - other.x, y - other.y)
+        nearest = Math.min(nearest, distance)
+        if (distance < clearance.get(other.position)) clearance.set(other.position, distance)
+      }
+      clearance.set(position, nearest)
+      points.push({ x, y, position })
+    }
+    geometry.rods.forEach(rod => (placedByRod.get(String(rod.id)) || []).forEach(({ position }) => addPoint(rod, position)))
+    placedOnGround.forEach(({ position }) => addPoint(null, position))
+  }
   geometry.rods.forEach((rod) => {
     const front = rod.type === 'front'
     const legacySide = rod.type === 'legacy-side'
@@ -429,30 +692,37 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const selectedRod = String(rod.id) === String(snapshot.selectedRodId || '')
     const rodColor = selectedRod ? theme.accent : front || legacySide ? (options.frontRodColor || '#8a2bff')
       : options.emptyRodColor && !placed.length ? options.emptyRodColor : theme.rail
-    ctx.setStrokeStyle(rodColor)
-    ctx.setLineWidth(Math.max(3, (selectedRod ? 7 : 5) * scale))
-    if (!placed.length && options.emptyRodDash && typeof ctx.setLineDash === 'function') ctx.setLineDash(options.emptyRodDash, 0)
-    drawStageLine(ctx, view, rod.x1, rod.y1, rod.x2, rod.y2)
-    if (!placed.length && options.emptyRodDash && typeof ctx.setLineDash === 'function') ctx.setLineDash([], 0)
     const start = stageScreenPoint({ x: rod.x1, y: rod.y1 }, view)
     const end = stageScreenPoint({ x: rod.x2, y: rod.y2 }, view)
-    ctx.setFillStyle(rodColor)
-    ctx.setStrokeStyle(theme.stage)
-    ctx.setLineWidth(Math.max(1, 1.5 * scale))
-    ;[start, end].forEach((point) => {
-      ctx.beginPath()
-      ctx.arc(point.x, point.y, Math.max(3, 5 * scale), 0, Math.PI * 2)
-      ctx.fill()
-      ctx.stroke()
-    })
+    if (stageSymbols) {
+      drawMetalRail(ctx, start, end, scale, front || legacySide, dark, interactive && options.placementMode === 'rod')
+    } else {
+      ctx.setStrokeStyle(rodColor)
+      ctx.setLineWidth(Math.max(3, (selectedRod ? 7 : 5) * scale))
+      if (!placed.length && options.emptyRodDash && typeof ctx.setLineDash === 'function') ctx.setLineDash(options.emptyRodDash, 0)
+      drawStageLine(ctx, view, rod.x1, rod.y1, rod.x2, rod.y2)
+      if (!placed.length && options.emptyRodDash && typeof ctx.setLineDash === 'function') ctx.setLineDash([], 0)
+      ctx.setFillStyle(rodColor)
+      ctx.setStrokeStyle(theme.stage)
+      ctx.setLineWidth(Math.max(1, 1.5 * scale))
+      ;[start, end].forEach((point) => {
+        ctx.beginPath()
+        ctx.arc(point.x, point.y, Math.max(3, 5 * scale), 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+      })
+    }
     const labelPoint = stageScreenPoint({ x: (rod.x1 + rod.x2) / 2, y: (rod.y1 + rod.y2) / 2 }, view)
-    if (!options.hideRodLabels) {
-      const labelOffsets = selectedRod || front || legacySide
+    if (options.rodHitAreas && !options.hideRodLabels) {
+      labels.push({ rod, start, end })
+    } else if (!options.hideRodLabels) {
+      const labelOffsets = selectedRod || front || legacySide || picture
         ? annotationOffsets([0, -36 * pixelRatio, 36 * pixelRatio, -72 * pixelRatio, 72 * pixelRatio], [0, -22 * pixelRatio, 22 * pixelRatio, -44 * pixelRatio, 44 * pixelRatio])
         : scale >= 4
           ? annotationOffsets([0, -48 * pixelRatio, 48 * pixelRatio, -72 * pixelRatio, 72 * pixelRatio], [0])
         : [{ dx: 0, dy: 0 }]
-      queueAnnotation(rod.label, labelPoint.x, labelPoint.y - 10 * scale, 14, rodColor, 'center',
+      const labelColor = picture ? (front || legacySide ? labelColors[0] : EXPORT_COLORS[dark ? 'dark' : 'light'].secondary) : rodColor
+      queueAnnotation(rod.label, labelPoint.x, labelPoint.y - 10 * scale, 14, labelColor, 'center',
         selectedRod ? 105 : front ? 90 : legacySide ? 60 : 95, labelOffsets)
     }
     const span = Math.hypot(end.x - start.x, end.y - start.y)
@@ -473,25 +743,56 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       const highlighted = String(fixture.id || fixture.stableId) === String(snapshot.highlightFixtureId || '')
       const selected = String(fixture.id || fixture.stableId) === String(snapshot.selectedFixtureId || '')
       const dragging = String(fixture.id || fixture.stableId) === String(snapshot.draggingFixtureId || '')
-      const size = miniatureSize + (highlighted || dragging ? 4 * scale : 0)
-      drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
-      if (!options.exportMode && fixture.checked) drawAddressSetBadge(ctx, point, size, theme)
-      if (highlighted || selected || dragging) {
-        ctx.setStrokeStyle(highlighted || dragging ? theme.accent : theme.text)
-        ctx.setLineWidth(Math.max(2, 2.5 * scale))
-        ctx.beginPath()
-        ctx.arc(point.x, point.y, size * .7 + 4 * scale, 0, Math.PI * 2)
-        ctx.stroke()
+      const size = picture ? Math.min(32, Math.max(5, clearance.get(position) * .78))
+        : miniatureSize + (highlighted || dragging ? 4 * scale : 0)
+      const ring = interactive ? size * .58 + 2 : size * .7 + 4 * scale
+      if (stageSymbols) {
+        drawStageLamp(ctx, point, fixture, color, size, dark, interactive && fixture.checked, interactive && (highlighted || selected || dragging), markers)
+      } else {
+        drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
+        if (!options.exportMode && fixture.checked) drawAddressSetBadge(ctx, point, size, theme)
+        if (highlighted || selected || dragging) {
+          ctx.setStrokeStyle(highlighted || dragging ? theme.accent : theme.text)
+          ctx.setLineWidth(Math.max(2, 2.5 * scale))
+          ctx.beginPath()
+          ctx.arc(point.x, point.y, ring, 0, Math.PI * 2)
+          ctx.stroke()
+        }
       }
       if (index % labelEvery === 0 || highlighted || selected) {
         const lane = options.forceAllAddresses ? index % labelLaneCount : 0
         const label = addressLabelLayout(rod, point, lane)
-        const offsets = label.verticalRod
-          ? annotationOffsets([0, label.side === 'left' ? -14 * pixelRatio : 14 * pixelRatio, label.side === 'left' ? -28 * pixelRatio : 28 * pixelRatio, label.side === 'left' ? 14 * pixelRatio : -14 * pixelRatio], [0, -12 * pixelRatio, 12 * pixelRatio])
-          : annotationOffsets([0], [0, -14 * pixelRatio, 14 * pixelRatio, -28 * pixelRatio, 28 * pixelRatio, -42 * pixelRatio, 42 * pixelRatio])
         const value = fixtureLabel(fixture)
+        let offsets
+        if (interactive && !label.verticalRod) {
+          const radius = highlighted || selected || dragging ? ring + 2 : size * .47 + 1
+          const above = -Math.max(radius, fixture.checked ? size * .42 + Math.min(7, size * .29) + 1 : 0) - 6
+          const below = radius + 13
+          label.y = point.y
+          const rows = front && apron === 'bottom' ? [above] : front && apron === 'top' ? [below] : [below, above]
+          offsets = annotationOffsets([0], rows).concat(annotationOffsets([-8, 8, -16, 16], rows))
+          if (front) offsets.push(...annotationOffsets([0, -8, 8], [apron === 'bottom' ? below : above]))
+        } else if (interactive) {
+          label.fontSize = 11
+          const side = label.side === 'left' ? -1 : 1
+          const width = measureCanvasTextWidth(ctx, value, label.fontSize)
+          const gap = Math.max(13, size * .5 + 2)
+          label.x = point.x + side * gap
+          offsets = annotationOffsets([0, -side * (2 * gap + width), side * (7 - gap), -side * (gap + width + 7)], [0, 15, -15])
+        } else if (picture) {
+          label.fontSize = Math.max(label.fontSize, Math.min(16, clearance.get(position) * .29))
+          const padding = Math.max(0, (size - 22) / 2) + Math.max(0, label.fontSize - 12)
+          if (label.verticalRod) label.x += label.side === 'left' ? -padding : padding
+          else label.y += padding
+          const steps = [0, 18, -18, 36, -36, 54, -54, 72, -72, 90, -90]
+          offsets = label.verticalRod ? annotationOffsets(steps, [0, -8, 8, -28, 28]) : annotationOffsets([0, -8, 8], steps)
+        } else {
+          offsets = label.verticalRod
+            ? annotationOffsets([0, label.side === 'left' ? -14 * pixelRatio : 14 * pixelRatio, label.side === 'left' ? -28 * pixelRatio : 28 * pixelRatio, label.side === 'left' ? 14 * pixelRatio : -14 * pixelRatio], [0, -12 * pixelRatio, 12 * pixelRatio])
+            : annotationOffsets([0], [0, -14 * pixelRatio, 14 * pixelRatio, -28 * pixelRatio, 28 * pixelRatio, -42 * pixelRatio, 42 * pixelRatio])
+        }
         if (value) queueAnnotation(value, label.x, label.y,
-          options.fixtureLabelFontSize || label.fontSize, options.fixtureLabelColor || color, label.align,
+          options.fixtureLabelFontSize || label.fontSize, addressColor(color), label.align,
           options.fixtureLabelPriority || (highlighted || selected || dragging ? 116 : 45), offsets)
       }
     })
@@ -504,30 +805,72 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const highlighted = String(fixture.id || fixture.stableId) === String(snapshot.highlightFixtureId || '')
     const dragging = String(fixture.id || fixture.stableId) === String(snapshot.draggingFixtureId || '')
     const fixtureSizeScale = Number(options.fixtureSizeScale) > 0 ? Number(options.fixtureSizeScale) : 1
-    const size = (options.fixedReportFixtureSize
+    const size = picture ? Math.min(22, Math.max(5, clearance.get(position) * .78)) : (options.fixedReportFixtureSize
       ? 16
       : 16 * scale + (highlighted || dragging ? 4 * scale : 0)) * fixtureSizeScale
-    drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
-    if (highlighted || selected || dragging) {
-      ctx.setStrokeStyle(theme.accent)
-      ctx.setLineWidth(Math.max(2, 2.5 * scale))
-      ctx.beginPath()
-      ctx.arc(point.x, point.y, size * .7 + 4 * scale, 0, Math.PI * 2)
-      ctx.stroke()
+    if (stageSymbols) {
+      drawStageLamp(ctx, point, fixture, color, size, dark, interactive && fixture.checked, interactive && (highlighted || selected || dragging), markers)
+    } else {
+      drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
+      if (highlighted || selected || dragging) {
+        ctx.setStrokeStyle(theme.accent)
+        ctx.setLineWidth(Math.max(2, 2.5 * scale))
+        ctx.beginPath()
+        ctx.arc(point.x, point.y, size * .7 + 4 * scale, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      if (!options.exportMode && fixture.checked) drawAddressSetBadge(ctx, point, size, theme)
     }
-    if (!options.exportMode && fixture.checked) drawAddressSetBadge(ctx, point, size, theme)
     const label = stageScreenPoint({ x: worldPoint.x + 14, y: worldPoint.y + 19 }, view)
     const value = fixtureLabel(fixture)
     if (value) queueAnnotation(options.reportLabels ? value : `地 · ${value}`, label.x, label.y,
-      options.fixtureLabelFontSize || 12, options.fixtureLabelColor || color, 'left',
-      options.fixtureLabelPriority || (highlighted || selected || dragging ? 116 : 65),
-      annotationOffsets([0, 14 * pixelRatio, -14 * pixelRatio, 28 * pixelRatio, -28 * pixelRatio], [0, -12 * pixelRatio, 12 * pixelRatio, -24 * pixelRatio, 24 * pixelRatio]))
+      options.fixtureLabelFontSize || (picture && clearance.get(position) >= 48 ? 15 : interactive ? 11 : 12), addressColor(color), 'left',
+      options.fixtureLabelPriority || (highlighted || selected || dragging ? 116 : interactive ? 40 : 65),
+      interactive
+        ? annotationOffsets([0, -4, 8, -76, -70], [-15, -7, -5, -3, 0, -24, 12])
+        : picture
+        ? annotationOffsets([0, 14, -14, 28, -28, -62, -90], [0, -12, 12, -24, 24, 40, -48])
+        : annotationOffsets([0, 14 * pixelRatio, -14 * pixelRatio, 28 * pixelRatio, -28 * pixelRatio], [0, -12 * pixelRatio, 12 * pixelRatio, -24 * pixelRatio, 24 * pixelRatio]))
   })
   if (snapshot.siteLabel) {
     const site = stageScreenPoint({ x: stage.left + 8, y: stage.top + 24 }, view)
     const siteLines = wrapExportText(snapshot.siteLabel, Math.max(40, stageWidth - 16 * scale), 13 * pixelRatio)
     siteLines.forEach((line, index) => queueAnnotation(line, site.x, site.y + index * 16 * scale, 13, theme.secondary, 'left', 10))
   }
+  labels.forEach(({ rod, start, end }) => {
+    const hits = options.rodHitAreas
+    if (end.x < 0 || end.y < 0 || start.x > viewportWidth || start.y > viewportHeight) return
+    const vertical = start.x === end.x
+    const half = Math.ceil(measureCanvasTextWidth(ctx, rod.label, 12) / 2) + 8
+    const x = Math.min(viewportWidth - half - 4, Math.max(half + 4, start.x))
+    const lift = Math.max(28, 15 * scale + 14)
+    const y = start.y - lift
+    const candidates = vertical
+      ? [[x, y], [x, end.y + 28], [x, y - 30], [x, end.y - 28]]
+      : [[Math.max(half + 4, start.x - half - 18), start.y], [x, y], [x, start.y + lift],
+        [half + 4, start.y - 23], [half + 4, start.y + 23],
+        [x, start.y - 23], [x, start.y + 23]]
+    const middle = vertical ? viewportHeight / 2 : viewportWidth / 2
+    for (const delta of [0, -72, 72, -144, 144]) {
+      const p = middle + delta
+      if (vertical && p >= start.y && p <= end.y) candidates.push([x, p])
+      if (!vertical && p >= start.x && p <= end.x) candidates.push([p, y], [p, start.y + lift])
+    }
+    for (const [cx, cy] of candidates) {
+      const left = cx - half, right = cx + half, top = cy - 14, bottom = cy + 14
+      if (left < 3 || right > viewportWidth - 3 || top < 2 || bottom > viewportHeight - 2) continue
+      if (hits.some(h => left < h.right + 2 && right > h.left - 2 && top < h.bottom + 2 && bottom > h.top - 2)) continue
+      if (touchesMarker({ left, right, top: cy - 12, bottom: cy + 12 })) continue
+      ctx.setFillStyle(dark ? '#193b60' : '#e0eeff')
+      ctx.beginPath()
+      ctx.arc(right - 12, cy, 12, -Math.PI / 2, Math.PI / 2)
+      ctx.arc(left + 12, cy, 12, Math.PI / 2, Math.PI * 1.5)
+      ctx.fill()
+      text(rod.label, cx, cy + 4, 12, dark ? '#8ac8ff' : '#005eb8', 'center')
+      hits.push({ id: String(rod.id), left, top, right, bottom })
+      break
+    }
+  })
   drawAnnotations()
   ctx.setTextAlign('left')
 }
@@ -673,7 +1016,7 @@ function renderLightingExportPage(ctx, snapshot, page = {}, theme = 'light') {
       const x = 36 + (index % 2) * columnWidth
       const y = page.fixtureLegendTop + 45 + Math.floor(index / 2) * 32
       const color = LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length]
-      drawFixtureMiniature(ctx, { x: x + 15, y: y - 8 }, classifyFixtureVisualType(fixture), color, 20)
+      drawStageLamp(ctx, { x: x + 15, y: y - 8 }, fixture, color, 24, dark)
       ctx.setFillStyle(colors.text)
       ctx.setFontSize(15)
       const label = group.model && !group.name.includes(group.model) ? `${group.name} · ${group.model}` : group.name

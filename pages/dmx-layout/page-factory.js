@@ -28,6 +28,9 @@ const { getDevicePixelRatio, createCanvas2DAdapter, configureCanvas2DNode } = re
 const { readLayoutViewportMetrics } = require('./layout-viewport')
 const { createLayoutExportMethods } = require('./layout-export-controller')
 const { createLayoutSettingsMethods } = require('./layout-settings')
+const { createQuickBoardMethods } = require('./quick-board')
+const { createQuickPanelMethods } = require('./quick-panels')
+const { getFixtureVisual } = require('../common/fixture-visual')
 const { createLayoutPlacementMethods, createLayoutLocateMethods } = require('./layout-interactions')
 const { findModelAliasMatches } = require('../../utils/model-alias-search')
 const {
@@ -235,24 +238,6 @@ function makeGroups(groups, fixtures, scheme, layout, placedRodIds, rodNameByStr
   return [...byGroup.values()].map((group) => ({ ...group, fixtures: group.fixtures.slice().sort(fixtureSort) }))
 }
 
-function makeCanvasLegend(groups, canvasShellHeight) {
-  const populatedGroups = (groups || []).filter((group) => Array.isArray(group.fixtures) && group.fixtures.length)
-  const availableHeight = Math.max(0, Number(canvasShellHeight) || 0)
-  const visibleCount = Math.max(1, Math.min(8, Math.floor(Math.max(0, availableHeight - 42) / 18)))
-  return {
-    layoutLegend: populatedGroups.slice(0, visibleCount).map((group) => ({
-      id: String(group.id),
-      groupName: String(group.name || ''),
-      fixtureModel: String(group.fixtureModel || ''),
-      fixtureType: String(group.fixtureType || 'profile'),
-      fixtureDisplayTitle: String(group.fixtureDisplayTitle || group.name || '灯具组'),
-      color: String(group.color || '#8a2bff'),
-      count: group.fixtures.length,
-    })),
-    layoutLegendOverflowCount: Math.max(0, populatedGroups.length - visibleCount),
-  }
-}
-
 function buildPlacementView(groups, keyword) {
   const filter = String(keyword || '').trim().toLocaleLowerCase()
   const visible = []
@@ -344,8 +329,16 @@ function createDmxLayoutPage(options = {}) {
     schemeFingerprint, shareGeneratedImage, vibrate, getTheme: getResultImageTheme,
   })
   const page = {
+    ...createQuickBoardMethods({ makeGroups, rodName, wx: layoutMethodRuntime.wx }),
+    ...createQuickPanelMethods(),
     data: {
       isLandscape,
+      placementMode: '',
+      placementModes: [{ mode: 'rod', title: '灯杆' }, { mode: 'ground', title: '舞台地面' }],
+      quickPanel: '',
+      quickGroupId: '',
+      quickSelected: null,
+      quickPending: [],
       hasPlan: false,
       errorText: '',
       contextLabel: '临时设置',
@@ -359,8 +352,7 @@ function createDmxLayoutPage(options = {}) {
       canvasWidth,
       canvasHeight,
       canvasShellHeight: isLandscape ? 0 : 420,
-      toolbarHeight: isLandscape ? 58 : 62,
-      toolbarContentBottomPadding: 4,
+      toolbarHeight: 62,
       scrollEnabled: true,
       darkMode: false,
       layoutPanelVisible: false,
@@ -381,15 +373,25 @@ function createDmxLayoutPage(options = {}) {
       layoutDraft: null,
       layoutValidationErrorsById: {},
       layoutErrorScrollIntoView: '',
+      draftDimensions: [
+        { key: 'stageWidthText', label: '宽度' },
+        { key: 'stageDepthText', label: '进深' },
+      ],
+      draftRodSections: [
+        { key: 'internalRods', title: '舞台内灯杆', label: '灯杆', caption: '距台口', distance: '距台口' },
+        { key: 'frontRods', title: '面光杆', label: '面光杆', caption: '台口外', distance: '距台口外' },
+      ],
+      draftArrangements: [
+        { value: 'preserve', label: '保留现有位置' },
+        { value: 'uniform', label: '重新均匀排列' },
+      ],
       draftDirectionOptions: [
-        { value: 'top', text: '上' },
-        { value: 'right', text: '右' },
-        { value: 'bottom', text: '下' },
-        { value: 'left', text: '左' },
+        { value: 'top', text: '上', arrow: '↑' },
+        { value: 'right', text: '右', arrow: '→' },
+        { value: 'bottom', text: '下', arrow: '↓' },
+        { value: 'left', text: '左', arrow: '←' },
       ],
       placementGroups: [],
-      layoutLegend: [],
-      layoutLegendOverflowCount: 0,
       selectedRodId: '',
       selectedRodName: '',
       selectedRodCount: 0,
@@ -524,6 +526,7 @@ function createDmxLayoutPage(options = {}) {
 
     onShow() {
       nativeImagePreview.onShow(this)
+      if (this._drawFrame !== null) this.cancelCanvasFrame()
       this._visible = true
       this._visibilityToken += 1
       const nextTheme = getThemeName() === 'dark' ? 'dark' : 'light'
@@ -734,11 +737,12 @@ function createDmxLayoutPage(options = {}) {
 
     isStageCanvasBlocked() {
       const data = this.data || {}
-      return Boolean(data.layoutPanelVisible || data.locateVisible || data.placementVisible
+      return Boolean(data.quickPanel || data.layoutPanelVisible || data.locateVisible || data.placementVisible
         || data.previewVisible || data.isGeneratingImage || data.exportCanvasActive)
     },
 
     suspendStageCanvas() {
+      if (this.data.placementMode) this.setData({ placementMode: '' })
       this._measureToken += 1
       this.cancelCanvasFrame()
       this._canvasNode = null
@@ -748,6 +752,7 @@ function createDmxLayoutPage(options = {}) {
 
     restoreStageCanvas() {
       if (!this._alive || !this._visible || this.isStageCanvasBlocked()) return
+      if (this._layout) this.refreshQuickBoard()
       const visibilityToken = this._visibilityToken
       this.measureCanvas(() => {
         if (!this._alive || !this._visible || this._visibilityToken !== visibilityToken || this.isStageCanvasBlocked()) return
@@ -767,6 +772,9 @@ function createDmxLayoutPage(options = {}) {
       this._previewViewportWidth = Math.min(640, Math.max(180, viewport.windowWidth - 56))
       this._previewColumnStep = viewport.windowHeight <= 460 ? 48 : 56
       this._previewTrackPadding = viewport.windowHeight <= 460 ? 20 : 28
+      if (this.data.quickPanel && (viewport.windowWidth > viewport.windowHeight) !== (this.data.windowWidth > this.data.windowHeight)) {
+        this.closeQuickPanel(true)
+      }
       this.setData(viewport, () => {
         if (!this._alive || !this._visible) return
         if (this._layout) this.updateLayoutData()
@@ -780,6 +788,8 @@ function createDmxLayoutPage(options = {}) {
     },
 
     onHide() {
+      if (this.data.placementMode) this.setData({ placementMode: '' })
+      if (this.data.quickPanel) this.closeQuickPanel(true)
       const returningFromPreview = nativeImagePreview.onHide(this)
       if (this._placementTransferPending || (this._queuedPanelFixtureTaps || []).length) this._placementTapCancelled = true
       this.preparePlacementForHide()
@@ -888,6 +898,13 @@ function createDmxLayoutPage(options = {}) {
           this.clearLayoutUndo()
         }
       }
+      if (previousContextId !== workspace.contextId || this._persistedLayoutFingerprint !== layoutFingerprint(workspace.scheme.layout)) {
+        if (this.data.quickPanel) this.closeQuickPanel(true)
+        this._quickUndo = []
+        this._quickChoice = ''
+        this._quickMark = ''
+        this.setData({ placementMode: '', quickGroupId: '', quickSelected: null })
+      }
       this._contextId = workspace.contextId || TEMPORARY_CONTEXT_ID
       this._revision = workspace.revision
       this._scheme = calculated.scheme
@@ -985,11 +1002,12 @@ function createDmxLayoutPage(options = {}) {
           return
         }
         const width = widthValue
-        const height = heightValue
+        // Keep stage geometry in shell coordinates when the drawer crops the native canvas.
+        const height = Number(shellRect.height) || heightValue
         if (this._canvasNode && this._canvasNode !== node) this.cancelCanvasFrame()
         const pixelRatio = getDevicePixelRatio(wx)
         try {
-          const configured = configureCanvas2DNode(node, width, height, pixelRatio)
+          const configured = configureCanvas2DNode(node, width, heightValue, pixelRatio)
           this._canvasNode = node
           this._canvasContext = configured.context
           this._canvasAdapter = configured.rendererContext
@@ -1073,6 +1091,10 @@ function createDmxLayoutPage(options = {}) {
     },
 
     updateLayoutData(extra = {}) {
+      if (!this.data.placementVisible) {
+        this.refreshQuickBoard(extra)
+        return
+      }
       const pendingTap = this._pendingFixtureTap
       const pendingLayout = pendingTap && pendingTap.previewLayout
         && pendingTap.contextId === String(this._contextId)
@@ -1092,8 +1114,7 @@ function createDmxLayoutPage(options = {}) {
       })
       const groups = makeGroups(this._groups, this._fixtures, this._scheme, layout, placedRodIds, rodNameByStringId)
       const targetId = String(this._activeRodId || '') || 'ground'
-      if (!this.data.placementVisible) this._placementOrderSnapshot = null
-      if (this.data.placementVisible && (!this._placementOrderSnapshot || this._placementOrderSnapshot.targetId !== targetId)) {
+      if (!this._placementOrderSnapshot || this._placementOrderSnapshot.targetId !== targetId) {
         const isOnTarget = (fixture) => {
           const position = committedLayout.positionsById && committedLayout.positionsById[String(fixture.stableId)]
           return targetId === 'ground' ? isGroundPosition(position)
@@ -1108,11 +1129,7 @@ function createDmxLayoutPage(options = {}) {
           priorityIds,
         }
       }
-      const placementOrder = this._placementOrderSnapshot
-      const priorityIds = placementOrder && placementOrder.targetId === targetId
-        ? placementOrder.priorityIds
-        : new Set()
-      const legend = makeCanvasLegend(groups, this.data.canvasShellHeight)
+      const { priorityIds } = this._placementOrderSnapshot
       let placed = 0
       Object.values(layout.positionsById || {}).forEach((position) => {
         if ((position && rodNameByStringId.has(String(position.rodId))) || isGroundPosition(position)) placed += 1
@@ -1141,7 +1158,7 @@ function createDmxLayoutPage(options = {}) {
       const previewItems = preview.map(({ fixture, position }) => ({
         id: String(fixture.stableId),
         addressText: fixture.addressText,
-        fixtureType: classifyFixtureVisualType(fixture),
+        ...getFixtureVisual(fixture),
         color: LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length],
         t: Number(position.t),
         scrollId: 'preview-' + String(fixture.stableId),
@@ -1150,7 +1167,7 @@ function createDmxLayoutPage(options = {}) {
         const position = layout.positionsById[String(fixture.stableId)]
         return {
           id: String(fixture.stableId), addressText: fixture.addressText,
-          fixtureType: classifyFixtureVisualType(fixture),
+          ...getFixtureVisual(fixture),
           color: LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length],
           xPercent: Math.max(0, Math.min(100, Number(position.x) * 100)),
           yPercent: Math.max(0, Math.min(100, Number(position.y) * 100)),
@@ -1198,7 +1215,7 @@ function createDmxLayoutPage(options = {}) {
         })
       })
       const placementGroups = priorityGroups.concat(remainingGroups)
-      this._unfilteredPlacementGroups = this.data.placementVisible ? placementGroups : null
+      this._unfilteredPlacementGroups = placementGroups
       const filteredPlacementGroups = buildPlacementView(placementGroups, this.data.placementFilterText)
       const previewStep = Math.max(1, Number(this._previewColumnStep) || 56)
       const previewTrackWidth = Math.max(1, previewItems.length * previewStep + (Number(this._previewTrackPadding) || 28))
@@ -1227,12 +1244,12 @@ function createDmxLayoutPage(options = {}) {
         placedFixtureCount: placed,
         unplacedFixtureCount: Math.max(0, this._fixtures.length - placed),
         placementGroups: filteredPlacementGroups,
-        ...legend,
         selectedRodId: this._activeRodId,
         selectedRodName,
         selectedRodCount: previewItems.length,
         previewItems,
         currentRodSelectedAddress,
+        placementTargetIndex: rods.indexOf(activeRod) + 1,
         placementTargets: [
           { id: 'ground', name: '舞台地面', selected: !activeRod },
           ...rods.map((rod) => ({ id: String(rod.id), name: rodNameByStringId.get(String(rod.id)), selected: String(rod.id) === String(this._activeRodId) })),
@@ -1350,6 +1367,14 @@ function createDmxLayoutPage(options = {}) {
           || this.isStageCanvasBlocked()
           || this._drawToken !== drawToken || this._canvasNode !== node || !this._layout || !this._canvasAdapter) return
         const size = this.canvasDimensions()
+        const lift = this.data.placementMode || this.data.quickSelected ? (this.data.windowHeight <= 460 ? 56 : 76) : 0
+        const ratio = this._canvasPixelRatio
+        const visibleHeight = Math.max(1, size.height - lift)
+        const backingHeight = Math.round(visibleHeight * ratio)
+        if (node.height !== backingHeight) {
+          node.height = backingHeight
+          this._canvasContext.setTransform(ratio, 0, 0, ratio, 0, 0)
+        }
         const checksById = this._scheme && this._scheme.checksById || {}
         const snapshot = {
           layout: this._layout,
@@ -1359,22 +1384,28 @@ function createDmxLayoutPage(options = {}) {
           })),
           geometry: this.getGeometry(),
           theme: getCanvasTheme(this._theme || (this.data.darkMode ? 'dark' : 'light')),
-          selectedFixtureId: this.data.selectedFixtureId || '',
+          selectedFixtureId: this.data.quickSelected?.id || this.data.quickMark?.id || this.data.selectedFixtureId || '',
           highlightFixtureId: this.data.highlightFixtureId || '',
           selectedRodId: this.data.placementVisible ? this._activeRodId : '',
           draggingFixtureId: this._touchState && this._touchState.dragging ? this._touchState.fixtureId : '',
         }
         renderStageDiagram(this._canvasAdapter, snapshot, {
+          rodHitAreas: this._rodHitAreas = [],
+          placementMode: this.data.placementMode,
           view: this._view,
           background: this.data.darkMode ? '#000000' : '#ffffff',
           backgroundWidth: size.width,
-          backgroundHeight: size.height,
+          backgroundHeight: visibleHeight,
           pixelRatio: 1,
         })
       })
     },
 
-    saveLayoutOnly(nextLayout) {
+    saveLayoutOnly(nextLayout, quickEdit = false) {
+      if (!quickEdit) {
+        this._quickUndo = []
+        this._quickMark = ''
+      }
       if (!this._contextId) return false
       this.invalidateExportPreview()
       this.clearLayoutUndo()

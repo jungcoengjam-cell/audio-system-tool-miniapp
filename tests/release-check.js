@@ -492,6 +492,7 @@ const auditRegressionScripts = [
   'result-image-theme-controller-regression.cjs',
   'current-qa/result-preview-layout-no-selector-query-regression.cjs',
   'dmx-floating-card-contract-regression.cjs',
+  'dmx-channel-guide-lazy-load-regression.cjs',
   'dmx-cold-initialization-regression.cjs',
   'dmx-single-model-add-regression.cjs',
   'dmx-placement-panel-2026-10-18/main-card-preview-test.cjs',

@@ -11,6 +11,19 @@ function isGestureIgnored(event) {
     || ['input', 'picker', 'textarea', 'scroll-view'].includes(tagName)
 }
 
+function floatingFrameStyle({ targetLeft, targetTop, targetWidth, cardHeight }, origin, guideCenter) {
+  const frame = `left:${targetLeft}px;top:${targetTop}px;width:${targetWidth}px;height:${cardHeight}px;`
+  if (!origin) return frame
+  const dx = origin.left - targetLeft + (origin.width - targetWidth) / 2
+  // The guide sizes to its contents. Return it to the tile with a uniform scale.
+  if (guideCenter != null) {
+    const dy = origin.top + origin.height / 2 - guideCenter
+    return frame + `--flight:translate(${dx}px,${dy}px) scale(${origin.width / targetWidth});`
+  }
+  const dy = origin.top - targetTop + (origin.height - cardHeight) / 2
+  return frame + `--flight:translate(${dx}px,${dy}px) scale(${origin.width / targetWidth},${origin.height / cardHeight});--content-opacity:0;`
+}
+
 function createDmxCardInteractionMethods(runtime) {
   const { Date, setTimeout, clearTimeout, wx } = runtime
   return {
@@ -173,14 +186,14 @@ function createDmxCardInteractionMethods(runtime) {
           floatingClosing: false,
           floatingSwipeOffset: 0,
           floatingSwipeDragging: false,
-          floatingStyle: `left:${origin.left}px;top:${origin.top}px;width:${origin.width}px;height:${origin.height}px;`,
+          floatingStyle: floatingFrameStyle(frame, origin),
         }, () => {
           if (!this._pageAlive || !this._pageVisible || transitionId !== this._floatingTransitionId) return
           const timer = setTimeout(() => {
             if (this._floatingTransitionTimer !== timer) return
             this._floatingTransitionTimer = null
             if (!this._pageAlive || !this._pageVisible || transitionId !== this._floatingTransitionId) return
-            this.setData({ floatingStyle: `left:${targetLeft}px;top:${targetTop}px;width:${targetWidth}px;height:${cardHeight}px;` })
+            this.setData({ floatingStyle: floatingFrameStyle(frame) })
           }, 20)
           this._floatingTransitionTimer = timer
         })
@@ -211,28 +224,31 @@ function createDmxCardInteractionMethods(runtime) {
           width: Number(measured.width) || frame.targetWidth,
           height: Number(measured.height) || frame.cardHeight,
         }
-        this.setData({ floatingStyle: `left:${frame.targetLeft}px;top:${frame.targetTop}px;width:${frame.targetWidth}px;height:${frame.cardHeight}px;` })
+        this.setData({ floatingStyle: floatingFrameStyle(frame) })
       }
       if (!query || !Number.isInteger(index)) return reposition()
       query.select(`#fixture-card-${index}`).boundingClientRect(reposition).exec()
     },
     closeFloatingCard(options = {}) {
       if (!this.data.floatingGroup || this._floatingClosing) return
+      if (this.data.fixtureChannelGuideClosing) this.cancelSheetClose('fixtureChannelGuide', 'fixtureChannelGuideClosing')
       this.cancelFloatingTransition()
       this._floatingClosing = true
       this._floatingTouchStart = null
       this._touchGestureToken += 1
       const transitionId = this._floatingTransitionId
       const origin = this._floatingOrigin
-      if (!origin) {
+      const finishClose = () => {
         this._floatingClosing = false
         this._floatingOrigin = null
-        this.setData({ floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
-        return
+        this.setData({ groupScrollIntoView: '', floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
+        if (this.data.fixtureChannelGuide) this.closeFixtureChannelGuide()
       }
+      if (!origin) return finishClose()
+      const frame = computeFloatingCardFrame(this.data.floatingGroup, this.data, this.data.overlaySafeTop, this.data.overlaySafeBottom)
       this.setData({
         floatingClosing: true,
-        floatingStyle: `left:${origin.left}px;top:${origin.top}px;width:${origin.width}px;height:${origin.height}px;`,
+        floatingStyle: floatingFrameStyle(frame, origin, this.data.fixtureChannelGuide ? this.data.overlayCenterTop : null),
         floatingSwipeOffset: 0,
         floatingSwipeDragging: false,
       }, () => {
@@ -243,9 +259,7 @@ function createDmxCardInteractionMethods(runtime) {
           if (this._floatingTransitionTimer !== timer) return
           this._floatingTransitionTimer = null
           if (!this._pageAlive || !this._pageVisible || transitionId !== this._floatingTransitionId) return
-          this._floatingClosing = false
-          this._floatingOrigin = null
-          this.setData({ floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
+          finishClose()
         }, 230)
         this._floatingTransitionTimer = timer
       })

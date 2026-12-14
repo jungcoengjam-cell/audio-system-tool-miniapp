@@ -230,6 +230,15 @@ function testRealFixturePickerSelectionAndBatchConfirmationAnimateOnce() {
     timers.run(page._sheetCloseTimers.pendingChange)
     assert.equal(page.data.pendingChange, null)
     assert.equal(page.data.groups.length, 2, 'Confirmed fixture result remains applied after animated dismissal')
+    assert.equal(page.data.groupScrollIntoView, 'fixture-card-1')
+    assert.equal(page.data.floatingVisible, false, 'The grid must render the new scroll target before measuring it')
+    deferred.flush()
+    assert.equal(page.data.floatingVisible, true)
+    assert.equal(page.data.floatingGroup._lightingGroupId, page.data.groups[1]._lightingGroupId)
+    page.closeFloatingCard()
+    deferred.flush()
+    timers.run(page._floatingTransitionTimer)
+    assert.equal(page.data.groupScrollIntoView, '')
   } finally {
     runtime.dispose()
     restoreTimers()
@@ -379,15 +388,9 @@ function testDmxInlineDisclosuresStayMountedThroughCollapse() {
     page.finishPendingChangeClose()
     assert.equal(page.data.removedDetailsExpanded, false, 'Expanded details reset after the parent sheet finishes closing')
 
-    page.data.fixtureChannelGuide = {
-      channels: [
-        { channel: 1, actualAddress: '001', name: 'Dimmer', ranges: [{ range: '0-255', description: '亮度' }] },
-        { channel: 2, actualAddress: '002', name: 'Strobe', ranges: [{ range: '0-255', description: '频闪' }] },
-      ],
-    }
-    page.data.fixtureChannelGuideClosing = false
-    page.data.fixtureChannelGuideDetail = null
-    page.data.fixtureChannelGuideDetailExpanded = false
+    page.openFloatingCard(runtime.event({ index: 0 }))
+    page.openFixtureChannelGuide()
+    assert.equal(page.data.fixtureChannelGuide.channels.length, 2)
     page.selectFixtureChannelGuideDetail(runtime.event({ channelIndex: 0 }))
     const firstDetail = page.data.fixtureChannelGuideDetail
     assert.equal(page.data.fixtureChannelGuideDetailExpanded, true)

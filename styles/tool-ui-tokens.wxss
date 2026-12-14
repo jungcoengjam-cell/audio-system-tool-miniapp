@@ -1,4 +1,1 @@
 page{--tool-card-radius:22px;--tool-list-radius:16px;--tool-control-radius:12px;--tool-control-height:48px;--tool-inline-height:44px;--tool-gutter:16px;--tool-gap:12px;--tool-card-shadow:0 5px 18px var(--theme-shadow)}
-.tool-basis-link{display:flex;box-sizing:border-box;flex:none;width:fit-content;min-height:44px;margin-left:auto;padding-left:8px;align-items:center;justify-content:flex-end;color:var(--theme-accent-text);font-size:13px;font-weight:500;line-height:1.35;white-space:nowrap}
-.tool-basis-heading{display:flex;margin-top:-8px;align-items:center;justify-content:space-between}
-.tool-basis-heading .field-label,.tool-basis-heading .section-label{margin-bottom:0}

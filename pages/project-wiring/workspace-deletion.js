@@ -56,7 +56,7 @@ function createWorkspaceDeletionMethods(runtime) {
         if (!item || !group || index < 0) return null
         command = { type: 'delete', id }
         const label = circleLabel(record, schedule)
-        content = `将从本项目布线表中删除线路 ${label}。`
+        content = `将从本项目布线表中删除线路 ${label}（${item.code}）。\n${item.fromPort} → ${item.toPort}`
         row = { type: 'line', item: group.lines[index], index, group: { ...group, lines: undefined }, groupIndex }
       } else if (type === 'group') {
         const workspace = this._workspace || buildWorkspace(schedule)
@@ -80,6 +80,8 @@ function createWorkspaceDeletionMethods(runtime) {
         const to = endpointName('to')
         const route = from && to ? `“${from}”与“${to}”` : from || to ? `“${from || to}”` : '该线路组'
         content = `将删除${route}的全部 ${ids.length} 条线路${directions}。其他线路组将保留。`
+        const hidden = ids.length - visibleGroup.matchedCount
+        if (hidden > 0) content += `含 ${hidden} 条未显示的线路。`
         confirmText = '删除整组'
         row = { type: 'group', item: { ...visibleGroup, lines: visibleGroup.lines.map((line) => ({ ...line })) }, index: groupIndex }
       } else return null

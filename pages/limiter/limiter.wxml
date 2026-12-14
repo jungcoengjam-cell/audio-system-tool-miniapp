@@ -8,48 +8,71 @@
         <button class="action-button" aria-label="{{currentFavorite ? '取消收藏当前配置' : '收藏当前配置'}}" aria-pressed="{{currentFavorite}}" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
         <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
       </view>
-    <view class="result-heading">
-      <view wx:if="{{hasValidResult}}" class="output-status result-success-status">{{outputStatus}}</view>
-      <view class="threshold-copy">
-        <view class="threshold-summary">
-          <view class="threshold-value-group">
-            <text class="result-label">限幅阈值</text>
-            <view class="threshold {{hasValidResult ? 'result-value-valid' : ''}}">{{thresholdText}}<text class="threshold-unit"> dBFS</text></view>
-            <text class="calibration-label">0 dBFS = +18.4 dBu</text>
-          </view>
-        </view>
-        <view class="result-timing">
-          <view class="result-time-grid">
-            <view class="result-time-item"><text class="result-time-label">建立 Attack</text><view class="result-time-value {{timingReady ? 'result-value-valid' : ''}}" aria-label="{{attackText}}">{{timingReady ? result.attackTimeMs : '—'}}<text class="result-time-unit"> ms</text></view></view>
-            <view class="result-time-item"><text class="result-time-label">释放 Release</text><view class="result-time-value {{timingReady ? 'result-value-valid' : ''}}" aria-label="{{releaseText}}">{{timingReady ? result.releaseTimeMs : '—'}}<text class="result-time-unit"> ms</text></view></view>
-          </view>
-          <view class="result-time-source">{{timingReady ? '保护时间 · HPF ' + highPassText + ' 推荐 · ' + result.timingBand + ' · Release = Attack × 16' : '保护时间未就绪 · HPF：' + highPassText}}</view>
+      <view class="result-heading">
+        <text class="result-label">限幅阈值</text>
+        <view wx:if="{{hasValidResult}}" class="notes-toggle" role="button" aria-expanded="{{notesExpanded}}" aria-controls="limiterNotes" catchtap="toggleResultNotes">
+          {{notesExpanded ? '收起' : '说明'}}<view class="notes-chevron {{notesExpanded ? 'notes-chevron-up' : ''}}" aria-hidden="true"></view>
         </view>
       </view>
-    </view>
-    <view wx:if="{{!hasValidResult || reminderActive}}" class="result-status-row">
-      <view wx:if="{{!hasValidResult}}" class="output-status-wrap"><view class="output-status {{calculationState === 'invalid' ? 'output-status-invalid' : ''}}">{{outputStatus}}</view></view>
+      <view class="threshold">{{hasValidResult && result.thresholdDbfs < 0 ? '−' + (-result.thresholdDbfs) : thresholdText}}<text class="threshold-unit"> dBFS</text></view>
+      <block wx:if="{{hasValidResult}}">
+        <view wx:if="{{ampLimited}}" class="power-warning">功放输出受限，注意削波风险</view>
+        <view wx:elif="{{samePower}}" class="power-warning">动态余量有限</view>
+        <view class="power-action">{{ampLimited ? '按功放满功率输入设限' : (samePower ? '按音箱额定功率 ' : '音箱先到上限，按 ') + powerText + ' 设限'}}</view>
+      </block>
+      <view wx:else class="output-status {{calculationState === 'invalid' ? 'output-status-invalid' : ''}}">{{outputStatus}}</view>
+      <view wx:if="{{outputHint}}" class="output-hint">{{outputHint}}</view>
       <view wx:if="{{reminderActive}}" class="reminder-strip" aria-label="{{reminderText}}">其他组沿用现值</view>
-    </view>
 
-    <scroll-view class="result-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-      <view class="result-content">
-        <view wx:if="{{outputHint}}" class="output-hint">{{outputHint}}</view>
-        <view class="result-grid">
-          <view class="metric"><view class="metric-value">{{impedanceText}}</view><view class="metric-label">总阻抗</view></view>
-          <view class="metric"><view class="metric-value">{{powerText}}</view><view class="metric-label">音箱总额定功率</view></view>
-          <view class="metric"><view class="metric-value">{{voltageText}}</view><view class="metric-label">目标输出电压</view></view>
-          <view class="metric"><view class="metric-value">{{dbuText}}</view><view class="metric-label">DSP 模拟输出</view></view>
+      <view wx:if="{{hasValidResult}}" class="power-diagram {{ampLimited ? 'amp-limited' : ''}} {{samePower ? 'same-power' : ''}}" style="--limit:{{limitPercent}}%">
+        <view class="power-devices">
+          <view class="power-device">
+            <image class="device-speaker" mode="aspectFit" src="/assets/diagram/speaker.png" aria-hidden="true" />
+            <view>音箱额定<view class="device-power">{{powerText}}</view></view>
+          </view>
+          <view class="power-device">
+            <image class="device-amp" mode="aspectFit" src="/assets/diagram/amp.png" aria-hidden="true" />
+            <view>功放脉冲<view class="device-power">{{result.amplifierRatedPower}} W</view></view>
+          </view>
+        </view>
+        <view class="power-links" aria-hidden="true">
+          <view class="max-link"></view>
+          <view class="limit-link"></view>
+          <view class="limit-stem"></view>
+        </view>
+        <view class="power-track" aria-hidden="true">
+          <view class="power-fill"></view>
+          <view wx:if="{{!samePower}}" class="power-excess"></view>
+          <view class="limit-dot"></view>
+        </view>
+        <view class="power-legend">
+          <text>0 W</text>
+          <text class="limit-label">限幅点 {{ampLimited ? result.amplifierRatedPower : result.totalRatedPower}} W</text>
+          <text wx:if="{{!samePower}}" class="excess-label">{{ampLimited ? '超出功放脉冲' : '超出音箱额定'}}</text>
         </view>
       </view>
-    </scroll-view>
+      <view class="result-timing">
+        <view class="result-time-grid">
+          <view class="result-time-item"><view class="result-time-label">建立</view><view class="result-time-value" aria-label="{{attackText}}">{{timingReady ? result.attackTimeMs : '—'}}<text class="result-time-unit"> ms</text></view></view>
+          <view class="result-time-item"><view class="result-time-label">释放</view><view class="result-time-value" aria-label="{{releaseText}}">{{timingReady ? result.releaseTimeMs : '—'}}<text class="result-time-unit"> ms</text></view></view>
+          <view class="result-time-item"><view class="result-time-label">高通</view><view class="result-time-value">{{timingReady ? result.highPassFrequency : highPassText}}<text wx:if="{{timingReady}}" class="result-time-unit"> Hz</text></view></view>
+        </view>
+        <view wx:if="{{hasValidResult && !timingReady}}" class="result-time-source">选择通道 HPF 后可查看建议时间，限幅阈值已可用。</view>
+      </view>
+      <view wx:if="{{hasValidResult && notesExpanded}}" id="limiterNotes" class="result-notes">
+        <view class="note-row">总阻抗<text>{{impedanceText}}</text></view>
+        <view class="note-row">音箱总额定功率<text>{{powerText}}</text></view>
+        <view class="note-row">目标输出电压<text>{{voltageText}}</text></view>
+        <view class="note-row">DSP 模拟输出<text>{{dbuText}}</text></view>
+        <view class="note-row">本机校准<text>0 dBFS = +18.4 dBu</text></view>
+        <view wx:if="{{timingReady}}" class="result-time-source">按通道 HPF {{highPassText}} 推荐保护时间（{{result.timingBand}}），释放时间 Release = 建立时间 Attack × 16。</view>
+        <view class="result-time-source">功放标注为 20 ms 脉冲功率。选型还需核对连续输出和现场声压需求。</view>
+      </view>
     </view>
   </view>
-
   <view class="input-pane">
     <view class="editor-heading">
       <text class="editor-title">输入配置</text>
-      <view class="tool-basis-link" role="button" data-tool="limiter" catchtap="openBasis">计算依据</view>
     </view>
     <view class="group-tabs">
       <view wx:for="{{groupTabs}}" wx:key="key" class="group-tab {{activeGroup === item.key ? 'group-tab-active' : ''}}" data-group="{{item.key}}" bindtap="onGroupTap">

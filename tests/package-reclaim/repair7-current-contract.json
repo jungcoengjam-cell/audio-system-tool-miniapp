@@ -1,6 +1,6 @@
 {
-  "schema": "repair7-current-contract-v3",
-  "rationale": "The approved portrait lamp-placement interaction enters from a canvas-locked rod or ground target and keeps the preview at the top. A single tap places an unplaced lamp or withdraws a lamp only from the current target; a cross-target tap preserves its source position and explains where to withdraw it without a shifting inline notice. A double tap toggles only the address mark. Placed lamps use solid group color with readable source text; earlier digests are retained for audit.",
+  "schema": "repair7-current-contract-v4",
+  "rationale": "The stage opens in viewing mode. Placement requires an explicit rod or ground target. Fixture taps select a light and rod labels open batch placement or verification. Management retains the target picker, preview and double-tap verification. Earlier digests are retained for audit.",
   "previousApprovedExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "9cf15b5d90ce081d1395c5aa6e7294c1bb4a1951588e3d941d7e8a755d9a0a62"
   },
@@ -10,7 +10,16 @@
   "previousLayoutControlsExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "a3cc25bac054fc2e2c992e0f80ffdac90134618140f0d4da7f7bfd69e9cdab29"
   },
-  "approvedExpandedWxmlSha256": {
+  "previousCanvasExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "48c1eb9a3f8bbee01257831d1381f4332af84e43411cfe0403fd3263f442a933"
+  },
+  "previousDirectPlacementExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "82cfc13d669eb4ef8a4b05fe7206dac0d084e0656d67ebec98b8702007185105"
+  },
+  "previousFixtureSpriteExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "8375baebd363031482ffea4fd0596e7fd9bfefdb3f19da90af873b1357cfaf8d"
+  },
+  "approvedExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "86351cc7d4305520693a4ceaee913748df5562b803e5c782cf84e46ffee1e310"
   }
 }

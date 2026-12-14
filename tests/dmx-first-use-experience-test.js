@@ -146,8 +146,7 @@ function testActualMainCapabilitiesRemainReachable() {
   try {
     const main = r.make('main'), wxml = fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8')
     for (const method of ['openFloatingCard', 'toggleFixtureCheck', 'openFixtureChannelGuide']) {
-      const gesture = method === 'openFixtureChannelGuide' ? '(?:tap|longpress)' : 'tap'
-      assert(new RegExp('(?:bind|catch)' + gesture + '="' + method + '"').test(wxml), method + ' has no rendered entry')
+      assert(new RegExp('(?:bind|catch)tap="' + method + '"').test(wxml), method + ' has no rendered entry')
       assert.equal(typeof main[method], 'function')
     }
     assert(!/(?:bind|catch)tap="onOpenCombinedExport"/.test(wxml), 'Main share entry must stay removed as requested')
@@ -155,7 +154,8 @@ function testActualMainCapabilitiesRemainReachable() {
       assert.equal(typeof main[method], 'function', method + ' behavior method was removed')
     }
     const fixture = main._calculationResult.fixtures[0]
-    main.openFixtureChannelGuide(r.event({ globalIndex: fixture.globalIndex }))
+    main.openFloatingCard(r.event({ index: 0 }))
+    main.openFixtureChannelGuide()
     assert(main.data.fixtureChannelGuide?.channels.length > 0, 'Real supported profile failed to open')
     assert.equal(main.data.fixtureChannelGuide.model, fixture.fixtureModel)
     main.closeFixtureChannelGuide(); main.copyResult(); assert.match(r.stats.clipboard.at(-1), /A001/)

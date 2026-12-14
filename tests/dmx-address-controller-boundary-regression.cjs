@@ -14,9 +14,9 @@ const frozenTracePath = path.join(root, 'tmp/architecture-continuation-2026-10-2
 // The prior hash remains as history; this trace now includes the approved 230ms floating-card close lifecycle.
 // Previous pre-animation trace: 5645869d4b3ef2e8f8a38e8dfd577fae0332c27ff96b880f81b12bdecd47c262
 const PRE_ANIMATION_BASELINE_SHA256 = '5645869d4b3ef2e8f8a38e8dfd577fae0332c27ff96b880f81b12bdecd47c262'
-// The saveProject key now follows the other sheet keys in tokens/timerHandles.
-// Trace values are unchanged; the scenarios below additionally guard render commit and stale timer ownership.
-const FROZEN_BASELINE_SHA256 = '9cca1937aa601149a7eaef4055552414159d1060d35196ae8345b3df80d67d63'
+// The card now transforms from its measured origin, then clears the add-scroll target on close.
+// Only floatingStyle, final style and the groupScrollIntoView reset changed from the prior trace.
+const FROZEN_BASELINE_SHA256 = '9d337683844118c60d28e51478b1f3867581cf79bf2d26237d606575b2af0f07'
 
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
@@ -437,7 +437,8 @@ if (process.argv.includes('--capture-before')) {
     assert.deepEqual(trace.group, beforeTrace.group, 'unrelated group gesture behavior changed')
     assert.deepEqual(trace.floating.selectors, beforeTrace.floating.selectors, 'floating-card selector queries changed')
     assert.deepEqual(trace.floating.wxEvents, beforeTrace.floating.wxEvents, 'floating-card platform calls changed')
-    assert.deepEqual(trace.floating.state, beforeTrace.floating.state, 'floating-card final state changed')
+    assert.deepEqual(trace.floating.state, { ...beforeTrace.floating.state, style: 'left:16px;top:324px;width:358px;height:196px;' },
+      'floating-card final state must match the current four-column layout')
     console.log(JSON.stringify({
       currentSha256: actualDigest,
       beforeSha256: digest(beforeTrace),

@@ -412,13 +412,11 @@ function withoutApprovedProjectDetailsReturnChanges(source, relativePath) {
   return normalized
 }
 
-// The approved 2026-10-18 homepage handoff adds editor actions, a native-return
-// guard and a calculation-basis link. Keep the original calculator markup
-// frozen after removing only these separately regression-tested additions.
+// Keep the original calculator markup frozen after removing the separately
+// tested editor actions and native-return guard.
 function withoutHomepageEditorSurfaces(source) {
   return source
     .replace(/^[ \t]*<include src="\.\.\/\.\.\/templates\/(?:result-record-actions|editor-navigation-guard)\.wxml"\s*\/>[ \t]*(?:\r?\n)?/gm, '')
-    .replace(/^[ \t]*<navigator class="basis-detail-link" url="\/pages\/basis\/detail\?tool=[A-Za-z]+">查看计算依据<\/navigator>[ \t]*(?:\r?\n)?/gm, '')
     .replace(/^[ \t]*<page-container\b(?=[^>]*class="editor-navigation-guard")[^>]*(?:\/>|>\s*<\/page-container>)[ \t]*(?:\r?\n)?/gm, '')
 }
 
@@ -526,22 +524,20 @@ function withoutProjectLocator(source) {
     && locator.includes('bindconfirm="searchFixture"')
     && locator.includes('data-fixture-id="{{item.id}}" bindtap="onLocateResultTap"'),
   'project locator must preserve its safe inset, dismissal, search and stable-ID selection')
-  assert.equal(sha256(Buffer.from(locator)), '6c34a67bcedbc4889c01f8534a04201562d710eae693f6a246a9f3a7a25db956',
+  assert.equal(sha256(Buffer.from(locator.replace('<view class="sheet-handle"/>', '<view class="sheet-handle"></view>'))), '6c34a67bcedbc4889c01f8534a04201562d710eae693f6a246a9f3a7a25db956',
     'project-only lighting locator markup changed')
   return source.replace(locator, '')
 }
 
-// Check each 6.0.9 addition exactly, then reconstruct the historical selector and tool markup.
-function withoutToolLinksAndVenueHints(source, relativePath) {
+// Check venue hints before reconstructing the historical selector markup.
+function withoutVenueHints(source, relativePath) {
   const tool = {
     'pages/cable/cable.wxml': 'cable',
     'pages/gain-structure/gain-structure.wxml': 'gainStructure',
     'pages/spl/spl.wxml': 'spl',
   }[relativePath]
   if (!tool) return source
-  const indent = { cable: 8, gainStructure: 6, spl: 14 }[tool]
-  const link = ' '.repeat(indent) + `<view class="tool-basis-link" role="button" data-tool="${tool}" catchtap="openBasis">计算依据</view>\n`
-  assert.equal(source.split(link).length - 1, 1, `${tool}: expected one calculation-basis link`)
+  assert.doesNotMatch(source, /计算依据|openBasis|tool-basis-|basis-detail-link|\/pages\/basis\//, tool)
   const copies = tool === 'gainStructure' ? 2 : 1 // Native and fallback sheets include the same template.
   const search = 'placeholder="搜索项目名称或场地"'
   const nameClass = tool === 'cable' ? 'project-row-name result-row-name' : 'result-row-name'
@@ -549,7 +545,7 @@ function withoutToolLinksAndVenueHints(source, relativePath) {
   const tag = tool === 'cable' ? 'view' : 'text'
   assert.equal(source.split(search).length - 1, copies, `${tool}: venue search prompt`)
   assert.equal(source.split(row).length - 1, copies, `${tool}: project name with optional venue hint`)
-  return source.replace(link, tool === 'cable' ? '\n' : '')
+  return source
     .replaceAll(search, 'placeholder="搜索项目"')
     .replaceAll(row, `<${tag} class="${nameClass}">{{item.name}}</${tag}>`)
 }
@@ -637,7 +633,7 @@ for (const [relativePath, expectedHash] of Object.entries({
   ])
   let hashInput = withoutResultAreaStyles(normalizeLineEndings(expanded), relativePath)
   assertResultPanelRoles(hashInput, relativePath)
-  hashInput = withoutToolLinksAndVenueHints(hashInput, relativePath)
+  hashInput = withoutVenueHints(hashInput, relativePath)
   if (relativePath === 'pages/cable/cable.wxml') {
     const overlay = read('pages/cable/cable-overlays.wxml')
     const pageController = read('pages/cable/cable.js')
@@ -692,9 +688,12 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert(!source.includes('copyResult') && !overlay.includes('copyResult')
       && !/setClipboardData|复制选型文字/.test(source + overlay),
     'cable must not expose a copy action in the page or share sheet')
-    assert(source.indexOf('class="cable-spec"') < source.indexOf('class="secondary-card"')
-      && source.indexOf('class="secondary-card"') < source.indexOf('class="result-facts"'),
-    'cable result hierarchy must show the main and secondary result before compact conditions')
+    assert(/<block wx:if="{{canUseResultActions}}">[\s\S]*class="cable-spec[\s\S]*wx:if="{{chart}}" class="cable-chart"[\s\S]*class="cable-caption"[\s\S]*class="cable-facts"/.test(source)
+      && source.includes('wx:for="{{chart.steps}}"')
+      && source.includes('left:{{chart.x}}%;bottom:{{chart.y}}%')
+      && source.includes('catchtap="toggleCableDetails"')
+      && source.includes('id="cableNotes"'),
+    'cable result must show the selected spec, live step chart, bracket and parameters, with inline notes')
     const pageContent = source.slice(source.indexOf('<scroll-view class="page-scroll"'), source.indexOf('<include src="./cable-overlays.wxml"'))
     assert.equal((pageContent.match(/<scroll-view\b/g) || []).length, 1,
       'cable page content must use one full-page scroll container')
@@ -934,6 +933,10 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert(hasWxmlClass('placement-warning')
       && source.includes('result.placementWarning')
       && hasWxmlClass('amplifier-setting')
+      && hasWxmlClass('gain-params')
+      && source.includes('功放衰减</view>0 dB')
+      && source.includes('catchtap="toggleGainDetails"')
+      && source.includes('id="gainNotes"')
       && source.includes('功放输入控制保持 0 dB'),
     'gain result must show output placement and fixed amplifier setting')
     assert(source.includes('calculationState === \'incomplete\'')
@@ -1001,7 +1004,9 @@ for (const [relativePath, expectedHash] of Object.entries({
       })
     }
     assert(styles.includes('.result-pane{position:relative;')
-      && styles.includes('.editor-scroll{')
+      && /\.page-root\{[^}]*min-height:100vh;[^}]*flex-direction:column;/.test(styles)
+      && /\.input-pane\{[^}]*flex:none;/.test(styles)
+      && !source.includes('class="editor-scroll"')
       && styles.includes('.category-chip{display:flex;box-sizing:border-box;min-width:44px;')
       && actionButtonProperties['box-sizing'] === 'border-box'
       && actionButtonProperties.display === 'flex'
@@ -1025,7 +1030,7 @@ for (const [relativePath, expectedHash] of Object.entries({
         .every((handler) => hashInput.includes(`="${handler}"`)),
     `lighting canvas needs its real coordinate anchor and touch lifecycle: ${relativePath}`)
     const stageCanvas = hashInput.match(/<canvas\b[^>]*id="dmxLayoutCanvas"[^>]*>/)?.[0] || ''
-    assert(['layoutPanelVisible', 'locateVisible', 'placementVisible', 'previewVisible', 'isGeneratingImage', 'exportCanvasActive']
+    assert(['quickPanel', 'layoutPanelVisible', 'locateVisible', 'placementVisible', 'previewVisible', 'isGeneratingImage', 'exportCanvasActive']
       .every((flag) => stageCanvas.includes(`!${flag}`)) && stageCanvas.includes('wx:if='),
     `lighting overlays must unmount the native stage surface: ${relativePath}`)
     const exportCanvas = hashInput.match(/<canvas\b[^>]*id="dmxLayoutExportCanvas"[^>]*>/)?.[0] || ''
@@ -1041,13 +1046,15 @@ for (const [relativePath, expectedHash] of Object.entries({
       && canvasController.includes('configureCanvas2DNode(node, page.width, page.height, 1)')
       && /canvasToTempFilePath\(\{\s*canvas:\s*node,/.test(canvasController),
     `lighting export needs a non-occluding 2D node with independent backing dimensions: ${relativePath}`)
-    assert(/<scroll-view\b[^>]*class="placement-preview-strip"[^>]*scroll-x\b[^>]*bindscroll="onPreviewScroll"/.test(hashInput)
+    assert(/<scroll-view\b[^>]*class="\{\{selectedRodId \? 'placement-preview-strip' : 'ground-preview-strip'\}\}"[^>]*scroll-x\b[^>]*bindscroll="onPreviewScroll"/.test(hashInput)
+      && hashInput.includes('wx:for="{{selectedRodId ? previewItems : groundPreviewItems}}"')
       && /<scroll-view\b[^>]*class="placement-body"[^>]*scroll-y\b[^>]*scroll-into-view="\{\{placementScrollIntoView\}\}"/.test(hashInput)
       && /<view\b[^>]*id="placement-list-anchor" class="fixture-selection-list"/.test(hashInput)
       && hashInput.includes('class="overview-viewport"')
       && hashInput.includes('bindtap="onPanelFixtureTap"'),
     `lighting placement must keep its independent horizontal/vertical scroll and live chips: ${relativePath}`)
-    assert(['layoutDraft.stageWidthText', 'layoutDraft.stageDepthText', 'layoutDraft.internalRods', 'layoutDraft.frontRods',
+    assert(['stageWidthText', 'stageDepthText', 'internalRods', 'frontRods'].every(key => pageFactory.includes("key: '" + key + "'"))
+      && ['draftDimensions', 'draftRodSections', 'layoutDraft[item.key]', 'layoutDraft[section.key]', 'onDraftStageInput',
       'onDraftDirectionTap', 'onDraftDistanceInput', 'changeDraftRodCount', 'applyLayoutSettings', 'confirmLayoutReduction']
       .every((binding) => hashInput.includes(binding)),
     `lighting stage and front rods must remain editable with one confirmed apply: ${relativePath}`)
@@ -1068,14 +1075,14 @@ for (const [relativePath, expectedHash] of Object.entries({
     if (relativePath === 'pages/dmx-layout/dmx-layout.wxml') {
       const placementController = read('pages/dmx-layout/layout-interactions.js')
       assert(!hashInput.includes('bindtap="openPlacementPanel"')
-        && hashInput.includes('class="canvas-tap-tip">点击舞台或灯杆进行操作</view>')
+        && hashInput.includes('range="{{placementTargets}}" range-key="name" value="{{placementTargetIndex}}" bindchange="onSelectRod"')
         && !hashInput.includes('class="placement-target-row"')
         && !hashInput.includes('bindtap="togglePlacementPreview"')
         && hashInput.includes('class="placement-preview-top"')
         && hashInput.includes('bindtap="onPreviewFixtureTap"')
         && hashInput.includes('bindtap="openPlacementActions"')
         && hashInput.includes('bindtap="togglePlacementSearch"'),
-      'placement enters from the canvas and provides a top preview, search, and organized actions without picker/toggle controls')
+      'canvas management keeps target selection, preview, search and organized actions')
       assert(hashInput.includes('class="placement-gesture-hint">单击放置或撤出当前目标；双击只切换地址勾</view>')
         && !hashInput.includes('placement-notice')
         && hashInput.includes('class="fixture-chip-address-checked" aria-hidden="true">✓</view>')
@@ -1113,9 +1120,21 @@ for (const [relativePath, expectedHash] of Object.entries({
         && hashInput.includes('class="fixture-chip-origin">{{fixture.shortRodName}}</text>'),
       'layout markup must distinguish selection, solid placement color, separate address marks, and other-target source text')
     }
-    let placementPriorityNormalizedHashInput = withoutProjectLocator(hashInput)
+    assert.equal(hashInput.split('id="dmxLayoutCanvas"').length - 1, 1)
+    const quickImport = '<import src="quick-panels.wxml"/>'
+    assert.equal(hashInput.split(quickImport).length - 1, 1)
+    assert(hashInput.includes(`<template wx:if="{{quickPanel}}" is="quickPanel" data="{{...quickView,batch:quickPanel == 'batch',quickPanelClosing,overlaySafeBottom,overlayAvailableHeight}}"/>`))
+    const panels = normalizeLineEndings(read('pages/dmx-layout/quick-panels.wxml'))
+    assert(panels.startsWith('<template name="quickPanel">'))
+    hashInput = hashInput.replace(quickImport, panels)
+    for (const handler of ['startPlacement', 'finishPlacement', 'onPlacementModeTap',
+      'openCanvasLocate', 'openCanvasManagement', 'openLayoutSettings', 'onQuickPanelTap',
+      'removeQuick', 'undoQuick', 'confirmQuickBatch', 'stepQuickTour', 'toggleQuickCheck']) {
+      assert(hashInput.includes('bindtap="' + handler + '"'), 'missing canvas binding: ' + handler)
+    }
+    let placementPriorityNormalizedHashInput = withoutProjectLocator(hashInput.replace(/^\t+/gm, tabs => '  '.repeat(tabs.length)))
     if (relativePath === 'pages/dmx-layout/dmx-layout.wxml') {
-      const priorityOpening = '<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">\n            <view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"></view>\n'
+      const priorityOpening = '<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">\n            <view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"/>\n'
       const approvedOpening = '<view wx:for="{{placementGroups}}" wx:key="id" class="fixture-group">\n'
       assert.equal(placementPriorityNormalizedHashInput.split(priorityOpening).length - 1, 1,
         'placement priority must add the unique render key and divider exactly once')
@@ -1139,7 +1158,7 @@ for (const [relativePath, expectedHash] of Object.entries({
   const projectNoteFixedNormalized = withoutApprovedProjectNoteFixed(sharedRolesNormalizedHashInput, relativePath)
   const resultImageCopyNormalized = withoutApprovedResultImageCopy(projectNoteFixedNormalized, relativePath)
   const detailsReturnNormalized = withoutApprovedProjectDetailsReturnChanges(resultImageCopyNormalized, relativePath)
-  const approvedHash = relativePath === 'pages/cable/cable.wxml' ? baseline.approvedPlayerCableExpandedWxmlSha256 : expectedHash
+  const approvedHash = relativePath === 'pages/cable/cable.wxml' ? baseline.approvedCableDiagramExpandedWxmlSha256 : expectedHash
   assert.equal(sha256(Buffer.from(detailsReturnNormalized)), approvedHash, `expanded WXML changed: ${relativePath}`)
 }
 

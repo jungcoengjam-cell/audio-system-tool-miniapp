@@ -565,36 +565,56 @@ assert.match(wxss, /\.choice-grid-targets \.choice-label,\.choice-grid-targets \
   'target labels and descriptions must wrap inside their own touch rows')
 assert.match(wxml, /class="target-radio" aria-hidden="true"/,
   'target rows must show a radio-like selection indicator')
-assert.doesNotMatch(wxss, /\.result-facts\{flex-direction:column/,
-  'secondary result facts should remain side by side at short heights when they fit')
-assert.match(wxss, /\.result-pane\{position:relative;[^}]*flex:0 0 272px/,
-  'normal gain results have a bounded panel above the editor')
+assert.match(wxss, /\.result-pane\{position:relative;[^}]*flex:none;/,
+  'the result pane must grow with its diagram and expanded details')
 assert.match(wxss, /\.result-heading\{[^}]*justify-content:space-between;[^}]*flex-wrap:wrap/,
-  'the title and status share a full-width wrapping row')
+  'the title and explanation control share a full-width wrapping row')
 assert.match(wxss, /\.result-card\{position:relative;[^}]*width:100%;[^}]*padding:16px;/,
   'gain uses the full card with equal insets')
-assert.match(wxss, /@media\(max-height:460px\)\{[\s\S]*?\.input-pane,\.editor-scroll\{height:auto;flex:none\}/,
-  'very short screens let both results and inputs scroll together')
-assert.match(wxss, /\.input-pane\{[^}]*height:0;[^}]*min-height:0;[^}]*flex:1 1 0/,
-  'the input pane must fill remaining space and shrink safely')
-assert.match(wxss, /\.editor-scroll\{[^}]*height:0;[^}]*min-height:40px;[^}]*flex:1 1 0/,
-  'editor content must scroll inside the available input pane')
-assert.match(wxss, /\.result-details-scroll\{[^}]*height:0;[^}]*min-height:0;[^}]*flex:1 1 0/,
-  'valid result details must use their available space and scroll when needed')
-assert.doesNotMatch(wxss, /\.result-details-scroll\{[^}]*height:150px/,
-  'valid result details must not keep a fixed 150px viewport')
-assert.doesNotMatch(wxss, /\.(?:result-heading|result-primary|result-details-scroll|reset-error)\{[^}]*padding[^:]*:[^;}]*\b(?:44|52)px/,
-  'the result, heading, details and warnings do not reserve a rail gutter')
-assert.match(wxss, /\.result-facts\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
-  'the two gain readings align across the available width')
-assert.match(wxss, /\.result-fact-value\{[^}]*font-size:20px/,
-  'secondary values remain readable')
+assert.match(wxss, /\.input-pane\{[^}]*flex:none;/,
+  'the input pane retains its full content height')
+assert.doesNotMatch(wxss, /\.(?:page-root|result-pane|result-card|input-pane|editor-content)\{[^}]*[;{]height:/,
+  'the page and both cards must stay content-sized at all viewport heights')
+assert.doesNotMatch(wxml, /<scroll-view\b/,
+  'the result and editor must scroll with the page without inner viewports')
+assert.doesNotMatch(wxss, /\.(?:result-heading|result-primary|gain-diagram|reset-error)\{[^}]*padding[^:]*:[^;}]*\b(?:44|52)px/,
+  'the result, heading, diagram and warnings do not reserve a rail gutter')
+assert.match(wxss, /\.gain-params\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/,
+  'the three gain settings align across the available width')
+assert.match(wxss, /\.gain-level\{[^}]*font-size:17px/,
+  'both device readings remain readable')
+assert.match(wxml, /class="gain-params"[\s\S]*?result\.targetPeakDbfs[\s\S]*?showPowerContext \? '电压增益' : '输入灵敏度'[\s\S]*?stageOptions\[stageIndex\]\.label[\s\S]*?功放衰减<\/view>0 dB/,
+  'gain settings must use the selected stage and target with zero amplifier attenuation')
+assert.match(wxml, /class="gain-diagram gain-\{\{result\.alignmentMode\}\}"[\s\S]*?\{\{result\.dspLevelText\}\} dBu[\s\S]*?\{\{result\.ampLevelText\}\} dBu/,
+  'both signed device readings must appear in the live diagram')
+assert.match(wxml, /wx:if="\{\{result\.alignmentMode !== 'direct'\}\}" class="gain-gap"[\s\S]*?wx:if="\{\{result\.alignmentMode === 'attenuate'\}\}" class="gain-arrow"[\s\S]*?'调低' : '还差'[\s\S]*?result\.primaryValue/,
+  'only attenuation has a downward arrow and direct alignment has no gap')
+assert.match(wxss, /\.gain-direct \.gain-step\{min-height:3px\}/)
+assert.match(wxss, /\.gain-insufficientDrive\{flex-direction:column-reverse\}/)
+assert.match(wxss, /\.gain-insufficientDrive \.gain-gap\{[^}]*border-left:2px dashed/)
+for (const [page, mode, dsp, amp, amount] of [
+  [attenuation.page, 'attenuate', '+12.40', '+2.21', 10.19],
+  [drive.page, 'insufficientDrive', '+15.40', '+16.57', 1.17],
+  [direct, 'direct', '+2.21', '+2.21', 0],
+]) {
+  const result = page.data.result
+  assert.deepStrictEqual([result.alignmentMode, result.dspLevelText, result.ampLevelText, result.primaryValue],
+    [mode, dsp, amp, amount])
+  const record = page.getRecordPayload()
+  assert.strictEqual(page.data.gainDetailsOpen, false)
+  page.toggleResultActions()
+  assert.strictEqual(page.data.resultActionsVisible, true)
+  page.toggleGainDetails()
+  assert.strictEqual(page.data.gainDetailsOpen, true)
+  assert.strictEqual(page.data.resultActionsVisible, false)
+  assert.deepStrictEqual(page.getRecordPayload(), record)
+  page.toggleGainDetails()
+  assert.strictEqual(page.data.gainDetailsOpen, false)
+}
 assert.match(wxss, /\.editor-group\{[^}]*min-height:0;/,
   'input groups must not force a full-viewport minimum height')
 assert.match(wxml, /\{\{result\.fullPowerInputVoltage\}\} V/,
   'the full-power input voltage must remain visible in the result facts')
-assert.match(wxml, /\{\{result\.fullPowerInputDbu\}\} dBu/,
-  'the full-power input dBu value must remain visible in the result facts')
 assert.match(wxml, /class="calibration-standard">0 dBFS = \+18\.4 dBu/,
   'the calibration reference must sit beside the DSP target heading')
 assert.doesNotMatch(wxml, /目标峰值保留相应的数字输出余量/,
@@ -603,19 +623,17 @@ assert.match(wxml, /class="amplifier-summary"[^>]*\{\{selectedAmplifier\.model\}
   'the selected amplifier model must be visible beside the input heading')
 assert.match(wxss, /\.amplifier-summary\{[^}]*overflow:hidden;[^}]*text-overflow:ellipsis/,
   'the compact amplifier summary must truncate without replacing the full field value')
-const detailScrollStart = wxml.indexOf('<scroll-view class="result-details-scroll"')
-const detailContentStart = wxml.indexOf('<view class="result-details-content">', detailScrollStart)
-const resultFactsStart = wxml.indexOf('<view class="result-facts">', detailContentStart)
-const placementWarningStart = wxml.indexOf('class="placement-warning amplifier-setting"', resultFactsStart)
-const detailScrollEnd = wxml.indexOf('</scroll-view>', detailScrollStart)
-assert(detailScrollStart >= 0 && detailContentStart > detailScrollStart
-  && resultFactsStart > detailContentStart && placementWarningStart > resultFactsStart
-  && detailScrollEnd > placementWarningStart,
-'facts and persistent placement warning must stay together in the content-sized details group')
-assert.match(wxml, /class="result-heading"[\s\S]*?class="reset-error"[^>]*role="alert"[\s\S]*?class="result-primary"/,
-  'storage/reset failure alerts must remain visible before the primary result and details')
-assert(wxml.indexOf('class="reset-error"') < detailScrollStart,
-  'reset storage errors must stay outside the details scroller')
+assert.match(wxml, /aria-expanded="\{\{gainDetailsOpen\}\}" aria-controls="gainNotes" catchtap="toggleGainDetails"/,
+  'the explanation control must not bubble taps to the result actions')
+assert.match(wxss, /\.notes-toggle\{[^}]*min-height:44px;min-width:52px/)
+assert.match(wxml, /wx:if="\{\{gainDetailsOpen\}\}" id="gainNotes"[\s\S]*?result\.fullPowerInputVoltage[\s\S]*?loadOptions\[loadIndex\]\.value\}\} Ω[\s\S]*?result\.amplifierRatedPower[\s\S]*?result\.naturalFullPowerDbfs[\s\S]*?result\.placementWarning/,
+  'expanded details must retain voltage, load context, full-power point and placement warning')
+assert.match(wxml, /class="result-heading"[\s\S]*?class="reset-error"[^>]*role="alert"[\s\S]*?class="result-primary"[\s\S]*?id="gainNotes"/,
+  'storage/reset failure alerts stay visible before the primary result and collapsible details')
+assert.match(wxml, /class="result-message-copy"[\s\S]*?wx:if="\{\{loadReminderActive\}\}" class="load-reminder" role="status"[\s\S]*?class="input-pane"/,
+  'the load reminder remains outside the valid result and its collapsed details')
+assert.match(wxml, /!loadReminderActive \|\| calculationState !== 'incomplete'[\s\S]*?class="load-reminder" role="status"[\s\S]*?calculationState === 'incomplete' \? outputHint/,
+  'an incomplete load selection shows its current hint once and preserves other errors')
 assert.doesNotMatch(wxml, /class="editor-caption"/,
   'the redundant device-manual caption must be removed')
 assert.match(wxss, /\.action-button\.action-button\[disabled\]\{[^}]*opacity:\.34/,
@@ -636,9 +654,9 @@ assert.doesNotMatch(wxss, /\.page-root\{[^}]*--theme-[\w-]+:/,
   'the gain workspace must not redefine the app theme palette locally')
 assert.match(wxss, /\.result-card\{[^}]*background:var\(--theme-surface\)/,
   'the gain result card must use the shared app surface token')
-assert.match(wxss, /\.result-value\{[^}]*color:var\(--theme-accent-text\)/,
+assert.match(wxss, /\.result-primary\{[^}]*color:var\(--theme-accent-text\)/,
   'the gain primary value must use the shared app accent text token')
-assert.match(wxss, /@media\(max-height:460px\)\{\s*\.page-root\{height:auto;min-height:100vh;overflow-y:auto\}/,
+assert.doesNotMatch(wxss, /\.page-root\{[^}]*overflow(?:-y)?:hidden/,
   'a short viewport still allows the user to reach the input controls')
 assert.match(pageSource, /onTargetPeakTap\(event\)[\s\S]*?setSelectionAndCalculate\('targetPeakIndex', index\)/,
   'target peak changes must keep automatic recalculation')

@@ -66,16 +66,13 @@ function createPageControllerChecks(context) {
         data: { fixtureChannelGuide: null, fixtureChannelGuideDetail: null },
         setData(value) { Object.assign(this.data, value) },
       }
-      const plan = calculateDmxAddressPlan({
-        startAddress: 1,
-        groups: [{ name: '测试灯具', fixtureModel: 'TL-SV3103', channelCount: 14, fixtureCount: 1 }],
-      })
-      page._calculationResult = plan
-      page.openFixtureChannelGuide({ currentTarget: { dataset: { globalIndex: plan.fixtures[0].globalIndex } } })
+      page._pageVisible = true
+      page.data.floatingGroup = { hasChannelGuide: true, fixtureSource: 'library', fixtureModel: 'TL-SV3103', channelCount: '14' }
+      page.openFixtureChannelGuide()
       assert.strictEqual(channelProfilesLoaded, 1, '首次打开通道入口未按需加载完整通道资料')
       assert(page.data.fixtureChannelGuide, '按需加载后未生成通道指南')
       assert.strictEqual(page.data.fixtureChannelGuide.channels.length, 14, '按需生成的通道指南内容异常')
-      page.openFixtureChannelGuide({ currentTarget: { dataset: { globalIndex: plan.fixtures[0].globalIndex } } })
+      page.openFixtureChannelGuide()
       assert.strictEqual(channelProfilesLoaded, 1, '重复打开通道入口重复加载完整通道资料')
     } finally {
       Module._load = originalLoad
@@ -257,10 +254,10 @@ function createPageControllerChecks(context) {
       }
       try {
         action()
-        const timerId = page._sheetCloseTimers && page._sheetCloseTimers[key]
+        const timerId = key === 'floating' ? page._floatingTransitionTimer : page._sheetCloseTimers?.[key]
         const timer = timers.find((item) => item.id === timerId)
         assert(timer && !timer.cancelled, `DMX ${key} close must schedule after its setData callback`)
-        assert.strictEqual(timer.delay, 180, `DMX ${key} must keep its 180 ms exit duration`)
+        assert.strictEqual(timer.delay, key === 'floating' ? 230 : 180, `DMX ${key} exit duration changed`)
         timer.callback(...timer.args)
       } finally {
         global.setTimeout = originalSetTimeout
@@ -306,6 +303,21 @@ function createPageControllerChecks(context) {
       '限幅器仍把完整音箱目录常驻在 Page.data')
     assert.strictEqual(limiterPage.data.selectedAmplifier.model, 'TC-2350B')
     assert.strictEqual(limiterPage.data.selectedSpeaker.model, 'TS-803C')
+    const limiterPreferences = storage.get('audioTool.limiter.preferences')
+    for (const [speakerModel, ampLimited, samePower, percent] of [
+      ['TS-803C', false, false, 50],
+      ['KA-2100H', true, false, 50],
+      ['KF-D10F', false, true, 100],
+    ]) {
+      storage.set('audioTool.limiter.preferences', { ...limiterPreferences, speakerModel })
+      const diagramPage = loadPage('pages/limiter/limiter.js')
+      diagramPage.onLoad()
+      const view = diagramPage.data
+      assert(view.hasValidResult && view.selectedSpeaker.model === speakerModel)
+      assert.deepStrictEqual([view.ampLimited, view.samePower, view.limitPercent],
+        [ampLimited, samePower, percent], speakerModel + ' 的功率图限幅点或限制设备不符')
+    }
+    storage.set('audioTool.limiter.preferences', limiterPreferences)
     const limiterResultText = limiterPage.getResultText()
     assert(limiterResultText.includes('-19.2 dBFS')
       && limiterResultText.includes('0 dBFS = +18.4 dBu')
@@ -314,6 +326,10 @@ function createPageControllerChecks(context) {
     assert.strictEqual(limiterPage.getRecordPayload().resultText, limiterResultText,
       '限幅器结果图/可见结果文本之外的记录文本不得分叉')
     const limiterWxml = expandWxmlIncludes('pages/limiter/limiter.wxml')
+    assert(limiterWxml.includes('--limit:{{limitPercent}}%')
+      && limiterWxml.includes('ampLimited ? result.amplifierRatedPower : result.totalRatedPower')
+      && limiterWxml.includes('wx:if="{{!samePower}}" class="power-excess"')
+      && limiterWxml.includes('catchtap="toggleResultNotes"'), '限幅图应绑定实际限制设备，等功率时隐藏超额段')
     assert(limiterWxml.includes('0 dBFS = +18.4 dBu'), '限幅器页面未显示当前 DSP 校准值')
     assert(limiterWxml.includes('bindtap="openSharePreview"')
       && limiterWxml.includes('canvas-id="resultReportCanvas"'),
@@ -614,9 +630,36 @@ function createPageControllerChecks(context) {
       detail: { value: '120' },
     })
     assert.strictEqual(cablePage.data.result.designPowerW, 150, '线材输入尚未结束就进行了完整计算')
+    assert.strictEqual(cablePage.data.canUseResultActions, false, '输入待计算期间应隐藏旧选型和阶梯图')
     cablePage.onInputBlur()
     assert.strictEqual(cablePage.data.result.designPowerW, 180, '线材输入结束后未立即刷新计算')
     assert.strictEqual(cablePage.data.resultReportImagePath, '', '线材参数变化后仍沿用旧结果图片')
+    const cableDiagram = loadPage('pages/cable/cable.js')
+    const indoor = cableDiagram.commitCalculatedState({
+      constantPowerText: '300', constantDistanceText: '420',
+    }, { skipPreferenceWrite: true })
+    const indoorChart = cableDiagram.data.chart
+    assert.deepStrictEqual([indoor.distanceBracket, indoor.powerBracket, indoor.selectedArea, indoor.formulaMinimumArea],
+      ['500 m', '450 W', 1.5, 0.95])
+    assert.deepStrictEqual([indoorChart.x, indoorChart.y, indoorChart.bracket], [42, 60, 500])
+    assert.strictEqual(indoorChart.ticks.find(tick => tick.active).area, indoor.selectedArea)
+    assert.strictEqual(indoorChart.steps.find(step => step.limit === indoorChart.bracket).height, indoorChart.y)
+    for (const [power, bracket, area] of [['200', 300, 1.6], ['200.01', 600, 2.4]]) {
+      const professional = cableDiagram.commitCalculatedState({
+        modeIndex: 1, professionalPowerText: power, professionalDistanceText: '100',
+      }, { skipPreferenceWrite: true })
+      const chart = cableDiagram.data.chart
+      assert.deepStrictEqual([chart.bracket, professional.selectedArea], [bracket, area])
+      assert.strictEqual(chart.steps.find(step => step.limit === bracket).height, chart.y)
+      assert.strictEqual(chart.x, Number(power) * 1.5 / 1500 * 100, '专业音箱横轴必须使用未舍入设计功率')
+    }
+    for (const [power, distance] of [['1000.02', '100'], ['200', '100.01']]) {
+      const review = cableDiagram.commitCalculatedState({
+        professionalPowerText: power, professionalDistanceText: distance,
+      }, { skipPreferenceWrite: true })
+      assert(!review.isWithinStandard && review.warnings.length && !cableDiagram.data.chart,
+        '专业音箱超出功率或距离范围后应保留警告且不显示选型图')
+    }
     delete wx.createCanvasContext
     delete wx.canvasToTempFilePath
     delete wx.showLoading
@@ -627,22 +670,19 @@ function createPageControllerChecks(context) {
     const gainWxml = expandWxmlIncludes('pages/gain-structure/gain-structure.wxml')
     const resultActionsCss = fs.readFileSync(path.join(root, 'styles/result-actions.wxss'), 'utf8').replace(/\s+/g, '')
     const gainWxss = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxss'), 'utf8').replace(/\s+/g, '')
-    for (const [file, tool, section] of [
-      ['pages/cable/cable.wxml', 'cable', 'class="input-pane"'],
-      ['pages/camera/camera.wxml', 'camera', 'id="cameraInputPanelCamera"'],
-      ['pages/led-screen/led-screen.wxml', 'ledScreen', 'class="card input-card"'],
-      ['pages/spl/spl.wxml', 'spl', 'wx:if="{{notesExpanded}}" id="splNotes"'],
-      ['pages/limiter/limiter.wxml', 'limiter', 'class="input-pane"'],
-      ['pages/gain-structure/gain-structure.wxml', 'gainStructure', 'class="input-pane"'],
+    for (const [name, section] of [
+      ['cable', 'class="input-pane"'],
+      ['camera', 'id="cameraInputPanelCamera"'],
+      ['led-screen', 'class="card input-card"'],
+      ['spl', 'wx:if="{{notesExpanded}}" id="splNotes"'],
+      ['limiter', 'class="input-pane"'],
+      ['gain-structure', 'class="input-pane"'],
     ]) {
-      const source = fs.readFileSync(path.join(root, file), 'utf8')
-      const sectionStart = source.indexOf(section)
-      assert(sectionStart > 0 && !source.slice(0, sectionStart).includes('计算依据')
-        && source.indexOf(`data-tool="${tool}" catchtap="openBasis"`) > sectionStart
-        && source.split('计算依据').length === 2 && !source.includes('basis-detail-link')
-        && !source.includes('/pages/basis/detail?tool=' + tool)
-        && !source.includes('查看计算依据'),
-      file + ' 仅在输入区或展开说明中提供计算依据，结果区不应常驻入口')
+      const file = 'pages/' + name + '/' + name + '.wxml'
+      const source = expandWxmlIncludes(file)
+      assert(source.includes(section), file + ' 保留输入区或展开说明')
+      assert(!/计算依据|openBasis|tool-basis-|basis-detail-link|\/pages\/basis\//.test(source),
+        file + ' 不应提供计算依据跳转入口')
     }
     assert(!gainWxml.includes('basis-detail-link')
       && !gainWxml.includes('/pages/basis/detail?tool=gainStructure')
@@ -683,6 +723,12 @@ function createPageControllerChecks(context) {
     assert.strictEqual(gainPage.data.selectorItems.length, 0, '增益架构初始化仍把完整搜索列表传入视图层')
     assert.strictEqual(gainPage.data.stageOptions[gainPage.data.stageIndex].value, 1)
     assert.strictEqual(gainPage.data.result.recommendedAttenuationDb, 10.19)
+    const gainResult = gainPage.data.result
+    assert.deepStrictEqual([gainResult.dspLevelText, gainResult.ampLevelText, gainResult.primaryValue],
+      ['+12.40', '+2.21', 10.19], '增益图应显示调整前 DSP 电平、额定输入电平和正确差额')
+    assert(gainWxml.includes('{{result.dspLevelText}} dBu') && gainWxml.includes('{{result.ampLevelText}} dBu')
+      && gainWxml.includes('gain-{{result.alignmentMode}}') && gainWxml.includes('{{result.primaryValue}} dB'),
+    '增益图两端和差额应绑定当前计算结果')
     const originalGainSetData = gainPage.setData
     let unchangedGainSetDataCount = 0
     gainPage.setData = function countUnchangedGainSetData(value, callback) {
@@ -957,12 +1003,13 @@ function createPageControllerChecks(context) {
       && !dmxWxml.includes('class="result-summary-section"')
       && !dmxWxss.includes('.result-summary-section'),
     'DMX 地址方案仍渲染重复的方案汇总信息')
-    assert(dmxWxml.includes('class="fixture-thumb" data-index="{{groupIndex}}" bindtap="openFloatingCard"')
-      && dmxWxml.includes('class="address-chips address-chips-preview"')
+    assert(/class="fixture-card [^>]*data-index="{{groupIndex}}"[^>]*bindtap="openFloatingCard"/.test(dmxWxml)
+      && dmxWxml.includes('wx:for="{{group.rangeLines}}"')
+      && dmxWxml.includes('bindtap="editFloatingGroup"')
       && dmxWxml.includes(`class="floating-backdrop {{floatingClosing ? 'floating-backdrop-closing' : ''}}" bindtap="closeFloatingCard"`)
-      && dmxWxml.includes('bindchange="onCardModeChange"')
-      && dmxWxml.includes('bindinput="onCardQuantityInput"')
-      && dmxWxml.includes('bindblur="onCardQuantityBlur"')
+      && dmxWxml.includes('bindchange="onPendingModeChange"')
+      && dmxWxml.includes('bindinput="onPendingQuantityInput"')
+      && dmxWxml.includes('bindblur="onPendingQuantityBlur"')
       && dmxWxml.includes('wx:for="{{floatingGroup.fixtureChips}}"')
       && dmxWxml.includes('data-stable-id="{{chip.stableId}}"')
       && dmxWxml.includes('bindtap="toggleFixtureCheck"')
@@ -971,7 +1018,7 @@ function createPageControllerChecks(context) {
       && !dmxWxml.includes('class="group-editor-overlay"')
       && !dmxWxml.includes('class="group-editor-row'),
     'DMX 灯具组编辑必须符合当前浮卡交互契约')
-    assert(dmxWxml.includes('class="context-row"')
+    assert(dmxWxml.includes('class="context-picker"')
       && dmxWxml.includes('bindchange="onLightingContextChange"')
       && dmxWxml.includes('class="add-group-button')
       && dmxWxml.includes('bindtap="addGroup"')
@@ -1024,8 +1071,11 @@ function createPageControllerChecks(context) {
     dmxPage.openFloatingCard({ currentTarget: { dataset: { index: 0 } } })
     assert.strictEqual(dmxPage.data.floatingVisible, true, '打开灯具组预览卡后未显示浮卡')
     assert.strictEqual(dmxPage.data.floatingGroup.groupIndex, 0, '浮卡未对应选中的灯具组')
-    dmxPage.closeFloatingCard()
-    assert.strictEqual(dmxPage._floatingClosing, true, '点击浮卡背景后未启动关闭生命周期')
+    completeRenderedDmxClose(dmxPage, 'floating', () => {
+      dmxPage.closeFloatingCard()
+      assert.strictEqual(dmxPage._floatingClosing, true, '点击浮卡背景后未启动关闭生命周期')
+    })
+    assert.strictEqual(dmxPage.data.floatingVisible, false)
     assert.strictEqual(dmxPage.data.allocationMode, 'auto')
     assert.strictEqual(dmxPage.data.groups[0].targetUniverse, 'A')
     assert.strictEqual(dmxPage._calculationResult.fixtures[0].addressText, 'A001')
@@ -1288,19 +1338,17 @@ function createPageControllerChecks(context) {
     assert.strictEqual(dmxPage.data.fixtureSearchTotal, 0)
     assert.deepStrictEqual(dmxPage.data.fixtureSearchResults, [], '选择灯具后仍保留搜索结果')
     assert.strictEqual(vibrationTypes.at(-1), 'light')
-    const guideFixture = dmxPage._calculationResult.fixtures[0]
-    dmxPage.openFixtureChannelGuide({
-      currentTarget: { dataset: { globalIndex: guideFixture.globalIndex } },
-    })
-    assert(dmxPage.data.fixtureChannelGuide, '逐台地址卡片未打开灯具通道速查')
+    dmxPage.openFloatingCard({ currentTarget: { dataset: { index: 0 } } })
+    dmxPage.openFixtureChannelGuide()
+    assert(dmxPage.data.fixtureChannelGuide, '灯具信息未打开当前灯组的通道表')
     assert.strictEqual(dmxPage.data.fixtureChannelGuideDetail, null, '打开通道速查时未清理旧详情')
     assert(dmxPage.data.fixtureChannelGuide.channels.every(
       (channel) => !Object.prototype.hasOwnProperty.call(channel, 'expanded'),
     ), '通道速查卡片仍保留旧 expanded 状态')
-    const firstGuideRangeIndex = dmxPage.data.fixtureChannelGuide.channels.findIndex(
+    const firstGuideRangeIndex = dmxPage._guideChannels.findIndex(
       (channel) => channel.ranges.length,
     )
-    const secondGuideRangeIndex = dmxPage.data.fixtureChannelGuide.channels.findIndex(
+    const secondGuideRangeIndex = dmxPage._guideChannels.findIndex(
       (channel, index) => index > firstGuideRangeIndex && channel.ranges.length,
     )
     assert(firstGuideRangeIndex >= 0 && secondGuideRangeIndex >= 0, '通道速查缺少可查看数值段的通道')
@@ -1309,9 +1357,10 @@ function createPageControllerChecks(context) {
       currentTarget: { dataset: { channelIndex: firstGuideRangeIndex } },
     })
     assert.strictEqual(dmxPage.data.fixtureChannelGuideDetail.channel, firstGuideChannel.channel)
-    assert.strictEqual(dmxPage.data.fixtureChannelGuideDetail.actualAddress, firstGuideChannel.actualAddress)
+    assert(!('actualAddress' in dmxPage.data.fixtureChannelGuideDetail))
+    assert(dmxPage.data.fixtureChannelGuide.channels.every(channel => !('actualAddress' in channel)))
     assert.strictEqual(dmxPage.data.fixtureChannelGuideDetail.name, firstGuideChannel.name)
-    assert.deepStrictEqual(dmxPage.data.fixtureChannelGuideDetail.ranges, firstGuideChannel.ranges)
+    assert.deepStrictEqual(dmxPage.data.fixtureChannelGuideDetail.ranges, dmxPage._guideChannels[firstGuideRangeIndex].ranges)
     dmxPage.selectFixtureChannelGuideDetail({
       currentTarget: { dataset: { channelIndex: secondGuideRangeIndex } },
     })
@@ -1327,9 +1376,7 @@ function createPageControllerChecks(context) {
     dmxPage.selectFixtureChannelGuideDetail({
       currentTarget: { dataset: { channelIndex: firstGuideRangeIndex } },
     })
-    dmxPage.openFixtureChannelGuide({
-      currentTarget: { dataset: { globalIndex: guideFixture.globalIndex } },
-    })
+    dmxPage.openFixtureChannelGuide()
     assert.strictEqual(dmxPage.data.fixtureChannelGuideDetail, null, '重新打开通道速查后仍残留详情')
     assert.strictEqual(dmxPage.data.fixtureChannelGuideDetailExpanded, false, '重新打开通道速查后详情仍处于展开态')
     dmxPage.closeFixtureChannelGuide()
@@ -1897,7 +1944,7 @@ function createPageControllerChecks(context) {
       ['app.wxss', '.copy-result-button', 'background:var(--theme-control)', ['background:var(--theme-surface)']],
       ['app.wxss', '.result-image-button', 'background:var(--theme-primary-fill)', ['background:#0066cc']],
       // Retired result-view tab selector; current single-model and result contracts remain covered.
-      ['pages/dmx-address/dmx-address.wxss', '.fixture-channel-guide-detail', 'background:var(--control)', ['background:#f2f7ff']],
+      ['pages/dmx-address/dmx-address.wxss', '.fixture-channel-guide-detail', 'background:var(--surface)', ['background:#f2f7ff']],
       ['pages/dmx-address/dmx-address.wxss', '.fixture-search-row-selected', 'background:var(--control)', ['background:#007aff']],
       ['pages/gain-structure/gain-structure.wxss', '.choice-card', 'background:var(--theme-surface)', []],
       ['pages/gain-structure/gain-structure.wxss', '.choice-description', 'color:var(--theme-text-secondary)', ['color:#86868d']],
@@ -1912,7 +1959,7 @@ function createPageControllerChecks(context) {
       ['pages/spl/spl.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
       ['pages/spl/spl.wxss', '.sound-scale', 'color:var(--theme-text-secondary)', ['color:#ffffff']],
       ['pages/spl/spl.wxss', '.plot-tick', 'color:var(--theme-text-secondary)', ['color:#ffffff']],
-      ['pages/gain-structure/gain-structure.wxss', '.page-root .result-card .status-chip', 'color:var(--theme-success)', ['color:#087f70']],
+      ['pages/gain-structure/gain-structure.wxss', '.gain-level', 'color:var(--theme-accent-text)', ['color:#087f70']],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)', ['background:#fff']],
       ['pages/records/project.wxss', '.interior-project-notes-copy', 'color:var(--theme-text)', ['color:#3a3a3c']],
       ['pages/products/detail.wxss', '.module-description', 'color:var(--theme-text-secondary)', ['color:#818188']],
@@ -2053,8 +2100,8 @@ function createPageControllerChecks(context) {
       && limiterWxml.includes('class="result-time-source"'),
     '限制器结果时间卡片缺少本轮深色真实结构')
     ;['fixture-category', 'fixture-search-count', 'fixture-search-row', 'fixture-result-name',
-      'address-chips', 'address-chip', 'chip-check', 'floating-check-count',
-      'fixture-channel-guide-list', 'fixture-channel-guide-row', 'fixture-channel-guide-detail', 'fixture-channel-guide-detail-close'].forEach((className) => {
+      'floating-chips', 'address-chip', 'chip-index', 'floating-check-count',
+      'fixture-channel-guide-list', 'fixture-channel-guide-row', 'fixture-channel-guide-detail', 'guide-detail-head'].forEach((className) => {
       assert(dmxWxml.includes(`class="${className}`), `当前 DMX 页面缺少真实类 ${className}`)
     })
     const closeout8SemanticResult = require('./closeout8-contract-regression.cjs').runCloseout8Contracts({ log: false, failFast: true })
@@ -2084,48 +2131,25 @@ function createPageControllerChecks(context) {
       && !dmxLayoutWxml.includes('layout-orientation-button'),
     '已批准退役的横屏入口不得回到正式竖屏页')
     assert(dmxLayoutWxml.includes('bindtouchcancel="onCanvasTouchCancel"'), '正式竖屏灯位图没有绑定触摸取消处理')
-    assert(/\.fixture-channel-guide-list\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)/s.test(dmxWxss)
-      && /class="fixture-channel-guide-list"[\s\S]*class="fixture-channel-guide-row"/.test(dmxWxml)
-      && /class="fixture-channel-guide-detail"[\s\S]*class="fixture-channel-guide-detail-ranges"/.test(dmxWxml)
-      && dmxWxml.includes('{{item.actualAddress}}') && dmxWxml.includes('{{item.name}}')
-      && dmxWxml.includes('{{fixtureChannelGuideDetail.actualAddress}}')
+    assert(dmxWxml.includes('{{item.channelText}}') && dmxWxml.includes('{{item.name}}')
+      && !dmxWxml.includes('actualAddress') && !dmxWxml.includes('actualRangeText')
+      && dmxWxml.includes('{{fixtureChannelGuideDetail.channelText}}')
       && dmxWxml.includes('fixtureChannelGuideDetail.ranges')
-      && /class="fixture-channel-guide-detail-close"[^>]*bindtap="closeFixtureChannelGuideDetail"/.test(dmxWxml)
-      && dmxWxml.includes('catchtap="onUserCloseFixtureChannelGuide"'),
-      '当前通道速查须保双列列表、实际地址/功能/范围、独立详情和关闭动作')
-    // 旧 138rpx 行高仅按 750rpx / 375 CSS px 基准折算为 69 CSS px，不外推到所有视口。
-    const guideRowRule = /\.fixture-channel-guide-row\s*\{([^}]*)\}/.exec(dmxWxss)
-    const guideRowMinHeight = guideRowRule && /min-height:\s*(\d+(?:\.\d+)?)(px|rpx)/.exec(guideRowRule[1])
-    const guideRowMinHeightPx = guideRowMinHeight && Number(guideRowMinHeight[1]) * (guideRowMinHeight[2] === 'rpx' ? 0.5 : 1)
-    assert(guideRowMinHeightPx >= 69, '当前通道行低于旧 138rpx 行高在 750rpx / 375 CSS px 基准下的 69px 最小高度')
-    assert(/\.fixture-channel-guide-detail\s*\{[^}]*flex-shrink:\s*0(?:;|})/s.test(dmxWxss),
-      '当前通道详情必须保留不可收缩区域')
-    // CSS establishes the layout box only; native touch behavior still requires a device check.
-    assert(/\.floating-chips \.address-chip\{[^}]*min-width:48px;min-height:44px/.test(dmxWxss)
-      && /\.address-chips\{[^}]*display:flex;flex-wrap:wrap;gap:4px/.test(dmxWxss)
-      && /class="address-chips floating-chips"[^>]*>\s*<view[^>]*class="address-chip \{\{chip\.checked/.test(dmxWxml),
-    '浮卡中可交互地址格须有至少 44×44 CSS px 的真实节点盒')
-    assert(dmxWxml.includes('{{floatingGroup.checkedCount}}') && dmxWxml.includes('{{floatingGroup.fixtureCountValue}}'),
-      '当前浮卡需展示核对数量与灯具数量')
-    // Checked chips retain their base group tint and address text; the adjacent check is the state marker.
-    assert(/<view(?=[^>]*class="address-chip)(?=[^>]*data-stable-id="{{chip.stableId}}")(?=[^>]*bindtap="toggleFixtureCheck")(?=[^>]*catchlongpress="openFixtureChannelGuide")[^>]*>/.test(dmxWxml)
-      && dmxWxml.includes('chip.addressText')
-      && dmxWxml.includes('<text wx:if="{{chip.checked}}" class="chip-check"')
-      && dmxWxml.includes('>✓</text>')
-      && /<text[^>]*>\{\{chip\.addressText\}\}<\/text><text wx:if="\{\{chip\.checked\}\}" class="chip-check"[^>]*>✓<\/text>/.test(dmxWxml)
-      && /\.address-chip\{[^}]*display:flex;[^}]*gap:2px;[^}]*background:var\(--group-tint\);[^}]*color:var\(--text\)/s.test(dmxWxss)
-      && /\.floating-chips \.chip-check\{color:var\(--text\)\}/.test(dmxWxss)
-      && !/\.address-chip-checked\{[^}]*\b(?:border|background|color)\s*:/s.test(dmxWxss),
-      '地址格需用分组底色和主题文字色，保留稳定 ID、实际地址、核对状态、点按核对和长按通道入口同节点')
-    assert(dmxWxml.includes("{{chip.checked ? 'address-chip-marked' : ''}}")
-      && dmxWxml.includes('<text wx:if="{{chip.checked}}" class="chip-check chip-check-preview">✓</text>')
-      && !/\.address-chip-preview\.address-chip-marked\{[^}]*\b(?:border|background|color)\s*:/s.test(dmxWxss)
-      && !/\.address-chip-preview\.address-chip-marked \.address-chip-preview-label\{/.test(dmxWxss)
-      && /\.chip-check-preview\{[^}]*top:1px;right:1px;[^}]*width:9px;height:9px;[^}]*background:transparent;[^}]*color:var\(--text\)/s.test(dmxWxss)
-      && /\.floating-chips \.address-chip\{position:relative;[^}]*min-width:48px;min-height:44px;[^}]*font-size:14px\}/.test(dmxWxss)
-      && /\.floating-chips \.chip-check\{position:absolute;[^}]*top:1px;right:2px;[^}]*width:11px;height:11px/s.test(dmxWxss)
-      && !/\.chip-check-preview\{[^}]*border-radius:/s.test(dmxWxss),
-    '总览与展开地址格的勾均叠加在右上角，地址文本保持居中、原字号和原几何')
+      && dmxWxml.includes('bindtap="closeFixtureChannelGuideDetail"')
+      && dmxWxml.includes('bindtap="onUserCloseFixtureChannelGuide"')
+      && dmxWxml.includes('{{range.range}}') && dmxWxml.includes('range.description')
+      && !/guideMatchText|guideSliderValue|onGuideValueInput|range\.hit/.test(dmxWxml),
+    '通道表须按通道显示只读数值范围与功能，并能返回地址码')
+    assert(/\.fixture-channel-guide-row[^{]*\{[^}]*min-height:44px/.test(dmxWxss)
+      && /<scroll-view[^>]*class="fixture-channel-guide-scroll"[^>]*scroll-y/.test(dmxWxml)
+      && /<scroll-view[^>]*class="fixture-channel-guide-detail[^>]*scroll-y/.test(dmxWxml),
+    '通道按钮须可触摸，列表和详情须能独立滚动')
+    assert(/<view(?=[^>]*class="address-chip )(?=[^>]*data-stable-id="{{chip.stableId}}")(?=[^>]*bindtap="toggleFixtureCheck")(?=[^>]*catchlongpress="stopPropagation")[^>]*>/.test(dmxWxml)
+      && dmxWxml.includes('{{chip.addressText}}') && dmxWxml.includes('{{index + 1}}')
+      && dmxWxml.includes('{{floatingGroup.checkedCount}}/{{floatingGroup.fixtureCountValue}}')
+      && dmxWxml.includes('{{group.checkedCount}}/{{group.fixtureCountValue}}')
+      && dmxWxml.includes('{{totalCheckedCount}}/{{totalFixtureCount}}'),
+    '各层核对计数须可见，首地址按稳定 ID 点按核对，长按不得打开通道表')
     assert(/\.fixture-search-row-selected\s*\{[^}]*background:\s*var\(--control\)/s.test(dmxWxss)
       && !/\.fixture-search-row:active\s*,\s*\.fixture-search-row-selected/.test(dmxWxss),
       '型号选择弹层选中行使用随主题变化的中性表面')

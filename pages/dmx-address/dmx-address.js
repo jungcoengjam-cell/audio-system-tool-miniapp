@@ -12,6 +12,7 @@ markToolLoadStage('/pages/dmx-address/dmx-address', 'module')
 const { DMX_UNIVERSE_SIZE, MAX_GROUPS } = require('../../utils/dmx-address')
 const { printPerformanceSummary, startMeasurement, beginToolLoadProbe, cancelToolLoadProbe } = require('../../utils/performance')
 const { dmxFixtures, stageLightingProductIndex } = require('../../data/stage-lighting')
+const { getFixtureVisual } = require('../common/fixture-visual')
 const {
 FIXTURE_DETAIL_PAGE_SIZE,
 CHANNEL_GUIDE_FIXTURE_MODELS,
@@ -29,7 +30,6 @@ const { fixtureFingerprint } = lightingWorkspace
 const {
 getLightingViewportMetrics,
 getFixtureSearchScrollMetrics,
-getAddressCardChipColumns,
 } = require('./viewport')
 const { vibrate } = require('../../utils/haptics')
 const nativeImagePreview = require('../native-image-preview')
@@ -81,10 +81,7 @@ if (leftKeys.length !== rightKeys.length) return false
 return leftKeys.every((key) => Object.prototype.hasOwnProperty.call(right, key)
 && samePageDataValue(left[key], right[key]))
 }
-const fixtureCatalog = createFixtureCatalog(dmxFixtures, {
-getFixtureDisplayName,
-getFixtureSpriteIndex,
-})
+const fixtureCatalog = createFixtureCatalog(dmxFixtures, { getFixtureDisplayName })
 const {
 ALL_FIXTURE_CATEGORIES,
 FIXTURE_SEARCH_CATEGORIES,
@@ -112,12 +109,6 @@ return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(
 function endAddressText(fixture) {
 return `${fixture.universeLabel}${String(fixture.endAddress).padStart(3, '0')}`
 }
-function getFixtureSpriteIndex(fixture = {}) {
-const name = `${fixture.name || ''} ${fixture.model || ''}`
-if (/摇头|扫描|moving/i.test(name)) return 2
-if (/柔光|染色|par|帕灯|天幕|观众/i.test(name)) return 1
-return 0
-}
 function getFixtureDisplayName(fixture, fallback = '') {
 const name = String(fixture?.name || fallback || '').trim()
 if (/平板柔光灯/.test(name)) return '平板柔光灯'
@@ -132,14 +123,6 @@ return [
 'rgba(0,122,255,0.15)',
 'rgba(0,184,186,0.15)',
 ][index % LIGHTING_GROUP_COLORS.length]
-}
-function buildAddressCardPreviewChips(fixtures = [], columns = 8) {
-const visible = (fixtures || []).slice(0, Math.max(1, Number(columns) || 1) * 2).map((fixture) => ({ ...fixture }))
-if (visible.length && visible.length < (fixtures || []).length) {
-const last = visible[visible.length - 1]
-last.previewOverflow = true
-}
-return visible
 }
 function getFixtureRange(fixtures = []) {
 if (!fixtures.length) return ''
@@ -188,11 +171,6 @@ occupiedText: `${occupiedChannels} / 512`,
 usagePercent: Math.min(100, (occupiedChannels / 512) * 100),
 usageText: `${occupiedChannels} / 512 CH`,
 segments,
-fixtures: fixtures.map((fixture) => ({
-...fixture,
-endAddressText: endAddressText(fixture),
-checked: false,
-})),
 }
 })
 }
@@ -241,6 +219,9 @@ universeOptions: UNIVERSE_LABELS,
 groups: [],
 groupEditorOpen: false,
 groupEditorIndex: -1,
+groupScrollIntoView: '',
+totalFixtureCount: 0,
+totalCheckedCount: 0,
 result: null,
 currentFavorite: false,
 maximumGroups: MAX_GROUPS,
@@ -355,7 +336,6 @@ this._pageAlive = true
 this._pageVisible = false
 this._sheetCloseTimers = Object.create(null)
 this._sheetCloseTokens = Object.create(null)
-this._addressCardChipColumns = getAddressCardChipColumns(this.data.windowWidth)
 this._viewportUpdateToken = 0
 this._modalEpoch = 0
 this._undoContextId = ''
@@ -363,8 +343,6 @@ this._undoRevision = null
 this._undoGroupId = ''
 this._undoGroupIndex = -1
 this._preserveDeleteUndoForCommit = false
-this._longPressedFixtureIndex = -1
-this._suppressFixtureTapUntil = 0
 const initialViewportMetrics = this.updateViewportMetrics({}, undefined, { submit: false })
 let loaded
 if (options.lightingLegacyRecord || options.lightingCatalogImport) {
@@ -439,16 +417,6 @@ updateViewportMetrics(size = {}, callback, options = {}) {
 const metrics = getLightingViewportMetrics(size)
 const layout = getFixtureSearchScrollMetrics(metrics, this.data.fixtureBatchOpen, this.data.batchSelectedItems?.length || 0)
 const nextMetrics = { ...metrics, ...layout }
-const chipColumns = getAddressCardChipColumns(metrics.windowWidth)
-const chipColumnsChanged = chipColumns !== this._addressCardChipColumns
-this._addressCardChipColumns = chipColumns
-if (chipColumnsChanged && Array.isArray(this.data.groupCards)) {
-nextMetrics.groupCards = this.data.groupCards.map((group) => ({
-...group,
-cardChipColumns: chipColumns,
-cardFixtureChips: buildAddressCardPreviewChips(group.fixtureChips, chipColumns),
-}))
-}
 if (options.submit !== false) this.setData(nextMetrics, callback)
 return nextMetrics
 },
@@ -462,7 +430,8 @@ this.resetTouchGestures(true)
 if (wasClosing) {
 this._floatingClosing = false
 this._floatingOrigin = null
-this.setData({ floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
+this.setData({ groupScrollIntoView: '', floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
+if (this.data.fixtureChannelGuide) this.closeFixtureChannelGuide()
 }
 this.updateViewportMetrics(event.size || {}, () => {
 if (!this._pageAlive || !this._pageVisible || resizeToken !== this._viewportUpdateToken) return
@@ -522,6 +491,7 @@ this._floatingOrigin = null
 this._floatingClosing = false
 if (contextChanged || !UNIVERSE_LABELS.includes(this._selectedUniverseLabel)) this._selectedUniverseLabel = 'A'
 const cleanupPatch = {
+groupScrollIntoView: '',
 pendingChange: null,
 removedDetailsExpanded: false,
 fixtureAddPreview: null,
@@ -607,39 +577,45 @@ if (preserveFixturePicker && typeof options.onFixturePickerReady === 'function')
 },
 buildPageViewData(result, groups = this.data.groups, scheme = this._scheme) {
 const validResult = result?.valid ? result : null
-const cardChipColumns = this._addressCardChipColumns || getAddressCardChipColumns(this.data.windowWidth)
+const selectedUniverseFixtures = []
 const groupCards = groups.map((group, index) => {
 const calculated = validResult?.groups?.find((item) => item.stableId === group._lightingGroupId)
-const fixture = stageLightingProductIndex.get(group.fixtureModel)
-const fixtures = (calculated?.fixtures || []).map((item) => ({
-...item,
-endAddressText: endAddressText(item),
+const fixture = group.fixtureSource === 'library' && stageLightingProductIndex.get(group.fixtureModel)
+const fixtures = calculated?.fixtures || []
+const fixtureChips = fixtures.map((item) => {
+const chip = {
+stableId: item.stableId,
+addressText: item.addressText,
 checked: scheme?.checksById?.[item.stableId]?.fingerprint === fixtureFingerprint(item),
-channelGuideAvailable: fixture ? CHANNEL_GUIDE_FIXTURE_MODELS.has(fixture.model) : false,
-}))
-const checkedCount = fixtures.filter((item) => item.checked).length
+}
+if (item.universeLabel === this._selectedUniverseLabel) selectedUniverseFixtures.push(chip)
+return chip
+})
+const rangeLines = []
+for (let start = 0; start < fixtures.length;) {
+let end = start + 1
+const label = fixtures[start].universeLabel
+while (end < fixtures.length && fixtures[end].universeLabel === label) end++
+rangeLines.push(`${fixtures[start].addressText}–${endAddressText(fixtures[end - 1])}`)
+if (start || end < fixtures.length) fixtureChips[start].zoneTitle = `${label} 域 · ${end - start} 台`
+start = end
+}
+const checkedCount = fixtureChips.filter((item) => item.checked).length
 return {
 ...group,
-number: index + 1,
+numberText: String(index + 1).padStart(2, '0'),
+rangeLines: rangeLines.length > 2 ? [rangeLines[0], `另 ${rangeLines.length - 1} 个域`] : rangeLines,
 groupIndex: index,
 color: LIGHTING_GROUP_COLORS[index % LIGHTING_GROUP_COLORS.length],
 chipTint: getFixtureTint(index),
-spritePosition: `${getFixtureSpriteIndex(fixture || { name: group.name }) * 50}%`,
-spriteIndex: getFixtureSpriteIndex(fixture || { name: group.name }),
-spriteOffset: `${-(getFixtureSpriteIndex(fixture || { name: group.name }) * 100 / 3)}%`,
+...getFixtureVisual(fixture || group),
 primaryName: getFixtureDisplayName(fixture, group.name || '历史灯具'),
 modelName: fixture?.model || '',
-modelLine: fixture ? `${fixture.name} ${fixture.model}` : group.name || '历史自定义灯具',
 rangeText: getFixtureRange(fixtures),
 fixtureCountValue: Number(group.fixtureCount) || 0,
 checkedCount,
-hasAddressMarks: fixtures.length > 0,
-addressMarkCountText: `已设 ${checkedCount}/${fixtures.length}`,
-hasChannelGuide: fixtures.some((item) => item.channelGuideAvailable),
-fixtureChips: fixtures,
-cardChipColumns,
-cardFixtureChips: buildAddressCardPreviewChips(fixtures, cardChipColumns),
-calculatedGroup: calculated || null,
+hasChannelGuide: Boolean(fixture && CHANNEL_GUIDE_FIXTURE_MODELS.has(fixture.model)),
+fixtureChips,
 }
 })
 const occupancyUniverses = validResult
@@ -652,7 +628,6 @@ occupiedText: '0 / 512',
 usagePercent: 0,
 usageText: '0 / 512 CH',
 segments: [],
-fixtures: [],
 }))
 const selectedUniverse = occupancyUniverses.find((item) => item.label === this._selectedUniverseLabel)
 const selectedOccupancyUniverse = selectedUniverse || occupancyUniverses[0]
@@ -668,13 +643,11 @@ nextAvailableAddress = nextAddress > DMX_UNIVERSE_SIZE
 ? '已满'
 : `${this._selectedUniverseLabel}${String(nextAddress).padStart(3, '0')}`
 }
-const selectedUniverseFixtures = (selectedUniverse?.fixtures || []).map((item) => {
-const checked = scheme?.checksById?.[item.stableId]?.fingerprint === fixtureFingerprint(item)
-return { ...item, checked }
-})
 return {
 result: this.buildCurrentResultView(result),
 groupCards,
+totalFixtureCount: validResult?.totalFixtures || 0,
+totalCheckedCount: groupCards.reduce((sum, group) => sum + group.checkedCount, 0),
 occupancyUniverses,
 selectedUniverseFixtures,
 selectedUniverseLabel: this._selectedUniverseLabel,
@@ -943,7 +916,7 @@ this.cancelFloatingTransition()
 this._floatingClosing = false
 this._floatingOrigin = null
 if (this.data.floatingGroup || this.data.floatingVisible || this.data.floatingClosing) {
-this.setData({ floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
+this.setData({ groupScrollIntoView: '', floatingGroup: null, floatingVisible: false, floatingClosing: false, floatingStyle: '', floatingSwipeOffset: 0, floatingSwipeDragging: false })
 }
 this.flushScheduledCalculation()
 this.flushFixtureProgressWrite()
@@ -955,6 +928,7 @@ this.dismissMainSheetsImmediately({ preserveFixturePicker, preserveResultReportP
 onUnload() {
 this._pageAlive = false
 this._pageVisible = false
+this._guideChannels = null
 this.clearAllSheetCloseTimers()
 this._viewportUpdateToken += 1
 this._modalEpoch += 1
@@ -1066,30 +1040,46 @@ this._selectedUniverseLabel = label
 this.resetFixtureDetailLimit()
 this.setMeasuredResultData(this.buildPageViewData(this._calculationResult, this.data.groups, this._scheme), { source: 'selectUniverse' })
 },
+openAllocationSettings() {
+const candidate = this.buildSchemeFromState(this.data)
+this.buildPendingPreview(candidate, {
+kind: 'allocationMode',
+isSetup: true,
+title: '分配设置',
+allocationMode: this.data.allocationMode,
+allocationModeIndex: this.data.allocationModeIndex,
+startAddressText: this.data.startAddressText,
+})
+},
+onPendingAllocationModeChange(event) {
+if (!this.data.pendingChange?.isSetup || this.data.pendingChangeClosing) return
+this.onAllocationModePickerChange(event)
+},
+onPendingStartAddressInput(event) {
+if (!this.data.pendingChange?.isSetup || this.data.pendingChangeClosing) return
+const startAddressText = String(event.detail.value)
+const candidate = this._pendingScheme
+candidate.preferences.startAddressText = startAddressText
+this.buildPendingPreview(candidate, { ...this.data.pendingChange, startAddressText })
+},
 switchAllocationMode(event) {
+const setup = this.data.pendingChange?.isSetup ? this.data.pendingChange : null
 const allocationMode = event.currentTarget.dataset.mode === 'manual' ? 'manual' : 'auto'
-if (allocationMode === this.data.allocationMode) return
-let groups = this.data.groups
-if (allocationMode === 'manual') {
-const automaticGroups = this._calculationResult?.groups || []
-groups = groups.map((group, index) => {
-const firstFixture = automaticGroups[index]?.fixtures?.[0]
-const targetUniverse = UNIVERSE_LABELS.includes(firstFixture?.universeLabel)
-? firstFixture.universeLabel
-: group.targetUniverse || 'A'
-return {
-...group,
-targetUniverse,
-targetUniverseIndex: Math.max(0, UNIVERSE_LABELS.indexOf(targetUniverse)),
-}
+if (allocationMode === (setup || this.data).allocationMode) return
+const candidate = setup ? this._pendingScheme : this.buildSchemeFromState(this.data)
+if (allocationMode === 'manual' && this.data.allocationMode === 'auto' && !setup?.manualInitialized) {
+candidate.preferences.groups.forEach((group, index) => {
+group.targetUniverse = this._calculationResult?.groups?.[index]?.fixtures?.[0]?.universeLabel || group.targetUniverse
 })
 }
 vibrate('light')
 const allocationModeIndex = allocationMode === 'manual' ? 1 : 0
-const candidate = this.buildSchemeFromState({ ...this.data, allocationMode, groups })
+candidate.preferences.allocationMode = allocationMode
 this.buildPendingPreview(candidate, {
 kind: 'allocationMode',
 title: '确认切换编址方式',
+...setup,
+manualInitialized: true,
 allocationMode,
 allocationModeIndex,
 allocationModeLabel: this.data.allocationModeOptions[allocationModeIndex],
@@ -1469,11 +1459,12 @@ fixtureIndex: fixture.fixtureIndex || '',
 placementText: getFixturePlacementLabel(this._scheme?.layout, fixture.stableId),
 }))
 })
-const primaryRow = affectedGroups.find((group) => group.id === String(descriptor.groupId || '')) || affectedGroups[0]
+const primaryRow = descriptor.isSetup ? null
+: affectedGroups.find((group) => group.id === String(descriptor.groupId || '')) || affectedGroups[0]
 const beforeRange = primaryRow?.beforeRange
-|| (this._calculationResult?.valid ? `${this._calculationResult.startText}–${this._calculationResult.endText}` : '—')
+|| (beforeResult.endText ? `${beforeResult.startText}–${beforeResult.endText}` : '—')
 const afterRange = calculation.valid
-? (primaryRow?.afterRange || `${calculation.result.startText}–${calculation.result.endText}`)
+? primaryRow?.afterRange || (afterResult.endText ? `${afterResult.startText}–${afterResult.endText}` : '—')
 : '—'
 const pendingGroupIndex = Number(descriptor.groupIndex)
 const pendingGroup = Number.isInteger(pendingGroupIndex)
@@ -1500,7 +1491,7 @@ const colorIndex = Number.isInteger(groupIndex) && groupIndex >= 0 ? groupIndex 
 addPreview = {
 primaryName: card?.primaryName || getFixtureDisplayName(fixture, descriptor.fixtureName),
 modelName: card?.modelName || fixture?.model || descriptor.fixtureModel || '',
-spriteOffset: card?.spriteOffset || `${-(getFixtureSpriteIndex(fixture || { name: descriptor.fixtureName }) * 100 / 3)}%`,
+...getFixtureVisual(fixture || { name: descriptor.fixtureName }),
 rangeText: card?.rangeText || '—',
 fixtureCountValue,
 totalChannels: calculation.valid && card
@@ -1554,7 +1545,7 @@ const deletedFixture = stageLightingProductIndex.get(deletedGroup?.fixtureModel)
 pendingChange.deletePreview = {
 primaryName: deleteCard?.primaryName || getFixtureDisplayName(deletedFixture, deletedGroup?.name || '历史灯具'),
 modelName: deleteCard?.modelName || deletedGroup?.fixtureModel || '',
-spriteOffset: deleteCard?.spriteOffset || `${-(getFixtureSpriteIndex(deletedFixture || { name: deletedGroup?.name }) * 100 / 3)}%`,
+...getFixtureVisual(deletedFixture || deletedGroup || {}),
 rangeText: deletedRow?.beforeRange || deleteCard?.rangeText || '—',
 universeText: deletedRow?.beforeUniverse || (deletedGroup?.targetUniverse ? `${deletedGroup.targetUniverse}域` : ''),
 fixtureCountValue: Number(descriptor.deleteSummary?.fixtureCount ?? deleteCard?.fixtureCountValue ?? deletedGroup?.fixtureCount) || 0,
@@ -1582,15 +1573,21 @@ this.openSheetModal('pendingChange', 'pendingChangeClosing')
 this._pendingScheme = candidate
 this.setData({ pendingChange, pendingChangeClosing: false, removedDetailsExpanded: false })
 },
+editFloatingGroup() {
+const group = this.data.floatingGroup
+if (!group || this._floatingClosing || this.data.fixtureChannelGuide) return
+this.requestGroupChange(group.groupIndex, {}, '编辑灯组')
+},
 requestGroupChange(index, changes, title = '确认调整') {
 const group = this.data.groups[index]
-if (!group || group.fixtureSource === 'custom') return
+if (!group || (group.fixtureSource === 'custom' && Object.keys(changes).length)) return
 const groups = this.data.groups.map((item, groupIndex) => (
 groupIndex === index ? { ...item, ...changes } : item
 ))
 const candidate = this.buildSchemeFromState({ ...this.data, groups })
 this.buildPendingPreview(candidate, {
 kind: 'edit',
+readOnlyFixture: group.fixtureSource === 'custom',
 title,
 groupIndex: index,
 groupId: group._lightingGroupId,
@@ -1660,7 +1657,7 @@ this.buildPendingPreview(candidate, pending)
 onPendingUniverseChange(event) {
 if (this.data.pendingChangeClosing || !this._pendingScheme || !this.data.pendingChange) return
 const pending = { ...this.data.pendingChange }
-if (!['add', 'groupUniverse', 'allocationMode'].includes(pending.kind)) return
+if (!['add', 'edit', 'groupUniverse', 'allocationMode'].includes(pending.kind)) return
 const groupIndex = Number(event.currentTarget?.dataset?.index)
 const targetUniverseIndex = Number(event.detail.value)
 const targetUniverse = UNIVERSE_LABELS[targetUniverseIndex]
@@ -1737,7 +1734,14 @@ this.clearSheetCloseTimer('pendingChange')
 this.setData({ pendingChange: null, pendingChangeClosing: false, removedDetailsExpanded: false, fixtureAddPreview: null })
 },
 reselectPendingFixture() {
-if (this.data.pendingChangeClosing || this.data.pendingChange?.kind !== 'add') return
+if (this.data.pendingChangeClosing) return
+const pending = this.data.pendingChange
+if (pending?.kind === 'edit') {
+this.cancelPendingChange()
+this.openModelPicker({ currentTarget: { dataset: { index: pending.groupIndex } } })
+return
+}
+if (pending?.kind !== 'add') return
 this.beginSheetClose('pendingChange', 'pendingChangeClosing', () => this.finishPendingChangeClose())
 this._pendingScheme = null
 this.cancelFixtureSearch()
@@ -1777,6 +1781,7 @@ pending.deleteSnapshot = JSON.parse(JSON.stringify(this._scheme))
 }
 const result = this.commitLightingScheme(candidate)
 if (!result?.valid) return
+if (kind === 'edit') this.repositionFloatingCard()
 if (kind === 'delete' && pending.deleteSnapshot) {
 this._undoScheme = pending.deleteSnapshot
 this._undoContextId = this._contextId
@@ -1790,8 +1795,17 @@ this._pendingScheme = null
 this.setData({
 contextError: this._unsavedScheme ? '保存未完成，点击重试保存。' : '',
 })
-this.beginSheetClose('pendingChange', 'pendingChangeClosing', () => this.finishPendingChangeClose())
-if (kind === 'add') wx.showToast({ title: '已添加灯组', icon: 'success' })
+this.beginSheetClose('pendingChange', 'pendingChangeClosing', () => {
+this.finishPendingChangeClose()
+if (kind !== 'add') return
+const index = pending.groupIndex
+const transitionId = this._floatingTransitionId
+this.setData({ groupScrollIntoView: `fixture-card-${index}` }, () => {
+if (!this._pageVisible || transitionId !== this._floatingTransitionId || this.data.pendingChange
+|| this.data.groupCards[index]?._lightingGroupId !== pending.groupId) return
+this.openFloatingCard({ currentTarget: { dataset: { index } } })
+})
+})
 if (kind === 'delete') {
 if (!this._unsavedScheme && this._workspaceRevision !== deleteSaveRevision) vibrate('medium')
 wx.showToast({ title: '已删除灯组，可撤销', icon: 'success' })
@@ -1970,8 +1984,6 @@ this.setData({ undoDeleteAvailable: false, undoDeleteText: '' })
 },
 toggleFixtureCheck(event) {
 const stableId = event.currentTarget.dataset.stableId
-const globalIndex = Number(event.currentTarget.dataset.globalIndex)
-if (globalIndex === this._longPressedFixtureIndex && Date.now() < this._suppressFixtureTapUntil) return
 const fixture = this._calculationResult?.fixtures?.find((item) => item.stableId === stableId)
 if (!stableId || !fixture || !this._scheme) return
 const scheme = JSON.parse(JSON.stringify(this._scheme))
@@ -2109,23 +2121,31 @@ Object.keys(patch).length ? patch : { result: this.buildCurrentResultView() },
 { source: 'toggleFixtureSelection' },
 )
 },
-openFixtureChannelGuide(event) {
-const globalIndex = Number(event.currentTarget.dataset.globalIndex)
-const fixture = this._calculationResult?.fixtures?.find((item) => item.globalIndex === globalIndex)
-if (!fixture) return
-this._longPressedFixtureIndex = globalIndex
-this._suppressFixtureTapUntil = Date.now() + 450
-    const { buildActualDmxChannelGuide } = getChannelGuideApi()
-    const guide = buildActualDmxChannelGuide(fixture)
+openFixtureChannelGuide() {
+const group = this.data.floatingGroup
+if (!group || this._floatingClosing || !this._pageVisible || this.data.pendingChange) return
+const { buildDmxChannelGuide } = getChannelGuideApi()
+const guide = group.hasChannelGuide && buildDmxChannelGuide({
+model: group.fixtureModel,
+channelCount: group.channelCount,
+})
 if (!guide) {
-wx.showToast({ title: '该型号暂无已核对的通道资料', icon: 'none' })
-  return
+wx.showToast({ title: '该型号或模式暂无已核对的通道资料', icon: 'none' })
+return
 }
-this._fixtureGuideFixture = fixture
 this.openSheetModal('fixtureChannelGuide', 'fixtureChannelGuideClosing')
 vibrate('light')
+const { model, modeLabel, channelCount, verificationStatus, sourcePageText, channels } = guide
+this._guideChannels = channels
 this.setData({
-fixtureChannelGuide: guide,
+fixtureChannelGuide: {
+model, modeLabel, channelCount, verificationStatus, sourcePageText,
+singleRangeRow: channels.every((channel) => channel.ranges.length <= 2),
+channels: channels.map(({ channel, name, summary, ranges }) => ({
+hasRanges: ranges.length > 0,
+channel, name, summary, channelText: `CH${String(channel).padStart(2, '0')}`,
+})),
+},
 fixtureChannelGuideDetail: null,
 fixtureChannelGuideDetailExpanded: false,
 fixtureChannelGuideClosing: false,
@@ -2133,8 +2153,13 @@ fixtureChannelGuideClosing: false,
 },
 closeFixtureChannelGuide() {
 this.cancelSheetClose('fixtureChannelGuide', 'fixtureChannelGuideClosing')
-this._fixtureGuideFixture = null
-this.setData({ fixtureChannelGuide: null, fixtureChannelGuideDetail: null, fixtureChannelGuideDetailExpanded: false, fixtureChannelGuideClosing: false })
+this._guideChannels = null
+this.setData({
+fixtureChannelGuide: null,
+fixtureChannelGuideDetail: null,
+fixtureChannelGuideDetailExpanded: false,
+fixtureChannelGuideClosing: false,
+})
 },
 onUserCloseFixtureChannelGuide() {
 if (!this.data.fixtureChannelGuide || this.data.fixtureChannelGuideClosing) return
@@ -2142,20 +2167,17 @@ this.beginSheetClose('fixtureChannelGuide', 'fixtureChannelGuideClosing', () => 
 },
 selectFixtureChannelGuideDetail(event) {
 if (this.data.fixtureChannelGuideClosing) return
-const channelIndex = Number(event.currentTarget.dataset.channelIndex)
-const channels = this.data.fixtureChannelGuide?.channels
-if (!Array.isArray(channels) || !Number.isInteger(channelIndex) || !channels[channelIndex]) return
-const channel = channels[channelIndex]
-const current = this.data.fixtureChannelGuideDetail
-if (this.data.fixtureChannelGuideDetailExpanded && current?.channel === channel.channel) {
-this.setData({ fixtureChannelGuideDetailExpanded: false })
+const index = Number(event.currentTarget.dataset.channelIndex)
+const channel = this._guideChannels?.[index]
+if (!channel) return
+if (this.data.fixtureChannelGuideDetailExpanded && this.data.fixtureChannelGuideDetail.channel === channel.channel) {
+this.closeFixtureChannelGuideDetail()
 return
 }
-const detail = {
-...channel,
-ranges: channel.ranges.map((range) => ({ ...range })),
-}
-this.setData({ fixtureChannelGuideDetail: detail, fixtureChannelGuideDetailExpanded: true })
+this.setData({
+fixtureChannelGuideDetail: { ...this.data.fixtureChannelGuide.channels[index], ranges: channel.ranges },
+fixtureChannelGuideDetailExpanded: true,
+})
 },
 closeFixtureChannelGuideDetail() {
 if (this.data.fixtureChannelGuideClosing) return

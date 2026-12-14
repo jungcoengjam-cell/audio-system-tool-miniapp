@@ -100,27 +100,28 @@ const height = positiveDimension(info.windowHeight, 720)
 const topInset = Math.min(height, Math.max(0, finiteNumber(safeTop) ?? 76))
 const bottomInset = Math.min(Math.max(0, height - topInset), Math.max(0, finiteNumber(safeBottom) ?? 12))
 const availableHeight = Math.max(1, height - topInset - bottomInset)
-const targetWidth = Math.max(1, Math.min(width - 24, 520))
-const contentWidth = Math.max(0, targetWidth - 28)
-const chipColumns = Math.max(1, Math.floor((contentWidth + 6) / 54))
-const chipRows = Math.ceil(Math.max(0, Number(group.fixtureChips?.length) || 0) / chipColumns)
-const naturalHeight = 28 + 105 + (group.hasChannelGuide ? 27 : 0) + chipRows * 50
+const targetWidth = Math.max(1, Math.min(width - 32, 520))
+const chips = group.fixtureChips || []
+let chipRows = 0
+let titles = 0
+let column = 0
+for (const chip of chips) {
+if (chip.zoneTitle) {
+titles++
+column = 0
+}
+if (column++ % 4 === 0) chipRows++
+}
+// Keep the scroll viewport in sync with the four-column grid and its domain headings.
+const naturalHeight = 122 + Math.max(1, chipRows) * (width <= 350 ? 70 : 74) + titles * 32
 const cardHeight = Math.max(1, Math.min(availableHeight, Math.max(Math.min(180, availableHeight), naturalHeight)))
 const targetLeft = Math.max(0, Math.min(width - targetWidth, Math.round((width - targetWidth) / 2)))
-const targetTop = Math.max(topInset, Math.min(topInset + availableHeight - cardHeight, Math.round(topInset + Math.max(0, (availableHeight - cardHeight) / 2))))
+const targetTop = Math.max(topInset, Math.min(topInset + availableHeight - cardHeight, Math.round((height - cardHeight) / 2)))
 return { targetLeft, targetTop, targetWidth, cardHeight, availableHeight }
-}
-
-function getAddressCardChipColumns(windowWidth = 390) {
-const width = positiveDimension(windowWidth, 390)
-const pagePadding = width <= 350 ? 12 : 16
-const chipAreaWidth = Math.max(1, width - pagePadding * 2 - 20)
-return Math.max(1, Math.floor((chipAreaWidth + 4) / (38 + 4)))
 }
 
 module.exports = {
 getLightingViewportMetrics,
 getFixtureSearchScrollMetrics,
 computeFloatingCardFrame,
-getAddressCardChipColumns,
 }

@@ -1,5 +1,5 @@
 <view class="page-root">
-  <view class="result-pane {{calculationState === 'empty' ? 'result-pane-empty' : ''}}">
+  <view class="result-pane">
     <view class="result-card result-card-{{calculationState}}" aria-live="polite" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
       <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
       <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{hasValidResult ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
@@ -8,56 +8,60 @@
         <button class="action-button" aria-label="收藏当前配置" aria-pressed="{{currentFavorite}}" disabled="{{!hasValidResult}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
         <button class="action-button" aria-label="保存到项目" disabled="{{!hasValidResult}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"><view></view></view></button>
       </view>
-      <view class="result-heading">
-        <text wx:if="{{hasValidResult}}" class="result-label">{{result.alignmentMode === 'insufficientDrive' ? '距离功放额定输出仍差' : 'DSP 最终输出（限幅器后）'}}</text>
-        <view wx:if="{{hasValidResult}}" class="status-chip status-chip-{{result.statusTone}}">{{result.statusLabel}}</view>
-        <view wx:elif="{{result}}" class="output-status">{{outputStatus}}</view>
+      <view wx:if="{{hasValidResult}}" class="result-heading">
+        <text class="result-label">{{result.alignmentMode === 'insufficientDrive' ? '驱动不足' : 'DSP 最终输出增益'}}</text>
+        <view class="notes-toggle" role="button" aria-expanded="{{gainDetailsOpen}}" aria-controls="gainNotes" catchtap="toggleGainDetails">
+          {{gainDetailsOpen ? '收起' : '说明'}}<view class="notes-chevron {{gainDetailsOpen ? 'notes-chevron-up' : ''}}" aria-hidden="true"></view>
+        </view>
       </view>
+      <view wx:elif="{{result}}" class="output-status">{{outputStatus}}</view>
       <view wx:if="{{resetError}}" class="reset-error" role="alert">{{resetError}}</view>
 
       <block wx:if="{{hasValidResult}}">
-        <view wx:if="{{result.alignmentMode === 'insufficientDrive'}}" class="result-primary">
-          <view class="result-value">{{result.primaryValue}}<text class="result-unit"> dB</text></view>
-        </view>
-        <view wx:else class="result-primary">
-          <view class="result-value"><text wx:if="{{result.alignmentMode === 'attenuate'}}">−</text>{{result.primaryValue}}<text class="result-unit"> dB</text></view>
-        </view>
-
-        <scroll-view class="result-details-scroll" scroll-y enhanced show-scrollbar="{{false}}" aria-label="结果参数">
-          <view class="result-details-content">
-          <view class="result-facts">
-            <view class="result-fact">
-              <text class="result-fact-label">DSP 目标峰值</text>
-              <text class="result-fact-value">{{result.targetPeakDbfs}} dBFS</text>
-              <text class="result-fact-subvalue">{{result.targetDspOutputDbu}} dBu</text>
-            </view>
-            <view class="result-fact">
-              <text class="result-fact-label">功放额定输入点</text>
-              <text class="result-fact-value">{{result.fullPowerInputVoltage}} V</text>
-              <text class="result-fact-subvalue">{{result.fullPowerInputDbu}} dBu</text>
+        <view class="result-primary">{{result.alignmentMode === 'insufficientDrive' ? '还差 ' : result.alignmentMode === 'attenuate' ? '−' : ''}}{{result.primaryValue}}<text class="result-unit"> dB</text></view>
+        <view class="gain-action">{{result.alignmentMode === 'attenuate' ? '在限幅器后调低，功放保持 0 dB' : result.alignmentMode === 'direct' ? '已对齐，DSP 和功放都保持 0 dB' : 'DSP 和功放都不要再衰减'}}</view>
+        <view class="gain-diagram gain-{{result.alignmentMode}}">
+          <view class="gain-device">
+            <image class="gain-image" src="./dsp.png" mode="aspectFit" aria-hidden="true" />
+            <view>DSP 调整前<view class="gain-level">{{result.dspLevelText}} dBu</view></view>
+          </view>
+          <view class="gain-step">
+            <view class="gain-start"></view>
+            <view class="gain-end"></view>
+            <view wx:if="{{result.alignmentMode !== 'direct'}}" class="gain-gap">
+              <view wx:if="{{result.alignmentMode === 'attenuate'}}" class="gain-arrow" aria-hidden="true"></view>
+              {{result.alignmentMode === 'attenuate' ? '调低' : '还差'}} {{result.primaryValue}} dB
             </view>
           </view>
-        <view class="placement-warning amplifier-setting">功放输入控制保持 0 dB。{{result.placementWarning}}</view>
-        <view wx:if="{{loadReminderActive}}" class="load-reminder" role="status">
-          请确认当前工作模式并选择有效负载阻抗；输入完整后结果会自动更新。
+          <view class="gain-device gain-amp">
+            <image class="gain-image" src="/assets/diagram/amp.png" mode="aspectFit" aria-hidden="true" />
+            <view>功放额定输入<view class="gain-level">{{result.ampLevelText}} dBu</view></view>
+          </view>
         </view>
+        <view class="gain-params">
+          <view><view class="gain-caption">目标峰值</view>{{result.targetPeakDbfs}} dBFS</view>
+          <view><view class="gain-caption">{{showPowerContext ? '电压增益' : '输入灵敏度'}}</view>{{stageOptions[stageIndex].label}}</view>
+          <view><view class="gain-caption">功放衰减</view>0 dB</view>
         </view>
-        </scroll-view>
+        <view wx:if="{{gainDetailsOpen}}" id="gainNotes" class="gain-notes">
+          <view class="gain-note"><text>功放额定输入电压</text><text>{{result.fullPowerInputVoltage}} V</text></view>
+          <view wx:if="{{showPowerContext}}" class="gain-note"><text>{{modes[modeIndex].label}} · {{loadOptions[loadIndex].value}} Ω</text><text>{{result.amplifierRatedPower}} W</text></view>
+          <view class="gain-note"><text>功放不衰减时的满功率点</text><text>{{result.naturalFullPowerDbfs}} dBFS</text></view>
+          <view class="placement-warning"><text class="amplifier-setting">功放输入控制保持 0 dB。</text>{{result.placementWarning}}</view>
+        </view>
       </block>
 
       <view wx:elif="{{calculationState === 'invalid' || calculationState === 'incomplete'}}" class="result-message result-message-warning">
         <text class="result-message-title">{{result ? '请核对输入级档位' : '参数尚未齐全'}}</text>
-        <text class="result-message-copy">{{outputHint}}</text>
+        <text wx:if="{{!loadReminderActive || calculationState !== 'incomplete'}}" class="result-message-copy">{{outputHint}}</text>
       </view>
       <view wx:else class="result-message">
         <text class="result-message-title">{{outputStatus}}</text>
         <text class="result-message-copy">{{outputHint}}</text>
       </view>
-      <scroll-view wx:if="{{!hasValidResult && loadReminderActive}}" class="result-details-scroll result-details-scroll-notice" scroll-y enhanced show-scrollbar="{{false}}" aria-label="输入提醒">
-        <view class="load-reminder" role="status">
-          请确认当前工作模式并选择有效负载阻抗；输入完整后结果会自动更新。
-        </view>
-      </scroll-view>
+      <view wx:if="{{loadReminderActive}}" class="load-reminder" role="status">
+        {{calculationState === 'incomplete' ? outputHint : '请确认当前工作模式并选择有效负载阻抗；输入完整后结果会自动更新。'}}
+      </view>
     </view>
   </view>
 
@@ -65,13 +69,12 @@
     <view class="editor-heading">
       <text class="editor-title">输入设置</text>
       <text wx:if="{{selectedAmplifier}}" class="amplifier-summary" aria-label="当前功放型号 {{selectedAmplifier.model}}">{{selectedAmplifier.model}}</text>
-      <view class="tool-basis-link" role="button" data-tool="gainStructure" catchtap="openBasis">计算依据</view>
     </view>
     <view class="group-tabs" role="tablist">
       <button wx:for="{{groupTabs}}" wx:key="key" class="group-tab {{activeGroup === item.key ? 'group-tab-active' : ''}}" role="tab" aria-selected="{{activeGroup === item.key}}" data-group="{{item.key}}" bindtap="onGroupTap">{{item.label}}</button>
     </view>
 
-    <scroll-view class="editor-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="editor-content">
       <view wx:if="{{activeGroup === 'amplifier'}}" class="editor-group">
         <view class="field-row">
           <text class="field-label">功放型号</text>
@@ -143,7 +146,7 @@
           </view>
         </view>
       </view>
-    </scroll-view>
+    </view>
 
   </view>
 

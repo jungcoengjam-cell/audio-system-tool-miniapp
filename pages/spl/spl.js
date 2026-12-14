@@ -1,6 +1,6 @@
 const { createSplProjectData, createSplProjectMethods } = require('./spl-project')
 const resultActionMethods = require('../common/result-actions')
-const { openBasis, productDetailAfterClose } = require('../common/tool-links')
+const { productDetailAfterClose } = require('../common/tool-links')
 const { printPerformanceSummary, startMeasurement } = require('../../utils/performance')
 const finishSplModuleLoad = startMeasurement('声压级/脚本加载')
 const { speakers } = require('../../data/equipment')
@@ -229,7 +229,6 @@ const splProjectMethods = createSplProjectMethods({
 
 Page({
   ...resultActionMethods,
-  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
@@ -351,7 +350,6 @@ Page({
   },
 
   onShow() {
-    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     measure(this)
@@ -384,7 +382,7 @@ Page({
     }
     this.setData({
       isResetPending: false,
-      notesExpanded: Boolean(this._toolLinkPending && this.data.notesExpanded),
+      notesExpanded: false,
       projectSheetVisible: false,
       projectSheetClosing: false,
       shareSheetVisible: false,

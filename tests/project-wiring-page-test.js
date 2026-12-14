@@ -718,8 +718,8 @@ function testAddSearchAndSaveFailure() {
   page.onSearchInput({ detail: { value: '桌面' } })
   page.applySearch({ detail: { value: '桌面' } })
   assert.equal(page.data.groups.flatMap((group) => group.lines).length, 1)
-  assert(page.data.groups.some((group) => group.showLocationHeading && group.locationHeadingLabel === '桌面 → 音频机柜'),
-    'searching by location keeps the position heading on the first visible group')
+  assert.deepEqual([page.data.groups[0].fromLocation, page.data.groups[0].toLocation], ['桌面', '音频机柜'],
+    'searching by location keeps both positions aligned with their ports')
   page.applySearch({ detail: { value: 'no match' } })
   assert.equal(page.data.groups.flatMap((group) => group.lines).length, 0)
   assert.equal(page.data.groups.length, 0)

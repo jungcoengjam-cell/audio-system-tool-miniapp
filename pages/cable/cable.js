@@ -1,6 +1,5 @@
 const { createCableProjectData, createCableProjectMethods } = require('./cable-project')
 const resultActionMethods = require('../common/result-actions')
-const { openBasis } = require('../common/tool-links')
 const {
   calculateConstantVoltageCable,
   calculateProfessionalSpeakerCable,
@@ -45,6 +44,58 @@ const DEFAULT_PREFERENCES = Object.freeze({
 const PREFERENCE_WRITE_ERROR = '本页偏好未能保存到本地；点此重试。'
 const cableReportMethods = createCableReportMethods()
 
+function buildCableChart(state, result) {
+  if (!result.isWithinStandard) return null
+  const constant = result.type === 'constant'
+  // 只在公司表各档上限取样，截面积及室外加粗均沿用原选型函数。
+  const limits = constant ? [100, 250, 500, 750, 1000] : [50, 300, 600, 800, 1500]
+  const max = limits[limits.length - 1]
+  const rows = limits.map(limit => constant
+    ? calculateConstantVoltageCable({
+      totalPowerW: state.constantPowerText,
+      distanceMeters: limit,
+      environment: state.environments[state.environmentIndex].value,
+    })
+    : calculateProfessionalSpeakerCable({ totalPowerW: limit / 1.5, distanceMeters: result.distanceMeters })
+  ).filter(row => row.isWithinStandard)
+  const top = rows[rows.length - 1].selectedArea
+  const steps = rows.map(({ selectedArea }, index) => {
+    const start = limits[index - 1] || 0
+    const previous = index ? rows[index - 1].selectedArea : selectedArea
+    return {
+      limit: limits[index],
+      left: start / max * 100,
+      width: (limits[index] - start) / max * 100,
+      height: selectedArea / top * 100,
+      rise: (selectedArea - previous) / top * 100,
+    }
+  })
+  const value = constant ? result.distanceMeters : Number(state.professionalPowerText) * 1.5
+  const bracket = limits.find(limit => value <= limit)
+  const x = value / max * 100
+  const y = result.selectedArea / top * 100
+  const marker = (constant ? value : result.designPowerW) + (constant ? ' m' : ' W')
+  // 窄屏绘图区约 208px。左侧放不下读数时，避开文字下方可能经过的更高档位。
+  const labelWidth = marker.length * 10 / 208 * 100
+  const labelY = x >= labelWidth ? y : Math.max(...steps.filter(step => step.left <= labelWidth).map(step => step.height))
+  // 优先保留当前值，隐藏与其或相邻刻度过近的文字。
+  const ticks = []
+  for (const area of [0, ...rows.map(row => row.selectedArea)]) {
+    const position = area / top * 100
+    const active = area === result.selectedArea
+    if (!active && Math.abs(position - y) < 16) continue
+    if (!ticks.length || position - ticks[ticks.length - 1].position >= 16) {
+      ticks.push({ area, position, active })
+    }
+  }
+  return {
+    steps, ticks, x, y, bracket,
+    axis: [0, ...limits.slice(1)].map(limit => ({ limit, position: limit / max * 100 })),
+    marker, labelY, labelAtStart: x < labelWidth,
+    truncated: rows.length < limits.length,
+  }
+}
+
 function calculatePageResult(state) {
   const mode = state.modes[state.modeIndex].key
   const result = mode === 'constant'
@@ -58,9 +109,12 @@ function calculatePageResult(state) {
       distanceMeters: state.professionalDistanceText,
     })
 
-  return result.error
-    ? { result: null, inputError: result.error }
-    : { result, inputError: '' }
+  if (result.error) return { result: null, chart: null, speakerSpec: null, inputError: result.error }
+  const speaker = result.type === 'professional' && result.spec.match(/^(\S+) (\d+ 芯×\d+) (\S+)$/)
+  return {
+    result, chart: buildCableChart(state, result), inputError: '',
+    speakerSpec: speaker ? { conductor: speaker[2], name: speaker[1] + speaker[3] } : null,
+  }
 }
 
 function buildPreferences(state) {
@@ -128,7 +182,6 @@ const cableProjectMethods = createCableProjectMethods({
 
 Page({
   ...resultActionMethods,
-  openBasis,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
     resultActionsVisible: false,
@@ -147,6 +200,9 @@ Page({
     professionalPowerText: '300',
     professionalDistanceText: '50',
     result: null,
+    chart: null,
+    speakerSpec: null,
+    detailsOpen: false,
     resultAreaStyle: '',
     currentFavorite: false,
     canReset: false,
@@ -202,7 +258,6 @@ Page({
   },
 
   onShow() {
-    this._toolLinkPending = false
     nativeImagePreview.onShow(this)
     this._pageVisible = true
     measure(this)
@@ -253,6 +308,12 @@ Page({
       this.setData(this.invalidateResultReportPreview())
     }
     this.commitCalculatedState({ modeIndex })
+  },
+
+  toggleCableDetails() {
+    this.hideResultActions()
+    vibrate('light')
+    this.setData({ detailsOpen: !this.data.detailsOpen }, () => measure(this))
   },
 
   onInput(event) {
@@ -423,6 +484,7 @@ Page({
     this.setData({ ...this.invalidateResultReportPreview(), resultAreaStyle: '' })
     vibrate('light')
     return Boolean(this.commitCalculatedState({
+      detailsOpen: false,
       modeIndex: findValueIndex(this.data.modes, DEFAULT_PREFERENCES.mode, (item) => item.key),
       environmentIndex: findValueIndex(this.data.environments, DEFAULT_PREFERENCES.environment, (item) => item.value),
       constantPowerText: DEFAULT_PREFERENCES.constantPowerText,
