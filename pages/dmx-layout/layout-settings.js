@@ -313,7 +313,7 @@ function createLayoutSettingsMethods(dependencies = {}) {
       }
       if (uniformArrange && saved) {
         this._layoutUndoSnapshot = previousLayout
-        this._layoutUndoExpiresAt = Date.now() + 6000
+        this._layoutUndoExpiresAt = Date.now() + 7000
         this.setData({
           layoutUndoVisible: true,
           layoutUndoLabel: '灯具已均匀排列',

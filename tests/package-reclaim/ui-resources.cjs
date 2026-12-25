@@ -7,6 +7,18 @@ const expandWxss = require('../helpers/expand-wxss.cjs')
 const root = path.resolve(__dirname, '../..')
 const baseline = require('./ui-test-first.json')
 const repair7CurrentContract = require('./repair7-current-contract.json')
+assert.equal(repair7CurrentContract.previousTogglePlacementExpandedWxmlSha256?.['pages/dmx-layout/dmx-layout.wxml'],
+  '0cdbbed91850b01df85908ab54f661435d25c6ea5c91f4bafaabd01b89f5595e',
+  'the previous direct placement markup digest must remain available for audit')
+assert.equal(repair7CurrentContract.previousImmediatePlacementExpandedWxmlSha256?.['pages/dmx-layout/dmx-layout.wxml'],
+  'd5e688a590aef368ca8640aeb496990c37cb23e97de158e3c95ff2257f70989e',
+  'the previous quick placement markup digest must remain available for audit')
+assert.equal(repair7CurrentContract.previousFineRodExpandedWxmlSha256?.['pages/dmx-layout/dmx-layout.wxml'],
+  '6cee779f1858dc47d07b46c391eecc99229a7b34c4c063c886d646e693e12d32',
+  'the previous layout markup digest must remain available for audit')
+assert.equal(repair7CurrentContract.previousFineCanvasToolbarExpandedWxmlSha256?.['pages/dmx-layout/dmx-layout.wxml'],
+  'aab954c4527af05accdf65656d3ba57e1a4f14f6e5daf705e8a7960054f56e33',
+  'the previous fine-canvas toolbar markup digest must remain available for audit')
 assert.equal(repair7CurrentContract.previousApprovedExpandedWxmlSha256?.['pages/dmx-layout/dmx-layout.wxml'],
   '9cf15b5d90ce081d1395c5aa6e7294c1bb4a1951588e3d941d7e8a755d9a0a62',
   'the previous approved lighting WXML digest must remain available for audit')
@@ -16,6 +28,23 @@ assert.equal(repair7CurrentContract.previousPlacementFlowExpandedWxmlSha256?.['p
 const retiredLandscapePage = 'pages/dmx-layout-landscape/dmx-layout-landscape'
 const retiredLandscapeWxml = retiredLandscapePage + '.wxml'
 const registeredPages = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8')).pages
+
+const addressWxml = 'pages/dmx-address/dmx-address.wxml'
+assert.equal(sha256(Buffer.from(normalizeLineEndings(read(addressWxml)))),
+  '0e58b854fdecbe2e856310dcf8889f5e591e23cf68d57a4882a4bf0676dec7b3',
+  'approved address selection and card markup changed')
+const addressMarkup = read(addressWxml)
+const addressStyles = read('pages/dmx-address/dmx-address.wxss')
+assert(/<scroll-view class="floating-chip-scroll"[^>]*bindscrolltolower="showAllFloatingChips"[^>]*lower-threshold="100"/.test(addressMarkup)
+  && /wx:for="{{floatingGroup.fixtureChips}}"[\s\S]*?<block wx:if="{{index < floatingChipLimit}}">/.test(addressMarkup),
+  'floating addresses must render in a limited first batch and expand on reaching the bottom')
+assert(/\.floating-card\{[^}]*animation:floating-card-open/.test(addressStyles)
+  && /@keyframes floating-card-open\{[^}]*var\(--open-flight/.test(addressStyles)
+  && /\.floating-return\{animation:none;transition:transform/.test(addressStyles)
+  && /\.floating-content\{[^}]*animation:floating-content-open/.test(addressStyles)
+  && /prefers-reduced-motion:\s*reduce[\s\S]*?\.floating-card[^}]*animation:none/.test(addressStyles)
+  && !/\.floating-backdrop\{[^}]*backdrop-filter/.test(addressStyles),
+  'floating cards retain the opening animation, return transition and reduced motion without background blur')
 
 function read(relativePath) {
   return fs.readFileSync(path.join(root, relativePath), 'utf8')
@@ -85,6 +114,59 @@ function assertSharedActionIconCascade() {
 }
 
 assertSharedActionIconCascade()
+
+const reportStyles = read('pages/common/report-sheet.wxss')
+assert(reportStyles.includes('aspect-ratio:750/var(--report-height)')
+  && reportStyles.includes('contain:layout paint') && reportStyles.includes('translate3d(0,100%,0)')
+  && reportStyles.includes('prefers-reduced-motion:reduce'), 'preview reserves the image geometry and isolates layout during slide')
+for (const file of ['pages/camera/camera.wxml', 'pages/audio-wiring/index.wxml']) {
+  const page = read(file)
+  assert(page.includes('wx:if="{{(resultActionsVisible || resultReportPreviewVisible) && resultActionsPreview}}"')
+    && /<canvas type="2d"[^>]*resultReportPreviewVisible[^>]*(?:left:-200vw|diagramError)/.test(page),
+  file + ' must retain the captured frame and move the native canvas away until the preview closes')
+}
+const reportExit = '264ms cubic-bezier(.24,.68,.32,1) both'
+assert(reportStyles.includes('.spl-overlay .result-share.spl-sheet-closing{animation:report-drop ' + reportExit)
+  && reportStyles.includes('.page-root.result-report-preview-closing .result-report-preview-overlay::before{animation:report-clear ' + reportExit)
+  && read('pages/cable/cable.wxss').includes('.page-root.result-report-preview-closing .result-report-preview-sheet{animation:cable-report-sheet-out ' + reportExit),
+'SPL and cable sheets and scrims must finish together before the 320ms cleanup')
+for (const name of ['spl', 'cable', 'gain-structure', 'limiter', 'camera', 'audio-wiring', 'led-screen', 'project-wiring', 'dmx-layout']) {
+  const file = name.endsWith('-wiring') ? 'index' : name
+  assert.equal(read(`pages/${name}/${file}.wxss`).split('@import "../common/report-sheet.wxss"').length, 2)
+}
+for (const [file, width, height] of [
+  ['pages/led-screen/led-overlays.wxml', 'reportCanvasWidth', 'reportCanvasHeight'],
+  ['pages/project-wiring/index.wxml', 'reportImages[0].width', 'reportImages[0].height'],
+  ['pages/project-wiring/index.wxml', 'reportImage.width', 'reportImage.height'],
+  ['pages/dmx-layout/dmx-layout.wxml', 'layoutImageSizes[exportPageIndex].width', 'layoutImageSizes[exportPageIndex].height'],
+]) {
+  assert(read(file).includes(`mode="aspectFit" style="aspect-ratio:{{${width}}}/{{${height}}}"`), file + ' must reserve the exported image dimensions')
+}
+const exportMarkup = read('pages/dmx-layout/dmx-layout.wxml')
+assert(exportMarkup.includes(`class="export-overlay result-sheet-overlay {{previewClosing ? 'overlay-closing' : ''}}"`)
+  && exportMarkup.includes('<view class="export-sheet result-sheet result-share">')
+  && !/<view class="export-sheet[^"]*sheet-closing/.test(exportMarkup)
+  && reportStyles.includes('.export-overlay{background:transparent!important;animation:none!important}')
+  && reportStyles.includes('.export-overlay .result-share{animation:report-rise 300ms')
+  && reportStyles.includes('.export-overlay.overlay-closing .result-share{animation:report-drop ' + reportExit)
+  && reportStyles.includes('.page-root.camera-report-preview-closing .result-report-preview-sheet')
+  && reportStyles.includes('.led-report-overlay.report-preview-closing .result-share')
+  && read('pages/dmx-layout/dmx-layout.wxss').includes('.export-sheet{backdrop-filter:none;-webkit-backdrop-filter:none;'),
+'preview motion must keep report content opaque and avoid blurring the stage during exit')
+assert(read('pages/project-wiring/index.wxss').includes('.wiring-report-mask.workspace-overlay-closing .wiring-backdrop{transition-duration:210ms;'),
+'wiring report must fade its independent backdrop before the 240ms workspace cleanup')
+for (const [name, overlay] of [['gain-structure', 'gain-overlays'], ['limiter', 'limiter-overlays']]) {
+  const page = read(`pages/${name}/${name}.wxml`)
+  const panels = read(`pages/${name}/${overlay}.wxml`)
+  assert(!page.includes('bind:afterenter="onReportSheetEntered"') && page.includes("shareSheetVisible ? 'share-preview-mask'")
+    && page.includes('wx:if="{{pageContainerSupported}}" class="page-container-sheet-content ')
+    && page.includes('wx:if="{{!pageContainerSupported && ('))
+  assert(!panels.includes('reportEntering')
+    && panels.includes('wx:if="{{isGeneratingResultReport')
+    && panels.includes('mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}"')
+    && panels.includes('wx:elif="{{resultReportPreviewVisible && resultReportImagePath}}"'),
+  `${name} must mount a ready image without a separate afterenter wait`)
+}
 
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex')
@@ -181,7 +263,7 @@ function withoutResultPanelRoles(source, relativePath) {
 
 function normalizeSplScrollablePreviewForHistoricalHash(source) {
   const current = `      <scroll-view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" class="share-image-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-        <image class="share-image" src="{{resultReportImagePath}}" mode="widthFix" aria-label="声压级结果图片" bindtap="previewResultReportImage"></image>
+        <image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" aria-label="声压级结果图片" bindtap="previewResultReportImage"></image>
       </scroll-view>`
   const historical = `      <view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" id="splShareImageFrame" class="share-image-frame" style="{{shareImageFrameStyle}}">
         <image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="{{shareImageStyle}}" aria-label="声压级结果图片" bindload="onResultReportImageLoad" bindtap="previewResultReportImage"></image>
@@ -644,7 +726,12 @@ for (const [relativePath, expectedHash] of Object.entries({
     const controller = `${pageController}\n${projectController}`
     const reportUi = read('pages/cable/cable-report.js')
     const styles = read('pages/cable/cable.wxss')
-    const sharedPreview = read('templates/result-report-preview.wxml')
+    const sharedPreview = normalizeLineEndings(read('templates/result-report-preview.wxml'))
+    assert(sharedPreview.includes(`mode="aspectFit" style="aspect-ratio:{{resultReportCanvasWidth}}/{{resultReportCanvasHeight}}"`)
+      && sharedPreview.includes('wx:if="{{cablePreviewState}}" class="cable-preview-state"')
+      && sharedPreview.includes(`wx:if="{{cablePreviewState === 'error'}}" bindtap="generateResultReportImage"`)
+      && sharedPreview.includes('<block wx:else>\n      <scroll-view class="result-report-preview-scroll result-scroll"'),
+    'cable loading and retry must replace the image branch only while pending or failed')
     const nativeImagePreview = read('pages/native-image-preview.js')
     const actions = [...source.matchAll(/<button class="action-button"[^>]*>[\s\S]*?<\/button>/g)]
     const actionNames = actions.map(([button]) => button.match(/bindtap="([^"]+)"/)?.[1] || '')
@@ -846,7 +933,7 @@ for (const [relativePath, expectedHash] of Object.entries({
       && controller.includes('detail: { value: pickerIndex - 1 }'),
     'blank count placeholder must map through the UI adapter while numeric countIndex stays unchanged')
     assert(source.includes('class="share-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}"')
-      && source.includes('class="share-image" src="{{resultReportImagePath}}" mode="widthFix"')
+      && source.includes('class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}"')
       && source.includes('bindtap="previewResultReportImage"')
       && !source.includes('share-image-frame')
       && controller.includes("require('../../utils/report-image-actions')")
@@ -883,7 +970,7 @@ for (const [relativePath, expectedHash] of Object.entries({
       && report.includes('const CARD_PADDING = 28')
       && report.includes('const CARD_WIDTH = REPORT_WIDTH - (SIDE_MARGIN * 2)'),
     'SPL local report must use the 750px cable-report side margin and card padding')
-    const approvedSplHash = baseline.approvedSplCurveExpandedWxmlSha256
+    const approvedSplHash = baseline.approvedSplPreviewExpandedWxmlSha256
     assert.match(approvedSplHash || '', /^[0-9a-f]{64}$/, 'missing approved SPL refactor WXML hash')
     const splMarkupWithoutAliasHint = withoutSplModelAliasHint(hashInput)
     const splMarkupWithoutPickerClasses = withoutSplDevicePickerClasses(splMarkupWithoutAliasHint)
@@ -896,11 +983,15 @@ for (const [relativePath, expectedHash] of Object.entries({
     const splMarkupWithoutResultImageCopy = withoutApprovedResultImageCopy(splMarkupWithoutProjectNoteFixed, relativePath)
     const splMarkupWithoutDetailsReturnChanges = withoutApprovedProjectDetailsReturnChanges(splMarkupWithoutResultImageCopy, relativePath)
     assert.equal(sha256(Buffer.from(splMarkupWithoutDetailsReturnChanges)), approvedSplHash,
-      'expanded SPL WXML changed beyond the approved single-card curve and inline notes')
+      'expanded SPL WXML changed beyond the approved curve, notes and preview entry')
     continue
   }
   if (relativePath === 'pages/gain-structure/gain-structure.wxml') {
     const overlay = read('pages/gain-structure/gain-overlays.wxml')
+    assert(source.includes('src="/assets/diagram/dsp.png"') && read('pages/common/gain-report.js').includes("drawImage('/assets/diagram/dsp.png'"),
+      'gain screen and image export must share the DSP asset')
+    assert.equal(sha256(fs.readFileSync(path.join(root, 'assets/diagram/dsp.png'))),
+      '1ae2d10205afc1f67e36ab73f613df38cf8380ae39084dc4940e1ac2d5334ac1', 'moved DSP image bytes changed')
     const pageController = read('pages/gain-structure/gain-structure.js')
     const projectController = read('pages/gain-structure/gain-project.js')
     assert(pageController.includes("require('./gain-project')")
@@ -1046,11 +1137,9 @@ for (const [relativePath, expectedHash] of Object.entries({
       && canvasController.includes('configureCanvas2DNode(node, page.width, page.height, 1)')
       && /canvasToTempFilePath\(\{\s*canvas:\s*node,/.test(canvasController),
     `lighting export needs a non-occluding 2D node with independent backing dimensions: ${relativePath}`)
-    assert(/<scroll-view\b[^>]*class="\{\{selectedRodId \? 'placement-preview-strip' : 'ground-preview-strip'\}\}"[^>]*scroll-x\b[^>]*bindscroll="onPreviewScroll"/.test(hashInput)
-      && hashInput.includes('wx:for="{{selectedRodId ? previewItems : groundPreviewItems}}"')
+    assert(hashInput.includes('is="placementPreview" data="{{selectedRodId,selectedRodName,selectedRodCount,currentRodSelectedAddress,previewItems,previewViewportLeft,previewViewportWidth,previewScrollIntoView,selectedFixtureId,placementPreviewEmptyText,groundPreviewItems}}"')
       && /<scroll-view\b[^>]*class="placement-body"[^>]*scroll-y\b[^>]*scroll-into-view="\{\{placementScrollIntoView\}\}"/.test(hashInput)
       && /<view\b[^>]*id="placement-list-anchor" class="fixture-selection-list"/.test(hashInput)
-      && hashInput.includes('class="overview-viewport"')
       && hashInput.includes('bindtap="onPanelFixtureTap"'),
     `lighting placement must keep its independent horizontal/vertical scroll and live chips: ${relativePath}`)
     assert(['stageWidthText', 'stageDepthText', 'internalRods', 'frontRods'].every(key => pageFactory.includes("key: '" + key + "'"))
@@ -1078,8 +1167,7 @@ for (const [relativePath, expectedHash] of Object.entries({
         && hashInput.includes('range="{{placementTargets}}" range-key="name" value="{{placementTargetIndex}}" bindchange="onSelectRod"')
         && !hashInput.includes('class="placement-target-row"')
         && !hashInput.includes('bindtap="togglePlacementPreview"')
-        && hashInput.includes('class="placement-preview-top"')
-        && hashInput.includes('bindtap="onPreviewFixtureTap"')
+        && hashInput.includes('is="placementPreview"')
         && hashInput.includes('bindtap="openPlacementActions"')
         && hashInput.includes('bindtap="togglePlacementSearch"'),
       'canvas management keeps target selection, preview, search and organized actions')
@@ -1123,14 +1211,63 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert.equal(hashInput.split('id="dmxLayoutCanvas"').length - 1, 1)
     const quickImport = '<import src="quick-panels.wxml"/>'
     assert.equal(hashInput.split(quickImport).length - 1, 1)
-    assert(hashInput.includes(`<template wx:if="{{quickPanel}}" is="quickPanel" data="{{...quickView,batch:quickPanel == 'batch',quickPanelClosing,overlaySafeBottom,overlayAvailableHeight}}"/>`))
+    assert(hashInput.includes(`<template wx:if="{{quickPanel}}" is="quickPanel" data="{{...quickView,quickView,batch:quickPanel == 'batch',quickPanelClosing,quickUndoVisible,overlaySafeBottom,overlayAvailableHeight}}"/>`))
     const panels = normalizeLineEndings(read('pages/dmx-layout/quick-panels.wxml'))
-    assert(panels.startsWith('<template name="quickPanel">'))
+    const panelStyles = normalizeLineEndings(read('pages/dmx-layout/quick-panels.wxss'))
+    assert(/\.qp-cell-active\{box-shadow:inset 0 0 0 2px var\(--theme-accent\)\}/.test(panelStyles)
+      && /\.qp-grid\{[^}]*grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/.test(panelStyles)
+      && /\.qp-cell\{[^}]*box-sizing:border-box/.test(panelStyles),
+    'quick address cells retain a four-column grid and an inset selection outline at scroll edges')
+    assert(panels.startsWith('<template name="placementPreview">')
+      && panels.includes('<template name="quickPanel">'),
+    'the reusable placement preview stays available to both management and quick panel templates')
     hashInput = hashInput.replace(quickImport, panels)
+    assert(/<scroll-view\b[^>]*class="\{\{selectedRodId \? 'placement-preview-strip' : 'ground-preview-strip'\}\}"[^>]*scroll-x\b[^>]*bindscroll="onPreviewScroll"/.test(panels)
+      && panels.includes('wx:for="{{selectedRodId ? previewItems : groundPreviewItems}}"')
+      && panels.includes('class="overview-viewport"')
+      && panels.includes('quick-overview-track')
+      && panels.includes('bindtap="onPreviewFixtureTap"'),
+    'the shared overview and fixture strip keep their horizontal scroll, viewport and quick hit target')
     for (const handler of ['startPlacement', 'finishPlacement', 'onPlacementModeTap',
-      'openCanvasLocate', 'openCanvasManagement', 'openLayoutSettings', 'onQuickPanelTap',
-      'removeQuick', 'undoQuick', 'confirmQuickBatch', 'stepQuickTour', 'toggleQuickCheck']) {
+      'openCanvasLocate', 'openGroundPlacement', 'openLayoutSettings', 'onQuickPanelTap',
+      'removeQuick', 'undoQuick', 'placeAllQuickFixtures', 'onQuickFixtureTap', 'undoQuickPanelPlacement', 'stepQuickTour', 'toggleQuickCheck',
+      'onQuickModeChange', 'onQuickOrganize', 'onQuickOverviewTap', 'onPreviewFixtureTap']) {
       assert(hashInput.includes('bindtap="' + handler + '"'), 'missing canvas binding: ' + handler)
+    }
+    assert(hashInput.includes('bindchange="onQuickTargetChange"')
+      && hashInput.includes('bindscroll="onPreviewScroll"'),
+    'quick target selection and preview scrolling keep their native picker/scroll bindings')
+    assert(hashInput.includes('data-mode="batch"') && hashInput.includes('data-mode="tour"')
+      && hashInput.includes('scroll-into-view="{{addressScrollIntoView}}"')
+      && hashInput.includes('id="quick-{{item.id}}"')
+      && hashInput.includes('quick-overview-track')
+      && hashInput.includes('wx:if="{{pendingCount}}" class="qp-link" bindtap="placeAllQuickFixtures"')
+      && hashInput.includes('wx:if="{{quickUndoVisible && canUndoPlacement}}"')
+      && hashInput.includes("batch ? '待布 ' + pendingCount + ' 台'")
+      && hashInput.includes('<view wx:if="{{!batch}}" class="qp-footer">')
+      && !/selectedIds|item\.selected|item\.pending|confirmQuickBatch|toggleQuickAll|qp-picked/.test(panels)
+      && !/\.qp-picked|overview-tick-pending|preview-light-pending/.test(panelStyles)
+      && /\.qp-undo\{animation:quickUndoRise/.test(panelStyles)
+      && /prefers-reduced-motion:reduce[^}]*\.qp-undo/.test(panelStyles)
+      && panels.includes('wx:if="{{isQuick && selectedRodId && !selectedRodCount}}" class="placement-preview-strip qp-preview-empty"')
+      && panels.includes('点地址上杆，再点撤出')
+      && panels.includes("item.onCurrentRod ? 'qp-on-rod' : (item.placed ? 'qp-locked' : '')")
+      && panels.includes("item.onCurrentRod ? '本杆已布，点按撤出' : (item.placed ? '已在其他位置，' + item.location : '待布，点按上杆')")
+      && panels.includes("item.checked ? '，已核对' : ''")
+      && /\.qp-on-rod\{[^}]*background:var\(--theme-accent-soft\)/.test(panelStyles)
+      && /\.qp-sheet \.placement-preview-strip\{height:48px;margin:3px 0 2px\}/.test(panelStyles)
+      && /\.qp-sheet \.overview-caption\{min-height:18px;/.test(panelStyles)
+      && /\.qp-control-row\{height:44px;min-width:0\}/.test(panelStyles)
+      && hashInput.includes('bindtap="onQuickOrganize"'),
+    'quick placement keeps a fixed shared overview, mode switching and a separately address-scrolling body')
+    assert(hashInput.includes('<view wx:if="{{quickUndoVisible}}" class="qb-undo">')
+      && hashInput.includes('<button wx:if="{{quickHasPlaced}}" class="qb-undo-menu"')
+      && hashInput.includes('bindtap="undoQuick"')
+      && !hashInput.includes('disabled="{{!quickCanUndo && !quickHasPlaced}}"'),
+    'quick undo controls appear only during the temporary undo window, with range selection only while fixtures remain placed')
+    for (const binding of ['bindchange="onFineRodSelect"', 'bindtap="onFineRodStep"',
+      'bindtap="onLayoutZoom"', 'bindtap="showFullLayout"']) {
+      assert(hashInput.includes(binding), 'missing fine layout binding: ' + binding)
     }
     let placementPriorityNormalizedHashInput = withoutProjectLocator(hashInput.replace(/^\t+/gm, tabs => '  '.repeat(tabs.length)))
     if (relativePath === 'pages/dmx-layout/dmx-layout.wxml') {
@@ -1158,7 +1295,7 @@ for (const [relativePath, expectedHash] of Object.entries({
   const projectNoteFixedNormalized = withoutApprovedProjectNoteFixed(sharedRolesNormalizedHashInput, relativePath)
   const resultImageCopyNormalized = withoutApprovedResultImageCopy(projectNoteFixedNormalized, relativePath)
   const detailsReturnNormalized = withoutApprovedProjectDetailsReturnChanges(resultImageCopyNormalized, relativePath)
-  const approvedHash = relativePath === 'pages/cable/cable.wxml' ? baseline.approvedCableDiagramExpandedWxmlSha256 : expectedHash
+  const approvedHash = relativePath === 'pages/cable/cable.wxml' ? baseline.approvedCablePreviewExpandedWxmlSha256 : expectedHash
   assert.equal(sha256(Buffer.from(detailsReturnNormalized)), approvedHash, `expanded WXML changed: ${relativePath}`)
 }
 
@@ -1184,4 +1321,4 @@ assert.equal((wiringModel.match(/image: '\/assets\/home\/module-audio-wiring-cat
   'XLR input/output options must both use the retained production asset')
 assert(!wiringModel.includes('/pages/audio-wiring/assets/xlr.png'), 'wiring model still references the removed duplicate')
 
-console.log('Package reclaim UI/resource equivalence passed (expanded WXML hashes and XLR asset identity).')
+console.log('Package reclaim UI/resource equivalence passed (expanded WXML hashes, report sheets, DSP and XLR assets).')

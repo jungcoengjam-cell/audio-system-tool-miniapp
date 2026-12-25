@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { catalog, CATEGORIES } = require('../../pages/control-protocol/catalog')
+const { catalog } = require('../../pages/control-protocol/catalog')
 const viewerState = require('../../pages/control-protocol/viewer-state')
 
 const root = path.resolve(__dirname, '../..')
@@ -182,11 +182,13 @@ function initialModeAndRestoreChecks() {
     const state = makePageState(page)
     page.onLoad.call(state, {})
     assert.equal(state.data.reference.id, 'reference-smartplc-f300-01', 'without memory the first usable real manual reference is selected')
-    assert.equal(state.data.manual.transports.length, 2)
+    assert.equal(state.data.manualTransportTabs.length, 2)
     assert.equal(state.data.manualTransport.id, 'rtu', 'first visit defaults to the sorted RS485/RTU tab, not source order TCP')
     assert.equal(state.data.deviceTitle, 'SmartPLC-F300', 'header uses the single controller model label')
-    assert.equal(state.data.deviceSubtitle, undefined, 'removed subtitle is not retained as unused header state')
-    assert.equal(state.data.scopeSummary, '仅限 itC KZX 现场样本', 'F300 keeps only its short sample boundary')
+    assert(!('deviceSubtitle' in state.data), 'manual header has no sample subtitle')
+    assert.equal(state.data.loopOptions.length, 40)
+    assert.equal(state.data.loopHint, '01 – 40', 'the loop selector still shows the full range')
+    assert.match(state.data.scopeSummary, /仅限.*itC KZX.*SmartPLC-F300 现场样本/)
     assert.equal(state.data.deviceMacInput, '', 'MAC remains an ephemeral empty field')
     page.onUnload.call(state)
   })
@@ -205,11 +207,11 @@ function initialModeAndRestoreChecks() {
     const state = makePageState(page)
     page.onLoad.call(state, {})
     assert.equal(state.data.currentDeviceRef.id, 'reference-kylin-k100r-01')
-    assert.equal(state.data.scopeSummary, '仅限照片中 K100R 控制卡', 'K100R keeps only its visible-card boundary')
+    assert.match(state.data.scopeSummary, /仅限照片中.*K100R 现场样本/)
     assert.equal(state.data.manualTransport.id, 'udp', 'a valid remembered mode is restored')
     assert.equal(state.data.selectedLoopIndex, 7)
-    assert.equal(state.data.readerScrollTop, 321)
-    assert.equal(state.data.showManualWrites, true)
+    assert.equal(state.data.readerScrollTop, 0, 'legacy expanded list scroll does not hide the selector')
+    assert.equal(state.data.commandGroup, 'loop', 'legacy expanded lists do not replace the default group')
     assert.equal(state.data.deviceMacInput, '', 'remembered reader state never restores an address')
     page.onUnload.call(state)
   })
@@ -247,7 +249,7 @@ function directoryAndPhotoChecks() {
     assert.equal(state.data.activeOverlay, 'device')
     assert.equal(state.data.sheetOpen, true)
     assert.equal(state.data.directoryItems.length, 3, 'directory lists all three independent references')
-    assert.equal(state.data.categories.length, 7, 'all seven existing directory categories remain available')
+    assert.equal(state.data.categories, undefined)
     assert.equal(state.data.directoryListHeight, 414, 'three results use their content height on a 320px viewport')
 
     page.onSearchInput.call(state, { detail: { value: 'K100R' } })
@@ -273,16 +275,25 @@ function directoryAndPhotoChecks() {
     page.retryDirectoryPhoto.call(state, { currentTarget: { dataset: { key: itemKey } } })
     assert.equal(state.data.directoryItems[0].imageFailed, false, 'directory image can be retried')
 
-    page.onCategoryTap.call(state, { currentTarget: { dataset: { key: 'audio' } } })
-    assert.equal(state.data.directoryIsEmpty, true, 'an unmatched category shows a real empty result')
+    page.closeOverlay.call(state)
+    page.openDeviceSelector.call(state)
+    assert.equal(state.data.keyword, '')
+    assert.equal(state.data.directoryItems.length, 3, 'reopening after cancelling clears the previous search')
+    page.onSearchInput.call(state, { detail: { value: 'NO-MATCH-000' } })
+    assert.equal(state.data.directoryIsEmpty, true, 'an unmatched search shows a real empty result')
     assert.equal(state.data.selectedDeviceHidden, true)
-    page.clearFilters.call(state)
-    assert.equal(state.data.directoryItems.length, 3, 'clear filters restores the directory')
+    page.clearSearch.call(state)
+    assert.equal(state.data.directoryItems.length, 3, 'clearing search restores the directory')
+    page.onSearchInput.call(state, { detail: { value: 'K100R' } })
     page.selectDevice.call(state, { currentTarget: { dataset: { type: 'reference', id: 'reference-kylin-k100r-01' } } })
     assert.equal(state.data.currentDeviceRef.id, 'reference-kylin-k100r-01')
     assert.equal(state.data.manualTransport.id, 'rs485')
     assert.equal(state.data.deviceMacInput, '', 'switching devices clears the transient MAC')
     assert.equal(state.data.activeOverlay, '', 'selecting a device closes the sheet after state changes')
+    page.openDeviceSelector.call(state)
+    assert.equal(state.data.keyword, '')
+    assert.equal(state.data.directoryItems.length, 3, 'reopening after choosing a result lists all devices')
+    page.closeOverlay.call(state)
 
     page.onPhotoError.call(state, { currentTarget: { dataset: { path: state.data.mainPhoto.path } } })
     assert.equal(state.data.mainPhoto.imageFailed, true)
@@ -467,7 +478,7 @@ async function clipboardChecks() {
     const page = capturePage(detailPath)
     const state = makePageState(page)
     page.onLoad.call(state, { referenceId: 'reference-smartplc-f300-01' })
-    const event = { currentTarget: { dataset: { commandId: state.data.commonManualCommands[0].id } } }
+    const event = { currentTarget: { dataset: { commandId: state.data.visibleCommands[0].id } } }
     page.copyManualCommand.call(state, event)
     failHarness.effects.clipboard[0].fail()
     assert.deepEqual(failHarness.effects.toasts, ['复制失败，请重试'], 'failure callback gives a brief recoverable message')
@@ -485,7 +496,7 @@ async function clipboardChecks() {
     const state = makePageState(page)
     page.onLoad.call(state, { referenceId: 'reference-kylin-k100r-01' })
     page.copyManualCommand.call(state, {
-      currentTarget: { dataset: { commandId: 'rs485-all-close' } },
+      currentTarget: { dataset: { commandId: 'rs485-relay-01-close' } },
     })
     const staleModeRequest = modeHarness.effects.clipboard[0]
     page.selectManualTransport.call(state, { currentTarget: { dataset: { index: '1' } } })
@@ -507,21 +518,21 @@ async function clipboardChecks() {
     const state = makePageState(page)
     page.onLoad.call(state, { referenceId: 'reference-smartplc-f300-01' })
     page.copyManualCommand.call(state, {
-      currentTarget: { dataset: { commandId: state.data.commonManualCommands[0].id } },
+      currentTarget: { dataset: { commandId: state.data.visibleCommands[0].id } },
     })
     const staleDeviceRequest = staleHarness.effects.clipboard[0]
     page.selectDevice.call(state, {
       currentTarget: { dataset: { type: 'reference', id: 'reference-kylin-k100r-01' } },
     })
     page.copyManualCommand.call(state, {
-      currentTarget: { dataset: { commandId: state.data.commonManualCommands[0].id } },
+      currentTarget: { dataset: { commandId: state.data.visibleCommands[0].id } },
     })
     assert.equal(staleHarness.effects.clipboard.length, 2, 'changing device releases the previous copy lock')
     staleDeviceRequest.success()
     assert.deepEqual(staleHarness.effects.toasts, [], 'a late callback from the previous device does not show stale feedback')
     staleHarness.effects.clipboard[1].success()
     assert.deepEqual(staleHarness.effects.toasts, ['已复制到剪贴板'], 'the new device copy remains active')
-    const pendingOnUnload = state.data.commonManualCommands[0]
+    const pendingOnUnload = state.data.visibleCommands[0]
     page.copyManualCommand.call(state, { currentTarget: { dataset: { commandId: pendingOnUnload.id } } })
     page.onUnload.call(state)
     staleHarness.effects.clipboard[2].success()
@@ -540,8 +551,7 @@ function loopAndRouteChecks() {
     assert.equal(state.setDataCalls.length, setDataCount, 'native scroll events do not write back to the bound scroll command')
     assert.equal(state.data.readerScrollTop, 0, 'readerScrollTop remains the last deliberate restore command')
     assert.equal(state._currentScrollTop, 300, 'native scroll position remains available for per-transport persistence')
-    page.selectManualLoop.call(state, { detail: { value: '39' } })
-    page.toggleManualWrites.call(state)
+    page.selectManualLoop.call(state, { currentTarget: { dataset: { index: '39' } } })
     page.selectManualTransport.call(state, { currentTarget: { dataset: { index: '0' } } })
     assert.equal(state.data.manualTransport.id, 'tcp')
     assert.equal(harness.effects.selectorQueries.length, 1, 'an unchanged zero command is reissued after a reader switch')
@@ -551,15 +561,17 @@ function loopAndRouteChecks() {
     harness.effects.selectorQueries[0].nodeCallback({ node: { scrollTo: (options) => firstScrollCalls.push(options) } })
     assert.deepEqual(firstScrollCalls, [{ top: 0, animated: false }], 'equal zero targets use the native ScrollViewContext')
     assert.equal(state.data.selectedLoopIndex, 39, 'switching transports preserves the selected loop number')
-    assert.deepEqual(state.data.selectedLoopCommands.map((command) => command.label), ['第40路启动', '第40路关闭'])
+    assert.deepEqual(state.data.visibleCommands.map((command) => command.label), ['第40路启动', '第40路关闭'])
     assert.equal(state.data.readerScrollTop, 0, 'an unread transport starts at its own saved/default position')
-    assert.equal(state.data.showManualWrites, false, 'expanded request state is restored per transport')
+    assert.equal(state.data.commandGroup, 'loop')
+    state.selectCommandGroup({ currentTarget: { dataset: { group: 'common' } } })
     page.onReaderScroll.call(state, { detail: { scrollTop: 480 } })
     page.selectManualTransport.call(state, { currentTarget: { dataset: { index: '1' } } })
     assert.equal(state.data.manualTransport.id, 'rtu')
     assert.equal(state.data.selectedLoopIndex, 39)
-    assert.equal(state.data.readerScrollTop, 300, 'switching back restores that transport reading position')
-    assert.equal(state.data.showManualWrites, true, 'switching back restores that transport expansion state')
+    assert.equal(state.data.readerScrollTop, 0, 'switching back keeps the selected group and starts at the selector')
+    assert.equal(state.data.commandGroup, 'common', 'switching transports preserves the chosen command group')
+    assert.equal(state.data.visibleCommands.length, 4)
     assert.equal(viewerState.getReading(state._viewerState, state.data.currentDeviceRef, 'tcp', catalog).scrollTop, 480,
       'live offsets are persisted against the transport that was active while scrolling')
     page.onUnload.call(state)

@@ -1,19 +1,20 @@
 'use strict'
 
+const { checkReportImages } = require('../common/report-sheet')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 
 function createLayoutExportMethods(dependencies = {}) {
   const { CANVAS_THEMES, EXPORT_CANVAS_ID, EXPORT_HEIGHT, EXPORT_WIDTH, buildLightingExportPages, calculateScheme, clone, configureCanvas2DNode, createCanvas2DAdapter, createDefaultStageLayout, createStageGeometry, layoutFingerprint, makeId, migrateLegacyLayout, readLightingWorkspace, renderLightingExportPage, saveGeneratedImage, schemeFingerprint, shareGeneratedImage, vibrate, wx, Date, setTimeout, clearTimeout, getTheme = getResultImageTheme } = dependencies
   return {
-    buildExportSnapshot(theme = 'light') {
-      const latest = this._contextId ? readLightingWorkspace(this._contextId) : null
+    buildExportSnapshot(theme = 'light', latest = readLightingWorkspace(this._contextId)) {
       if (!latest || !latest.ok) {
         this.invalidateExportPreview()
         this.setData({ saveNotice: latest && latest.error || '读取最新灯光方案失败，暂不能导出。' })
         return null
       }
-      if (this._loadedSchemeFingerprint && schemeFingerprint(latest.scheme) !== this._loadedSchemeFingerprint) {
+      const fingerprint = schemeFingerprint(latest.scheme)
+      if (this._loadedSchemeFingerprint && fingerprint !== this._loadedSchemeFingerprint) {
         this.invalidateExportPreview()
       }
       if (this._layoutDirty && layoutFingerprint(latest.scheme.layout) !== this._persistedLayoutFingerprint) {
@@ -30,7 +31,7 @@ function createLayoutExportMethods(dependencies = {}) {
       this._fixtures = calculated.result.fixtures || []
       this._groups = calculated.result.groups || []
       this._revision = latest.revision
-      this._loadedSchemeFingerprint = schemeFingerprint(latest.scheme)
+      this._loadedSchemeFingerprint = fingerprint
       const savedLayout = calculated.scheme.layout
       if (savedLayout) this._layout = clone(savedLayout)
       else if (!this._layout) this._layout = migrateLegacyLayout(calculated.scheme.legacySideLayout, this._fixtures, this._groups).layout
@@ -57,19 +58,41 @@ function createLayoutExportMethods(dependencies = {}) {
       }
     },
     generateLayoutImage() {
-      if (!this._alive || !this._visible || this.data.isGeneratingImage || !this._layout || typeof wx.canvasToTempFilePath !== 'function') return
+      if (!this._alive || !this._visible || this._checkingLayoutImages || this.data.isGeneratingImage || !this._layout || typeof wx.canvasToTempFilePath !== 'function') return
       const theme = getTheme() === 'dark' ? 'dark' : 'light'
-      this.cancelSheetClose('export')
-      if (this.data.previewClosing) this.setData({ previewClosing: false })
       if (this._layoutDirty && !this.saveLayoutOnly(this._layout)) return
-      const snapshot = this.buildExportSnapshot(theme)
+      const latest = this._contextId ? readLightingWorkspace(this._contextId) : null
+      const paths = this.data.layoutImagePaths
+      if (paths.length && this._layoutImageTheme === theme && latest?.ok
+        && this._layoutImageContext === this._contextId && this._layoutImageLabel === this.data.contextLabel
+        && this._loadedSchemeFingerprint === schemeFingerprint(latest.scheme)) {
+        const token = this._generationToken
+        this._checkingLayoutImages = true
+        checkReportImages(paths, exists => {
+          if (token !== this._generationToken) return
+          this._checkingLayoutImages = false
+          if (!this._alive || !this._visible || theme !== getTheme()) return
+          if (!exists) {
+            this.invalidateExportPreview()
+            this.generateLayoutImage()
+            return
+          }
+          this.cancelSheetClose('export')
+          this.suspendStageCanvas()
+          this.setData({
+            previewVisible: true, previewClosing: false, layoutImagePath: paths[0], exportPageIndex: 0,
+          })
+        })
+        return
+      }
+      this.cancelSheetClose('export')
+      const snapshot = this.buildExportSnapshot(theme, latest)
       if (!snapshot || !this._alive || !this._visible) return
       this._generationToken += 1
       const token = this._generationToken
-      const visibilityToken = this._visibilityToken
+      // openExport 可在首个 onShow 之前启动，离页由 onHide 作废本次生成。
       const active = () => {
-        if (!this._alive || !this._visible || this._visibilityToken !== visibilityToken
-          || this._generationToken !== token) return false
+        if (!this._alive || !this._visible || this._generationToken !== token) return false
         if (getTheme() === theme) return true
         this.cancelExportGeneration()
         return false
@@ -109,17 +132,25 @@ function createLayoutExportMethods(dependencies = {}) {
           this._exportCanvasContext = null
           this._exportCanvasAdapter = null
           this.cancelSheetClose('export')
+          this._layoutImageTheme = theme
+          this._layoutImageContext = this._contextId
+          this._layoutImageLabel = snapshot.contextLabel
+          const paths = this._exportPaths
+          const layoutImageSizes = this._exportPages.map(({ width, height }) => ({ width, height }))
+          this._exportSnapshot = null
+          this._exportPages = []
+          this._exportPaths = []
           this.setData({
             isGeneratingImage: false,
             exportCanvasActive: false,
             previewClosing: false,
-            layoutImagePaths: this._exportPaths.slice(),
-            layoutImagePath: this._exportPaths[0] || '',
-            exportPageCount: this._exportPaths.length,
+            layoutImagePaths: paths,
+            layoutImageSizes,
+            layoutImagePath: paths[0],
+            exportPageCount: paths.length,
             exportPageIndex: 0,
             previewVisible: true,
           }, () => { if (active()) vibrate('medium') })
-          this._layoutImageTheme = theme
           return
         }
         const page = this._exportPages[index]
@@ -159,6 +190,8 @@ function createLayoutExportMethods(dependencies = {}) {
       const exportPage = this._exportPages[0]
       this.setData({
         isGeneratingImage: true,
+        previewClosing: false,
+        previewVisible: false,
         exportCanvasActive: true,
         exportCanvasWidth: exportPage.width,
         exportCanvasHeight: exportPage.height,

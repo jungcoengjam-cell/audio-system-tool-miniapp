@@ -19,8 +19,8 @@
           </view>
 
           <view class="camera-chart-panel">
-            <canvas type="2d" id="cameraFovCanvas" class="camera-fov-canvas" style="{{resultActionsVisible && resultActionsPreview ? 'position:absolute;left:-200vw;' : ''}}" aria-label="{{result.displayModel}}，统一正交三维示意。{{result.distanceReferenceText}} {{result.presentationDistanceText}}；{{result.heightDisplayLabel}} {{result.presentationHeightText}}；{{result.presentationPitchLabel}}；取景余量 {{result.marginPercent}}%。{{result.presentationStatusText}}"></canvas>
-            <image wx:if="{{resultActionsVisible && resultActionsPreview}}" class="camera-fov-canvas" src="{{resultActionsPreview}}" aria-hidden="true" catchtap="hideResultActions"></image>
+            <canvas type="2d" id="cameraFovCanvas" class="camera-fov-canvas" style="{{resultReportPreviewVisible || resultActionsVisible && resultActionsPreview ? 'position:absolute;left:-200vw;' : ''}}" aria-label="{{result.displayModel}}，统一正交三维示意。{{result.distanceReferenceText}} {{result.presentationDistanceText}}；{{result.heightDisplayLabel}} {{result.presentationHeightText}}；{{result.presentationPitchLabel}}；取景余量 {{result.marginPercent}}%。{{result.presentationStatusText}}"></canvas>
+            <image wx:if="{{(resultActionsVisible || resultReportPreviewVisible) && resultActionsPreview}}" class="camera-fov-canvas" src="{{resultActionsPreview}}" aria-hidden="true" catchtap="hideResultActions"></image>
             <view class="camera-presentation-summary">展示值：距离 {{result.presentationDistanceText}}；高度 {{result.presentationHeightText}}；{{result.presentationPitchLabel}}</view>
             <view class="camera-presentation-status {{result.presentationStatusKind == 'display-unverified' ? 'camera-presentation-status-warning' : ''}}" role="status" aria-live="polite">{{result.presentationStatusText}}</view>
           </view>

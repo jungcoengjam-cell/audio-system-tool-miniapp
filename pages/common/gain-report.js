@@ -6,13 +6,11 @@ const {
   drawText,
 } = require('../../utils/report-drawing')
 const { DARK_RESULT_COLORS } = require('../result-image-theme')
+const { strokePlot, plotColors, circle, resultCard } = require('./report-plot')
 
 const COLORS = {
   ...REPORT_COLORS,
   card: '#ffffff',
-  hero: '#eaf7f5',
-  heroBorder: '#c5e5de',
-  accent: '#087f70',
   warning: '#fff4e5',
   warningText: '#8a5700',
   tile: '#eef6ff',
@@ -109,7 +107,7 @@ function addTextLines(commands, lines, x, top, lineHeight, size, color,
 function addSectionTitle(commands, context, title, y) {
   const lines = wrapText(context, title, CONTENT_WIDTH, 32, 650)
   return y + addTextLines(commands, lines, LEFT, y, 40,
-    32, COLORS.text, 650, 'left') + 10
+    32, COLORS.text, 'bold', 'left') + 10
 }
 
 function addKeyValueRow(commands, context, label, value, y) {
@@ -161,21 +159,6 @@ function drawCard(context, command, color = command.color) {
   context.stroke()
 }
 
-function getAdjustment(value) {
-  const source = textValue(value)
-  const numberMatch = /(-?\d+(?:\.\d+)?)\s*dB\b/i.exec(source)
-  const isDriveShortfall = /驱动差额|驱动不足|余量不足/.test(source)
-  const isAttenuation = /系统对齐衰减|建议衰减|系统衰减/.test(source)
-  const label = isDriveShortfall
-    ? '驱动差额'
-    : isAttenuation ? '系统对齐衰减'
-      : source ? '系统对齐结果' : '调整量未提供'
-  const displayValue = numberMatch
-    ? `${numberMatch[1]} dB`
-    : source ? source : '—'
-  return { label, displayValue, isDriveShortfall }
-}
-
 function buildReportModel(payload, measureContext) {
   if (!payload || !Array.isArray(payload.lines)) {
     throw new TypeError('无法生成增益结果图片：输入内容无效。')
@@ -188,7 +171,7 @@ function buildReportModel(payload, measureContext) {
   const fields = {
     target: findField(lines, '目标峰值'),
     ratedInput: findField(lines, '功放额定输出输入点'),
-    adjustment: getAdjustment(lines.find((line) => /驱动差额|驱动不足|系统对齐衰减/.test(line)) || ''),
+    adjustment: lines.find(line => /驱动差额|驱动不足|系统对齐衰减/.test(line)) || '',
     execution: findField(lines, '衰减执行位置'),
     dspInput: findField(lines, 'DSP 输入表目标'),
     dspOutput: findField(lines, 'DSP 最终输出增益'),
@@ -197,52 +180,33 @@ function buildReportModel(payload, measureContext) {
       line.includes('DSP') && line.includes('衰减') && line.includes('功放')
     )) || '',
   }
-  const numericAdjustment = /-?\d+(?:\.\d+)?\s*dB\b/i.test(fields.adjustment.displayValue)
-  const numericTarget = /-?\d+(?:\.\d+)?\s*dBFS\b/i.test(fields.target)
-    && /-?\d+(?:\.\d+)?\s*dBu\b/i.test(fields.target)
+  const numericAdjustment = /(-?\d+(?:\.\d+)?)\s*dB\b/i.exec(fields.adjustment)
+  const peak = /(-?\d+(?:\.\d+)?)\s*dBFS\b/i.exec(fields.target)
+  const numericTarget = peak && /(-?\d+(?:\.\d+)?)\s*dBu\b/i.exec(fields.target)
   const numericRatedInput = /\d+(?:\.\d+)?\s*V\b/i.test(fields.ratedInput)
-    && /-?\d+(?:\.\d+)?\s*dBu\b/i.test(fields.ratedInput)
+    && /(-?\d+(?:\.\d+)?)\s*dBu\b/i.exec(fields.ratedInput)
   if (!numericAdjustment || !numericTarget || !numericRatedInput) {
     throw new TypeError('无法生成增益结果图片：缺少规范的调整值、DSP 目标峰值或功放额定输入点。')
   }
 
   const commands = []
-  let y = 32
-  const badge = textValue(payload.moduleLabel) || '系统增益结构'
-  const badgeWidth = Math.min(CONTENT_WIDTH, 260)
-  const badgeX = LEFT
-  const badgeInnerWidth = badgeWidth - 32
-  const badgeLines = wrapText(measureContext, badge, badgeInnerWidth, 24, 650)
-  const badgeLineHeight = 32
-  const badgeTextHeight = badgeLines.length * badgeLineHeight
-  const badgeHeight = Math.max(52, badgeTextHeight + 20)
-  addRoundedCard(commands, badgeX, y, badgeWidth, badgeHeight,
-    COLORS.tile, COLORS.tileBorder)
-  const badgeTextTop = y + ((badgeHeight - badgeTextHeight) / 2)
-  addTextLines(commands, badgeLines, badgeX + 16, badgeTextTop,
-    badgeLineHeight, 24, COLORS.accent, 650, 'left')
-  y += badgeHeight + 22
-
-  const heroTop = y
-  const heroPadding = 26
-  const heroLabelLines = wrapText(measureContext, fields.adjustment.label,
-    CONTENT_WIDTH - (heroPadding * 2), 23, 650)
-  const heroValueLines = wrapText(measureContext, fields.adjustment.displayValue,
-    CONTENT_WIDTH - (heroPadding * 2), 72, 720)
-  const heroText = []
-  let heroY = heroTop + heroPadding
-  heroY += addTextLines(heroText, heroLabelLines, REPORT_WIDTH / 2, heroY,
-    32, 23, fields.adjustment.isDriveShortfall ? COLORS.warningText : COLORS.accent,
-    650, 'center') + 12
-  heroY += addTextLines(heroText, heroValueLines, REPORT_WIDTH / 2, heroY,
-    84, 72, COLORS.text, 720, 'center')
-  const heroHeight = Math.ceil(heroY - heroTop + heroPadding)
-  addRoundedCard(commands, LEFT, heroTop, CONTENT_WIDTH, heroHeight,
-    fields.adjustment.isDriveShortfall ? COLORS.warning : COLORS.hero,
-    fields.adjustment.isDriveShortfall ? '#f0d4ad' : COLORS.heroBorder)
-  commands.push(...heroText)
-  y = heroTop + heroHeight + 20
-
+  let y = 16
+  const stage = /^([+-]?\d+(?:\.\d+)? (dBu|dB|V))（/.exec(findField(lines, '输入级档位'))
+  const shortfall = /驱动差额|驱动不足/.test(fields.adjustment)
+  const value = Number(numericAdjustment[1])
+  const level = number => (number > 0 ? '+' : '') + Number(number).toFixed(2)
+  // 项目记录只含原始读数，按页面的精度和符号恢复显示，不重算历史增益。
+  const gain = payload.gain || {
+    alignmentMode: shortfall ? 'insufficientDrive' : value === 0 ? 'direct' : 'attenuate',
+    primaryValue: value,
+    dspLevelText: level(numericTarget[1]),
+    ampLevelText: level(numericRatedInput[1]),
+    targetPeakDbfs: peak[1],
+  }
+  const height = gain.alignmentMode === 'direct' ? 670 : 770
+  commands.push({ type: 'gain', y, height, gain, stage })
+  y += height + 24
+  y = addSectionTitle(commands, measureContext, (payload.moduleLabel || '增益结构') + '参数', y)
   const metricGap = 12
   const metricWidth = (CONTENT_WIDTH - metricGap) / 2
   const metrics = [
@@ -309,6 +273,67 @@ function buildReportModel(payload, measureContext) {
   return { commands, height: Math.ceil(y) }
 }
 
+function drawGain(context, { y, height, gain, stage }, theme) {
+  const c = plotColors(theme)
+  const shortfall = gain.alignmentMode === 'insufficientDrive'
+  const direct = gain.alignmentMode === 'direct'
+  const primary = (shortfall ? '还差 ' : direct ? '' : '−') + gain.primaryValue
+  resultCard(context, y, height, c)
+  drawText(context, shortfall ? '驱动不足' : 'DSP 最终输出增益', 66, y + 68, 32, c.text, 'bold')
+  drawText(context, primary, 66, y + 166, 86, c.accent, 'bold')
+  drawText(context, 'dB', 74 + context.measureText(primary).width, y + 166, 32, c.secondary)
+  drawText(context, shortfall ? 'DSP 和功放都不要再衰减'
+    : direct ? '已对齐，DSP 和功放都保持 0 dB' : '在限幅器后调低，功放保持 0 dB',
+    66, y + 230, 28, c.text)
+
+  const top = y + 277
+  const bottom = top + (direct ? 136 : 236)
+  const dsp = shortfall ? bottom : top
+  const amp = shortfall ? top : bottom
+  context.drawImage('/assets/diagram/dsp.png', 82, dsp + 23, 143, 43)
+  drawText(context, 'DSP 调整前', 245, dsp + 30, 28, c.text)
+  drawText(context, gain.dspLevelText + ' dBu', 245, dsp + 78, 34, c.accent, 'bold')
+  setText(context, 34, c.text, 'bold')
+  const ampLevel = gain.ampLevelText + ' dBu'
+  const ampWidth = Math.max(168, context.measureText(ampLevel).width)
+  context.drawImage('/assets/diagram/amp.png', 505 - ampWidth, amp + 18, 143, 53)
+  drawText(context, '功放额定输入', 668, amp + 30, 28, c.text, 400, 'right')
+  drawText(context, ampLevel, 668, amp + 78, 34, shortfall ? c.text : c.accent, 'bold', 'right')
+
+  const mid = 82 + 586 * 0.46
+  const start = dsp + (shortfall ? -23 : 113)
+  const end = amp + (shortfall ? 113 : -23)
+  if (!direct) {
+    context.setLineDash([6, 6], 0)
+    strokePlot(context, [[82, end], [mid, end]], c.tertiary, 2)
+    if (shortfall) strokePlot(context, [[mid, start], [mid, end]], c.tertiary, 4)
+    context.setLineDash([], 0)
+    if (!shortfall) {
+      strokePlot(context, [[mid, start - 3], [mid, end]], c.accent, 6)
+      strokePlot(context, [[mid - 14, end - 24], [mid, end - 10], [mid + 14, end - 24]], c.accent, 6)
+    }
+    drawText(context, (shortfall ? '还差 ' : '调低 ') + gain.primaryValue + ' dB',
+      mid + 32, (start + end) / 2 + 10, 28, shortfall ? c.text : c.accent, shortfall ? 400 : 'bold')
+  }
+  strokePlot(context, [[82, start], [mid, start]], c.accent, 6)
+  strokePlot(context, [[mid, end], [668, end]], shortfall ? c.tertiary : c.accent, 6)
+  circle(context, 82, start, 11, c.accent)
+  circle(context, 668, end, 11, shortfall ? c.tertiary : c.accent)
+  if (shortfall) circle(context, 668, end, 7, c.surface)
+
+  const divider = bottom + 117
+  strokePlot(context, [[66, divider], [684, divider]], c.divider, 2)
+  const params = [
+    ['目标峰值', gain.targetPeakDbfs + ' dBFS'],
+    [stage ? (stage[2] === 'dB' ? '电压增益' : '输入灵敏度') : '输入级档位', stage ? stage[1] : '—'],
+    ['功放衰减', '0 dB'],
+  ]
+  params.forEach(([label, value], i) => {
+    drawText(context, label, 66 + i * 210, divider + 55, 26, c.secondary)
+    drawText(context, value, 66 + i * 210, divider + 100, 30, c.text, 500)
+  })
+}
+
 function calculateResultReportHeight(payload, measureContext) {
   return buildReportModel(payload, measureContext).height
 }
@@ -319,7 +344,7 @@ function drawResultReport(context, payload, height, theme = 'light') {
     throw new RangeError('增益结果图片的高度与实际排版不匹配。')
   }
   const color = (value) => theme === 'dark' ? (DARK_RESULT_COLORS[value] || value) : value
-  context.setFillStyle(color(COLORS.background))
+  context.setFillStyle(plotColors(theme).background)
   context.fillRect(0, 0, REPORT_WIDTH, height)
   model.commands.forEach((command) => {
     if (command.type === 'roundRect') {
@@ -327,13 +352,8 @@ function drawResultReport(context, payload, height, theme = 'light') {
         command.radius, color(command.fill))
     } else if (command.type === 'roundRectStroke') {
       drawCard(context, command, color(command.color))
-    } else if (command.type === 'line') {
-      context.beginPath()
-      context.moveTo(command.x, command.y)
-      context.lineTo(command.x + command.width, command.y)
-      context.setStrokeStyle(color(command.color))
-      context.setLineWidth(command.lineWidth)
-      context.stroke()
+    } else if (command.type === 'gain') {
+      drawGain(context, command, theme)
     } else if (command.type === 'text') {
       drawText(context, command.text, command.x, command.y, command.size,
         color(command.color), command.weight, command.align)

@@ -30,6 +30,10 @@ function createDmxSheetLifecycleMethods(runtime) {
           ? `${pending.kind || ''}:${pending.groupId || ''}:${pending.groupIndex ?? ''}:${pending.deleteIndex ?? ''}:${pending.title || ''}`
           : ''
       }
+      if (key === 'deleteDialog') {
+        const dialog = data.deleteDialog
+        return dialog ? String(dialog.title) + ':' + String(dialog.content) : ''
+      }
       if (key === 'saveProject') {
         return `${Number(Boolean(data.showSaveNewProject))}:${String(data.pendingProjectSaveId || '')}:${Number(Boolean(data.showNewProjectNameInput))}`
       }
@@ -87,6 +91,11 @@ function createDmxSheetLifecycleMethods(runtime) {
       if (!preserveFixturePicker) this.cancelFixtureSearch()
       cancelResultReportGeneration(this)
       if (this.data.pendingChange || this._pendingScheme) this.cancelPendingChange()
+      if (this.data.deleteDialog || this.data.deleteDialogClosing || this._pendingDelete) {
+        this.clearSheetCloseTimer('deleteDialog')
+        this._pendingDelete = null
+        this.setData({ deleteDialog: null, deleteDialogClosing: false })
+      }
       if (!preserveFixturePicker && (this.data.fixtureSearchOpen || this.data.fixtureBatchOpen || this.data.fixturePickerClosing)) {
         this.clearSheetCloseTimer('fixturePicker')
         this.setData({ fixtureSearchOpen: false, fixtureBatchOpen: false, fixturePickerClosing: false })

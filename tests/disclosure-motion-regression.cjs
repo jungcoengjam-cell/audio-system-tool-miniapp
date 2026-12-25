@@ -18,12 +18,6 @@ const disclosureCases = [
     state: 'viewingDetailsExpanded',
     content: ['viewing-details', 'result.viewingDetailsText'],
   },
-  {
-    file: 'pages/control-protocol/detail.wxml',
-    id: 'control-protocol-manual-write-content',
-    state: 'showManualWrites',
-    content: ['expanded-command-list', 'manualWriteCommands', 'copyManualCommand'],
-  },
 ]
 
 for (const item of disclosureCases) {
@@ -65,4 +59,4 @@ assert.match(motionStyles, /\.disclosure-motion-inner\{min-height:0;overflow:hid
 assert.match(motionStyles, /\.disclosure-motion:not\(\.disclosure-motion-open\)\{pointer-events:none\}/)
 assert.match(motionStyles, /prefers-reduced-motion:reduce\)\{\.disclosure-motion\{transition:none!important\}\}/)
 
-console.log('Disclosure motion regression checks passed (three boolean sections, basis reading tabs, accessibility state, and reduced motion).')
+console.log('Disclosure motion regression checks passed (two boolean sections, basis reading tabs, accessibility state, and reduced motion).')

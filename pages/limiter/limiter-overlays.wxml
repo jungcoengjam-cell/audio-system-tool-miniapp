@@ -17,8 +17,8 @@
 <view wx:if="{{shareSheetVisible}}" class="sheet-panel share-panel result-sheet result-share" catchtap="stopTap">
   <view class="sheet-header result-header"><view><text class="sheet-title result-title">结果图片预览</text><text class="sheet-subtitle result-copy">预览图与发送、保存使用同一张图片</text></view><button class="sheet-close panel-close-control" aria-label="关闭结果图片预览" bindtap="closeSharePreview"><view class="panel-close-icon" aria-hidden="true"></view></button></view>
   <view wx:if="{{isGeneratingResultReport}}" class="share-state result-copy"><view class="loading-dot"></view><text>正在生成结果图片…</text></view>
-  <block wx:elif="{{resultReportImagePath}}">
-    <scroll-view class="share-image-scroll result-scroll" scroll-y><image class="share-image" src="{{resultReportImagePath}}" mode="widthFix" bindtap="previewResultReportImage"></image></scroll-view>
+  <block wx:elif="{{resultReportPreviewVisible && resultReportImagePath}}">
+    <scroll-view class="share-image-scroll result-scroll" scroll-y><image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" bindtap="previewResultReportImage"></image></scroll-view>
     <text wx:if="{{reminderActive}}" class="share-reminder result-copy">部分参数仍沿用原值，请结合现场核对。</text>
   <view class="share-actions result-footer"><button class="share-action share-action-primary" bindtap="shareResultReportImage">分享图片</button><button class="share-action" bindtap="saveResultReportImage">保存到相册</button></view>
   </block>

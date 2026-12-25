@@ -8,7 +8,8 @@ const { createRuntime, clone } = require('./dmx-ui-refactor-2026-10-18/controlle
 const root = path.resolve(__dirname, '..')
 const wxml = fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8')
 const floatingStart = wxml.indexOf('<view wx:if="{{floatingVisible && floatingGroup}}" class="floating-card')
-const floatingEnd = wxml.indexOf('\n\t</view>\n', floatingStart)
+const reportStart = wxml.indexOf('<view wx:if="{{resultReportPreviewVisible}}"', floatingStart)
+const floatingEnd = wxml.lastIndexOf('</view>', reportStart)
 assert(floatingStart >= 0 && floatingEnd > floatingStart, 'Current floating-card WXML block is missing')
 const floatingMarkup = wxml.slice(floatingStart, floatingEnd)
 

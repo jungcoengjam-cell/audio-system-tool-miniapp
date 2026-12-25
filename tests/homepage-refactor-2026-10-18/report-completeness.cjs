@@ -14,7 +14,7 @@ const {
   wrapText,
 } = require('../../pages/records/report-model')
 const reportPageConfig = require('../../pages/records/report.json')
-const { calculateScheme, WORKSPACE_KEY } = require('../../pages/dmx-layout/lighting-workspace')
+const { calculateScheme, WORKSPACE_KEY } = require('../../pages/common/lighting-workspace')
 
 const projectId = 'project-report-a'
 const otherProjectId = 'project-report-b'
@@ -306,7 +306,7 @@ assert.deepEqual(compactBodyOnlyPayload.attachments, [],
   'detail diagrams remain absent from the default body and attachments')
 const compactPayload = buildReportPayload(compactSource,
   [wiringItem.id, lightingItem.id], [diagramTask, detailDiagramTask], {
-    includeWiringDetails: true, includeDmxDetails: true,
+    includeWiringDetails: true, includeLightingDetails: true, includeDmxDetails: true,
   })
 const diagramLine = compactPayload.pages.flatMap((page) => page.lines).find((line) => line.style === 'diagram')
 assert.strictEqual(diagramLine?.task, diagramTask,
@@ -321,9 +321,11 @@ assert.ok(diagramIndex >= 0 && addressGroupIndex > diagramIndex,
   'native lighting diagrams must precede the grouped address index in report content order')
 const compactDmxAttachment = compactPayload.attachments.find((attachment) => attachment.id === 'dmx-details')
 assert(compactDmxAttachment, 'the opted-in DMX appendix is generated independently of the body index')
-assert.deepEqual(compactDmxAttachment.pages.flatMap((page) => page.lines)
+assert.equal(compactDmxAttachment.pages.flatMap(page => page.lines).some(line => line.style === 'diagram'), false)
+const compactMaps = compactPayload.attachments.find(attachment => attachment.id === 'lighting-details')
+assert.deepEqual(compactMaps.pages.flatMap((page) => page.lines)
   .filter((line) => line.style === 'diagram').map((line) => line.task.reportRole), ['detail'],
-  'local detail diagrams are routed into the opted-in DMX appendix')
+  'local detail diagrams are routed into the opted-in lighting appendix')
 const renderedCalls = []
 const context = new Proxy({
   fillText(text, x, y) { renderedCalls.push({ text: String(text), x, y }) },
@@ -351,11 +353,14 @@ const compactAddressRange = addressGroupIndex >= 0 ? compactLines[addressGroupIn
 assert.ok(renderedBodyCalls.findIndex((call) => call.text === '嵌入灯位图内容')
   < renderedBodyCalls.findIndex((call) => call.text === compactAddressRange),
   'the rendered report draws the native lighting block before the grouped address rows')
+compactMaps.pages.forEach((page) => require('../../pages/records/report-renderer')
+  .drawReportPage(context, page, compactPayload.project))
+assert.equal(diagramDrawCount, 2, 'the enabled appendix draws its local detail diagram once')
 const dmxCallStart = renderedCalls.length
 compactDmxAttachment.pages.forEach((page) => require('../../pages/records/report-renderer')
   .drawReportPage(context, page, compactPayload.project))
 const renderedDmxCalls = renderedCalls.slice(dmxCallStart)
-assert.equal(diagramDrawCount, 2, 'the enabled appendix draws its local detail diagram once')
+assert.equal(diagramDrawCount, 2, 'the address appendix does not redraw diagrams')
 const compactLegendLine = compactDmxAttachment.pages.flatMap((page) => page.lines)
   .find((line) => line.style === 'fixture-legend')
 assert.ok(compactLegendLine?.wrappedCells[0].singleLine, 'an ordinary address legend entry fits on one line')

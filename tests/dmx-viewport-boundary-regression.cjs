@@ -56,7 +56,7 @@ for (const [description, windowInfo, systemInfo, inset] of [
   }, false)
   assert.equal(metrics.overlaySafeBottom, inset, description)
   assert.equal(metrics.toolbarHeight, 62 + inset, description)
-  assert.equal(metrics.navigationHeight + 44 + 44 + metrics.canvasShellHeight + metrics.toolbarHeight, 800, description)
+  assert.equal(metrics.navigationHeight + 44 + 44 + 44 + metrics.canvasShellHeight + metrics.toolbarHeight, 800, description)
 }
 
 const previousWx = global.wx

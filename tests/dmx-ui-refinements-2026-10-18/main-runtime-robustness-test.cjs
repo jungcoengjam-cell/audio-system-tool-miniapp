@@ -177,26 +177,28 @@ async function main() {
     }
   })
 
-  await test('a deleted group gesture cannot swipe-open its replacement row', () => {
+  await test('deleting a selected group leaves its replacement without swipe actions', () => {
     const runtime = createRuntime()
     runtime.seed(twoGroups())
     try {
       const page = runtime.make('main')
-      const start = { clientX: 200, clientY: 200 }
-      page.onGroupTouchStart(runtime.event({ index: 0 }, {}, { touches: [start], changedTouches: [start] }))
-      page.onGroupTouchMove(runtime.event({ index: 0 }, {}, { touches: [{ clientX: 150, clientY: 200 }], changedTouches: [{ clientX: 150, clientY: 200 }] }))
-      assert.equal(page.data.swipeDragIndex, 0)
-      page.requestDeleteGroup(runtime.event({ index: 0 }))
-      page.confirmPendingChange()
-      const replacementId = page.data.groups[0]._lightingGroupId
-      assert.equal(page.data.swipeDragIndex, -1)
-      page.onGroupTouchEnd(runtime.event({ index: 0 }, {}, { touches: [], changedTouches: [{ clientX: 100, clientY: 200 }] }))
-      assert.equal(page.data.swipedGroupIndex, -1)
+      for (const method of ['onGroupLongPress', 'onGroupTouchStart', 'onGroupTouchMove', 'onGroupTouchEnd', 'onGroupTouchCancel']) {
+        assert.equal(page[method], undefined)
+      }
+      const replacementId = page.data.groups[1]._lightingGroupId
+      page.toggleGroupSelectionMode()
+      page.toggleGroupSelection(runtime.event({ index: 0 }))
+      page.deletePickedGroups()
+      page.confirmDeleteDialog()
+      assert.equal('swipedGroupIndex' in page.data, false)
+      assert.equal('swipeDragIndex' in page.data, false)
+      assert.equal(page.data.groups.length, 1)
       assert.equal(page.data.groups[0]._lightingGroupId, replacementId)
     } finally {
       runtime.dispose()
     }
   })
+
 }
 
 main().catch(error => {

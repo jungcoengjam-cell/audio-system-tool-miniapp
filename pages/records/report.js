@@ -5,6 +5,7 @@ const { buildReportPdfFile } = require('./report-pdf-export')
 const {
   MAX_IMAGE_DIMENSION,
   MAX_IMAGE_PIXELS,
+  MAX_JPEG_BYTES,
   MAX_PAGES,
   makeReportPdfFileName,
 } = require('./report-pdf')
@@ -20,6 +21,7 @@ const {
 const { drawReportPage } = require('./report-renderer')
 const {
   REPORT_SEGMENT_HEIGHT,
+  buildLightingOverviewSnapshot,
   buildReportImageTasks,
   splitTaskIntoSegments,
 } = require('./report-snapshot-adapter')
@@ -37,7 +39,14 @@ function errorsForItems(items, message) {
   return Object.fromEntries(items.map((item) => [item.id, message]))
 }
 
-function prepareReportImagePlan(items, projectName, measureContext) {
+function reportPageEstimate(body, attachments, tools, pending) {
+  const prefix = pending ? '至少' : ''
+  return `正文 ${body} 页 · 附件 ${attachments} 页 · 工具图${prefix} ${tools} 页。预计${prefix} ${body + attachments + tools} 页。`
+    + (pending ? '接线图分页待测量。' : '')
+    + `导出时还需检查 JPEG 总大小（上限 ${MAX_JPEG_BYTES / 1048576} MiB）。`
+}
+
+function prepareReportImagePlan(items, projectName, measureContext, lightingPlan) {
   const errors = {}
   const tasksById = {}
   const lightingDiagramsById = {}
@@ -45,7 +54,7 @@ function prepareReportImagePlan(items, projectName, measureContext) {
   const bridges = { audioWiring: [] }
   items.forEach((item) => {
     let result
-    try { result = buildReportImageTasks(item, projectName, measureContext) } catch (error) {
+    try { result = buildReportImageTasks(item, projectName, measureContext, lightingPlan) } catch (error) {
       errors[item.id] = error?.message || '此项原生图片排版失败。'
       return
     }
@@ -103,16 +112,31 @@ function asSelectionSections(sections, selectedIds = [], extraErrors = {}) {
   })
 }
 
-function attachmentAvailability(sections, selectedIds = []) {
+function reportAttachments(sections, selectedIds, snapshot, previous = {}) {
   const selected = new Set(selectedIds)
-  const allItems = sections.flatMap((section) => section.items)
-  const selectedItems = allItems.filter((item) => selected.has(item.id))
-  return {
-    hasWiringContent: allItems.some((item) => item.type === 'wiring'),
-    hasLightingContent: allItems.some((item) => item.type === 'lighting'),
-    canIncludeWiringDetails: selectedItems.some((item) => item.type === 'wiring'),
-    canIncludeDmxDetails: selectedItems.some((item) => item.type === 'lighting'),
+  const items = sections.flatMap((section) => section.items)
+  const hasWiringContent = items.some((item) => item.type === 'wiring')
+  const hasLightingContent = items.some((item) => item.type === 'lighting')
+  const canIncludeWiringDetails = items.some((item) => item.type === 'wiring' && selected.has(item.id))
+  const canIncludeDmxDetails = items.some((item) => item.type === 'lighting' && selected.has(item.id))
+  const attachmentOptions = []
+  const state = {
+    hasWiringContent, hasLightingContent, canIncludeWiringDetails, canIncludeDmxDetails, attachmentOptions,
+    includeWiringDetails: false, includeDmxDetails: false, includeLightingDetails: false,
   }
+  function add(key, title, enabled, subtitle) {
+    state[key] = enabled && !!previous[key]
+    attachmentOptions.push({ key, title, enabled, subtitle, checked: state[key] })
+  }
+  if (hasWiringContent) add('includeWiringDetails', '逐线明细', canIncludeWiringDetails,
+    canIncludeWiringDetails ? '逐条列出接线与完整备注' : '选择线路后可用')
+  if (hasLightingContent) {
+    if (snapshot?.detailCount) add('includeLightingDetails', '灯位局部图', canIncludeDmxDetails,
+      `${snapshot.unlabeledPointCount} 个点位需要查看局部图 · 可附 ${snapshot.detailCount} 张${canIncludeDmxDetails ? '' : ' · 选择灯位后可用'}`)
+    add('includeDmxDetails', '逐灯 DMX 地址表', canIncludeDmxDetails,
+      canIncludeDmxDetails ? '各灯具的编址与地址范围' : '选择灯位后可用')
+  }
+  return state
 }
 
 Page({
@@ -123,6 +147,9 @@ Page({
     selectedItemIds: [],
     includeWiringDetails: false,
     includeDmxDetails: false,
+    includeLightingDetails: false,
+    attachmentOptions: [],
+    pageEstimateText: '',
     hasWiringContent: false,
     hasLightingContent: false,
     canIncludeWiringDetails: false,
@@ -238,11 +265,7 @@ Page({
     const selectedIds = previousSelectedIds === null
       ? (defaultDetailIds.length ? defaultDetailIds : allIds)
       : allIds.filter((id) => selectedSet.has(id))
-    const availability = attachmentAvailability(sections, selectedIds)
-    const includeWiringDetails = previousSelectedIds !== null
-      && availability.canIncludeWiringDetails && this.data.includeWiringDetails
-    const includeDmxDetails = previousSelectedIds !== null
-      && availability.canIncludeDmxDetails && this.data.includeDmxDetails
+    this._lightingPlan = source.lighting && buildLightingOverviewSnapshot(source.lighting)
     this._sourceFingerprint = getReportSourceFingerprint(source)
     this.reportSignature = ''
     this._reportPages = []
@@ -251,9 +274,7 @@ Page({
       projectName: source.project.name,
       selectionSections: asSelectionSections(sections, selectedIds),
       selectedItemIds: selectedIds,
-      includeWiringDetails,
-      includeDmxDetails,
-      ...availability,
+      ...reportAttachments(sections, selectedIds, this._lightingPlan?.snapshot, previousSelectedIds ? this.data : {}),
       ...summarizeSelection(sections, selectedIds),
       isLoading: false,
       pageError: '',
@@ -279,7 +300,6 @@ Page({
 
   updateSelection(selectedIds) {
     this.invalidateReportPdf()
-    const availability = attachmentAvailability(this._sections, selectedIds)
     const selected = new Set(selectedIds)
     const changes = {}
     this.data.selectionSections.forEach((section, index) => {
@@ -311,34 +331,27 @@ Page({
     this.setData({
       ...emptyReportPageState(),
       selectedItemIds: selectedIds,
-      includeWiringDetails: availability.canIncludeWiringDetails && this.data.includeWiringDetails,
-      includeDmxDetails: availability.canIncludeDmxDetails && this.data.includeDmxDetails,
-      ...availability,
+      ...reportAttachments(this._sections, selectedIds, this._lightingPlan?.snapshot, this.data),
       ...changes,
       ...summarizeSelection(this._sections, selectedIds),
       pageStatus: '',
     })
   },
 
-  toggleReportAttachment(optionKey, availabilityKey) {
-    if (!this.reportSource || this.data.mode !== 'select' || !this.data[availabilityKey]) return
+  toggleReportAttachment(event) {
+    const index = event.currentTarget.dataset.index
+    const option = this.data.attachmentOptions[index]
+    if (!this.reportSource || this.data.mode !== 'select' || !option?.enabled) return
     this.invalidateReportPdf()
     this.reportSignature = ''
     this._reportPages = []
     this.setData({
       ...emptyReportPageState(),
-      [optionKey]: !this.data[optionKey],
+      [option.key]: !option.checked,
+      [`attachmentOptions[${index}].checked`]: !option.checked,
       pageStatus: '',
     })
     vibrate('light')
-  },
-
-  toggleWiringDetails() {
-    this.toggleReportAttachment('includeWiringDetails', 'canIncludeWiringDetails')
-  },
-
-  toggleDmxDetails() {
-    this.toggleReportAttachment('includeDmxDetails', 'canIncludeDmxDetails')
   },
 
   toggleWiringGroup(event) {
@@ -387,6 +400,7 @@ Page({
     const selectedIds = [...this.data.selectedItemIds]
     const options = {
       includeWiringDetails: this.data.canIncludeWiringDetails && this.data.includeWiringDetails,
+      includeLightingDetails: this.data.includeLightingDetails,
       includeDmxDetails: this.data.canIncludeDmxDetails && this.data.includeDmxDetails,
     }
     const signature = JSON.stringify({
@@ -416,7 +430,7 @@ Page({
     const selectedItems = sections.flatMap((section) => section.items)
       .filter((item) => selected.has(item.id))
     const measureContext = this.createReportMeasureContext()
-    const imagePlan = prepareReportImagePlan(selectedItems, this.reportSource.project?.name || '', measureContext)
+    const imagePlan = prepareReportImagePlan(selectedItems, this.reportSource.project?.name || '', measureContext, this._lightingPlan)
     const selectedErrors = Object.fromEntries(selectedIds
       .filter((id) => imagePlan.errors[id])
       .map((id) => [id, imagePlan.errors[id]]))
@@ -461,14 +475,36 @@ Page({
     this._buildingSignature = signature
     this._bridgeResults = {}
     this._imageQueue = null
+    const pending = imagePlan.bridges.audioWiring.length
+    imagePlan.localToolPages = Object.values(imagePlan.tasksById).flat().reduce((count, task) => (
+      count + splitTaskIntoSegments(task, REPORT_SEGMENT_HEIGHT).length
+    ), 0)
+    const toolPages = imagePlan.localToolPages + pending
+    const total = renderPages.length + toolPages
+    const pageEstimateText = reportPageEstimate(payload.pages.length, renderPages.length - payload.pages.length, toolPages, pending)
     this.setData({
       mode: 'rendering',
       isGenerating: true,
-      renderProgressText: `正在生成报告：第 1 / ${renderPages.length} 页`,
+      pageEstimateText,
+      renderProgressText: '分页完成，请保持页面打开。',
       pageStatus: '',
       reportCanvasWidth: REPORT_WIDTH,
       reportCanvasHeight: renderPages[0].height,
-    }, () => this.renderReportPage(0, revision))
+    }, () => {
+      if (this._unloaded || revision !== this._reportRevision) return
+      if (total <= MAX_PAGES) return this.renderReportPage(0, revision)
+      wx.showModal({
+        title: `超过 PDF 上限 ${MAX_PAGES} 页`,
+        content: pageEstimateText + '可返回精简勾选内容，或仅生成预览。',
+        cancelText: '返回精简',
+        confirmText: '继续预览',
+        complete: ({ confirm }) => {
+          if (this._unloaded || revision !== this._reportRevision) return
+          if (confirm) this.renderReportPage(0, revision)
+          else this.cancelReportGeneration()
+        },
+      })
+    })
   },
 
   refreshSourceForGeneration() {
@@ -493,15 +529,13 @@ Page({
     const available = new Set(availableIds)
     const selectedIds = this.data.selectedItemIds.filter((id) => available.has(id))
     const selectionChanged = selectedIds.length !== this.data.selectedItemIds.length
-    const availability = attachmentAvailability(sections, selectedIds)
-    const includeWiringDetails = availability.canIncludeWiringDetails && this.data.includeWiringDetails
-    const includeDmxDetails = availability.canIncludeDmxDetails && this.data.includeDmxDetails
     const fingerprint = getReportSourceFingerprint(refreshed)
     const sourceChanged = fingerprint !== this._sourceFingerprint
     this.reportSource = refreshed
     this._sections = sections
     this._sourceFingerprint = fingerprint
     if (sourceChanged || selectionChanged) {
+      this._lightingPlan = refreshed.lighting && buildLightingOverviewSnapshot(refreshed.lighting)
       this.invalidateReportPdf()
       this.reportSignature = ''
       this._reportPages = []
@@ -512,9 +546,7 @@ Page({
         projectName: refreshed.project.name,
         selectionSections: asSelectionSections(sections, selectedIds),
         selectedItemIds: selectedIds,
-        includeWiringDetails,
-        includeDmxDetails,
-        ...availability,
+        ...reportAttachments(sections, selectedIds, this._lightingPlan?.snapshot, this.data),
         ...summarizeSelection(sections, selectedIds),
         pageStatus: selectionChanged
           ? '项目内容有变化，已移除无法找到的内容并刷新候选。请检查选择后重新生成。'
@@ -522,7 +554,6 @@ Page({
       })
       return false
     }
-    this.setData({ pageError: '', includeWiringDetails, includeDmxDetails, ...availability })
     return true
   },
 
@@ -778,7 +809,13 @@ Page({
     }
     this._imageQueue = queue
     this._imageSegmentIndex = 0
-    this.setData({ renderProgressText: `正在生成工具图片：共 ${queue.length} 项` }, () => {
+    const progress = { renderProgressText: `正在生成工具图片：共 ${queue.length} 项` }
+    if (imagePlan.bridges.audioWiring.length) {
+      const body = this._buildingPayload.pages.length
+      const tools = imagePlan.localToolPages + queue.filter(entry => entry.kind === 'image').length
+      progress.pageEstimateText = reportPageEstimate(body, this._buildingPages.length - body, tools, false)
+    }
+    this.setData(progress, () => {
       this.renderReportImageTask(0, revision, 0)
     })
   },

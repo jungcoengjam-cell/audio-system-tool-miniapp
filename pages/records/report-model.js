@@ -1065,7 +1065,8 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
     const lighting = lightingItems[0].lighting
     const reportDiagrams = lightingDiagrams.filter(validLightingTask)
     const overviewDiagrams = reportDiagrams.filter((task) => task.reportRole !== 'detail')
-    const detailDiagrams = reportDiagrams.filter((task) => task.reportRole === 'detail')
+    const detailLines = options.includeLightingDetails
+      ? lightingDiagramLines(reportDiagrams.filter((task) => task.reportRole === 'detail')) : []
     let overviewSnapshot = options.lightingOverviewSnapshotsById?.[lightingItems[0].id]
     let positionMarks = {}
     let overviewLines = []
@@ -1110,7 +1111,10 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
         const emptyRodNames = Array.isArray(stats.emptyRodNames) ? stats.emptyRodNames : []
         if (emptyRodNames.length) badges.push({ text: `${emptyRodNames.length} 根灯杆无灯`, tone: 'gray' })
         if (Number(stats.detailCount) > 0) {
-          badges.push({ text: '密集区域详图见逐灯 DMX 附件', tone: 'gray' })
+          const text = detailLines.length
+            ? `${stats.unlabeledPointCount} 个点位见灯位局部图（${detailLines.length} 张）`
+            : `${stats.unlabeledPointCount} 个点位未直接标注`
+          badges.push({ text, tone: 'gray' })
         }
         return { ...line, text: '', badges }
       })
@@ -1144,24 +1148,26 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
         headerMetaText: lightingHeaderMeta,
       },
     ))
-    if (includeDmxDetails) {
-      const detailLines = includeLongProjectName([
-        ...linesForLighting(lighting, positionMarks, '逐灯 DMX 地址表'),
-        ...lightingDiagramLines(detailDiagrams),
-      ], source.project)
+    const lightingAttachments = []
+    if (detailLines.length) lightingAttachments.push({
+      id: 'lighting-details', title: '灯位局部图', lines: detailLines,
+    })
+    if (includeDmxDetails) lightingAttachments.push({
+      id: 'dmx-details', title: '逐灯 DMX 地址表', lines: linesForLighting(lighting, positionMarks, '逐灯 DMX 地址表'),
+    })
+    for (const { id, title, lines } of lightingAttachments) {
       const detailPages = paginateReportLines(
-        wrapReportLines(detailLines), source.project, projectFields.metaText,
+        wrapReportLines(includeLongProjectName(lines, source.project)), source.project, projectFields.metaText,
         {
           maxPageHeight: REPORT_A4_PAGE_HEIGHT,
           fixedPageHeight: true,
           documentKind: 'attachment',
-          documentTitle: '逐灯 DMX 地址表',
+          documentTitle: title,
           headerMetaText: lightingHeaderMeta,
         },
       )
       if (detailPages.length) attachments.push({
-        id: 'dmx-details', title: '逐灯 DMX 地址表',
-        pages: attachDocumentPageNumbers(detailPages, 'attachment', '逐灯 DMX 地址表'),
+        id, title, pages: attachDocumentPageNumbers(detailPages, 'attachment', title),
       })
     }
   }

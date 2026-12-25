@@ -222,7 +222,10 @@ const cases = [
       main.openFloatingCard(r.event({ index: 0 })); assert(r.selectors.length)
       r.selectors.shift().run(null); await wait(35)
       assert.equal(main.data.floatingVisible, true)
-      main.closeFloatingCard(); main.openFloatingCard(r.event({ index: 1 })); r.selectors.shift().run(r.rect)
+      main.closeFloatingCard(); main.openFloatingCard(r.event({ index: 1 }))
+      assert.equal(r.selectors.length, 0, 'Opening is ignored while the card closes')
+      await wait(280)
+      main.openFloatingCard(r.event({ index: 1 })); r.selectors.shift().run(r.rect)
       await wait(280)
       assert.equal(main.data.floatingVisible, true)
       assert.equal(main.data.floatingGroup._lightingGroupId, main.data.groupCards[1]._lightingGroupId, 'Old close timer cleared a newly opened card')
@@ -237,12 +240,8 @@ const cases = [
     const r=createRuntime();seed(r)
     try{
       const main=r.make('main'),start={clientX:200,clientY:200}
-      main.onGroupTouchStart(r.event({index:0},{},{touches:[start],changedTouches:[start]}))
-      main.onGroupTouchEnd(r.event({index:0},{},{touches:[],changedTouches:[{clientX:140,clientY:430}]}))
-      assert.equal(main.data.swipedGroupIndex,-1,'Vertical list scroll revealed delete')
-      main.onGroupTouchStart(r.event({index:0},{},{touches:[start],changedTouches:[start]}))
-      main.onGroupTouchEnd(r.event({index:0},{},{touches:[],changedTouches:[{clientX:100,clientY:205}]}))
-      assert.equal(main.data.swipedGroupIndex,0,'Intentional horizontal group swipe did not reveal delete')
+      assert.equal(main.onGroupTouchStart, undefined, 'Group cards do not expose swipe deletion')
+      assert.equal(main.onGroupTouchEnd, undefined, 'Group cards do not expose swipe deletion')
       main.openFloatingCard(r.event({index:0}));await wait(35)
       const style=main.data.floatingStyle
       main.onFloatingTouchStart({touches:[start],changedTouches:[start]})

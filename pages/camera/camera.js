@@ -263,6 +263,7 @@ function clearCameraResultReport(page) {
 }
 
 function cancelCameraReportForThemeChange(page) {
+  page._previewJob = null
   page._cameraReportCacheCheckRevision = (page._cameraReportCacheCheckRevision || 0) + 1
   cancelResultReportGeneration(page)
 }
@@ -515,6 +516,7 @@ Page({
     })
   },
   onHide() {
+    this._previewJob = null
     this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisibilityRevision = (this._pageVisibilityRevision || 0) + 1

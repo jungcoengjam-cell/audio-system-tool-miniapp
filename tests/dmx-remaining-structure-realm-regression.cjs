@@ -74,10 +74,12 @@ page._layout = {
 }
 page._geometry = { rods: [{ id: 'rod-1', type: 'internal' }] }
 page.getGeometry = () => page._geometry
-page.nextRodPosition = () => 0.5
+const fixture = { stableId: 'fixture-1', groupId: 'group-1', addressText: 'A001' }
+page._fixtures = [fixture]
 page.saveLayoutOnly = next => { writes += 1; page._layout = next; return true }
 page.requestPreviewScrollIntoView = () => {}
-page.assignFixtureToRod({ stableId: 'fixture-1', addressText: 'A001' }, 'rod-1')
+page.assignFixtureToRod(fixture, 'rod-1')
+assert.equal(page._layout.positionsById[fixture.stableId].t, .5)
 const highlightTimerId = page._highlightTimer
 assert(timerRows.some(row => row.id === highlightTimerId && row.delay === 1200), 'placement highlight must use the replaced VM timer')
 assert.equal(writes, 1, 'the initial fixture placement should write once')

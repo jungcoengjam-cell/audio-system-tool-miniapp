@@ -349,6 +349,7 @@ async function runCase(label, counts, groupNames = []) {
 
   const positionsBefore = JSON.stringify(layoutPage._layout.positionsById)
   layoutPage[shareHandler]()
+  const exportPage = layoutPage._exportPages[0]
   await waitFor(() => layoutPage.data.previewVisible, label + ': export did not reach the preview state')
   const imagePath = layoutPage.data.layoutImagePath
   assert.strictEqual(imagePath, 'temp://dmx-unified-1.png')
@@ -370,7 +371,7 @@ async function runCase(label, counts, groupNames = []) {
   }
   assert(outputTexts.has('面光杆1'), label + ': output omitted the front-light rod label')
   assert(outputTexts.has('TuneBuddy'), label + ': output omitted the diagram footnote')
-  const exportPage = layoutPage._exportPages[0]
+  assert.deepEqual(layoutPage._exportPages, [])
   const baseDerivedDiagramMinimum = assertBaseDiagramFloor(exportPage, label)
   assert.strictEqual('addressLayout' in exportPage, false,
     label + ': direct image export must not carry a duplicate address appendix layout')
@@ -484,6 +485,48 @@ function checkPlacementHighlights() {
   }
 }
 
+// Reports and legends use different scales. Compare operation order and paint colors.
+const signature = calls => calls.map(({ op, args }) => op.endsWith('Style') ? op + ':' + args[0] : op).join('|')
+
+function checkReportSymbols(layout, rod, fixture, icon, rail) {
+  // Force both a shared P mark and a zoomed collision detail in the project report.
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    ...fixture, stableId: 'f' + i, groupId: 'g', fixtureIndex: i + 1, channelCount: 1,
+    globalIndex: i + 1, startAddress: i + 1, endAddress: i + 1,
+    addressText: 'A' + String(i + 1).padStart(3, '0'), rangeText: 'A' + String(i + 1).padStart(3, '0'),
+    position: { rodId: rod.id, t: .5 + Math.max(0, i - 1) * .001 }, checked: true,
+  }))
+  const positionsById = Object.fromEntries(rows.map(f => [f.stableId, f.position]))
+  const scheme = {
+    layout: { ...layout, positionsById }, preferences: { groups: [{ name: fixture.groupName, fixtureCount: rows.length }] },
+    groupIds: ['g'], fixtureIdsByGroup: { g: rows.map(f => f.stableId) },
+  }
+  const result = require('../pages/records/report-snapshot-adapter').buildReportImageTasks({
+    type: 'lighting', lighting: { fixtures: rows, scheme },
+  })
+  assert(result.ok, result.error)
+  assert(result.overviewSnapshot.detailSnapshots.some(detail => detail.view.s > 1))
+  assert.deepEqual(new Set(result.tasks.map(t => t.reportRole)), new Set(['overview', 'detail']))
+  const labels = new Set()
+  for (const task of result.tasks) {
+    const ctx = createRecordingContext()
+    task.drawSegment(ctx, 0, task.height)
+    const ops = signature(ctx.calls)
+    assert(ops.includes(icon), task.title + ' must use the same PAR symbol as the legend')
+    assert(ops.includes(rail), task.title + ' must use the canvas metal rail and end cap')
+    assert.equal(ops.split(icon).length - 1, new Set(task.coveredFixtureIds.map(id => positionsById[id].t)).size,
+      'Draw each distinct position exactly once')
+    assert(!ops.includes('#218654'), 'Report must omit interactive check badges')
+    assert.equal(ctx.calls.filter(c => c.text === '布置概况').length, 1)
+    if (task.reportRole === 'overview') {
+      assert(ctx.calls.filter(c => c.op === 'quadraticCurveTo').length > 2, 'Report must retain seating')
+    }
+    ctx.calls.forEach(c => { if (c.text) labels.add(c.text) })
+  }
+  assert(labels.has('P1') && !labels.has('#1') && !labels.has('#2'))
+  for (let i = 3; i <= rows.length; i++) assert(labels.has('#' + i))
+}
+
 function checkPictureSymbols() {
   const renderer = require('../pages/common/layout-renderer')
   const model = require('../pages/common/layout-model')
@@ -496,8 +539,6 @@ function checkPictureSymbols() {
   const fixtures = ['LED PAR', '摇头灯', '平板柔光灯', '成像灯'].map((groupName, groupIndex) => ({
     stableId: 'abcd'[groupIndex], groupName, groupIndex, addressText: 'A00' + (2 * groupIndex + 1),
   }))
-  // The legend draws at a different size. Compare operation order and paint colors independently of scale.
-  const signature = calls => calls.map(({ op, args }) => op.endsWith('Style') ? op + ':' + args[0] : op).join('|')
   for (const theme of ['light', 'dark']) {
     const snapshot = { layout, fixtures, theme: renderer.getCanvasTheme(theme) }
     const [page] = renderer.buildLightingExportPages(snapshot, { includeFixtureLegend: true })
@@ -516,6 +557,7 @@ function checkPictureSymbols() {
     assert(title > 0)
     const diagram = picture.calls.slice(0, title)
     assert(diagram.filter(c => c.op === 'quadraticCurveTo').length > 2, 'PNG should retain auditorium seating')
+    let parIcon
     const icons = new Set()
     const canvasOps = signature(canvas.calls), pictureOps = signature(diagram)
     let start = title + 1
@@ -529,6 +571,7 @@ function checkPictureSymbols() {
       assert(icon.includes(color))
       assert(canvasOps.includes(icon), 'Canvas and legend disagree for ' + fixture.groupName)
       assert(pictureOps.includes(icon), 'Export and legend disagree for ' + fixture.groupName)
+      if (theme === 'light' && fixture.groupIndex === 0) parIcon = icon
       icons.add(icon.replaceAll(color, 'group'))
       start = end + 1
     }
@@ -540,6 +583,11 @@ function checkPictureSymbols() {
     assert(layers.filter(c => c.op === 'moveTo').length > 1, 'Metal rails need layered strokes')
     assert(layers.filter(c => c.op === 'arc').length > 1, 'End caps need concentric layers')
     assert.deepEqual(rail(diagram), layers)
+    if (theme === 'light') {
+      const firstStroke = canvas.calls.indexOf(layers[0]) - 2
+      const endCap = canvas.calls.indexOf(layers.at(-1)) + 2
+      checkReportSymbols(layout, rod, fixtures[0], parIcon, signature(canvas.calls.slice(firstStroke, endCap)))
+    }
     const report = createRecordingContext()
     const labeled = { ...snapshot, fixtures: fixtures.map(f => ({ ...f, reportLabel: f.stableId })) }
     renderer.renderLightingReportPage(report, labeled, renderer.buildLightingReportPages(labeled)[0], theme)

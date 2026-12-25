@@ -26,6 +26,7 @@ const {
 } = require('./wiring-renderer')
 const { vibrate } = require('../../utils/haptics')
 const resultActionMethods = require('../common/result-actions')
+const { preparePreview, openPreparedPreview } = require('../common/report-sheet')
 const {
   syncPageFavorite,
   saveEditorRecord: saveEditorRecordAction,
@@ -670,6 +671,7 @@ Page({
   },
 
   clearWiringGenerationState(clearImage = true, updatePage = true) {
+    this._previewJob = null
     if (clearImage) this._reportImageTheme = ''
     if (this._reportLoading && typeof wx.hideLoading === 'function') wx.hideLoading()
     this._reportLoading = false
@@ -708,6 +710,7 @@ Page({
   },
 
   cancelWiringGenerationForTheme() {
+    this._previewJob = null
     if (!this._reportPending && !this._reportLoading && !this.data.isGeneratingResultReport) return false
     if (this._wiringLifecycle) this._wiringLifecycle.invalidate()
     if (this._reportLoading && typeof wx.hideLoading === 'function') wx.hideLoading()
@@ -1305,16 +1308,27 @@ Page({
     }
   },
 
-  generateResultReportImage() {
+  prepareResultReport() {
+    if (!this._pageVisible || !this.data.resultActionsVisible || !this.data.supported
+      || this.data.resultReportPreviewVisible || this.data.isGeneratingResultReport || this._reportPending) return
+    const theme = getCurrentTheme()
+    const token = this._wiringLifecycle.currentToken()
+    const path = this._reportImageTheme === theme && this.data.resultReportImagePath
+    preparePreview(this, path, () => this._wiringLifecycle.isCurrent(token) && getCurrentTheme() === theme,
+      warmup => this.generateResultReportImage({ warmup }), () => this.generateResultReportImage())
+  },
+
+  generateResultReportImage({ warmup } = {}) {
     if (!this._pageVisible || this._pageUnloaded) return false
     const model = this.data.model
     if (!model || !model.supported || !Array.isArray(model.connections) || !model.connections.length) {
-      wx.showToast({ title: (model && model.reason) || '当前组合暂无可生成的接线图', icon: 'none' })
-      return
+      if (!warmup) wx.showToast({ title: (model && model.reason) || '当前组合暂无可生成的接线图', icon: 'none' })
+      return false
     }
     if (this.data.isGeneratingResultReport || this._reportPending) return
+    if (!warmup && openPreparedPreview(this)) return true
     const imageTheme = getCurrentTheme()
-    if (this.data.resultReportImagePath && this._reportImageTheme === imageTheme) {
+    if (!warmup && this.data.resultReportImagePath && this._reportImageTheme === imageTheme) {
       const previewWasHidden = !this.data.resultReportPreviewVisible
       this.clearResultReportPreviewCloseTimer()
       this.invalidateDiagramRender()
@@ -1325,84 +1339,76 @@ Page({
       return
     }
     if (typeof wx.createCanvasContext !== 'function' || typeof wx.canvasToTempFilePath !== 'function') {
-      wx.showToast({ title: '当前微信版本暂不支持生成图片', icon: 'none' })
-      return
+      if (!warmup) wx.showToast({ title: '当前微信版本暂不支持生成图片', icon: 'none' })
+      return false
     }
 
     this.clearResultReportPreviewCloseTimer()
     const width = EXPORT_WIDTH
     const reportOptions = getReportOptions({ ...this.data, theme: imageTheme })
     const height = getReportHeight(width, model, reportOptions)
-    const revision = this._wiringLifecycle.begin()
-    this._reportPending = true
-    this._reportLoading = true
+    const revision = warmup ? this._wiringLifecycle.currentToken() : this._wiringLifecycle.begin()
+    const current = () => this._wiringLifecycle.isCurrent(revision) && (!warmup || warmup.current())
+    const fail = (title = '图片生成失败，请重试') => {
+      if (!current()) return
+      if (warmup) return warmup.finish(false)
+      this.finishWiringGeneration(revision)
+      wx.showToast({ title, icon: 'none' })
+    }
+    this._reportPending = !warmup
+    this._reportLoading = !warmup
     this._reportImageTheme = ''
     this.setData({
       resultReportCanvasWidth: width,
       resultReportCanvasHeight: height,
-      isGeneratingResultReport: true,
+      isGeneratingResultReport: !warmup,
       resultReportImagePath: '',
       resultReportPreviewVisible: false,
       resultReportPreviewClosing: false,
       resultReportPreviewStyle: '',
     }, () => {
-      if (!this._wiringLifecycle.isCurrent(revision)) return
-      if (typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
-      loadReportSolderPhotos(model, () => this._wiringLifecycle.isCurrent(revision), (error, photos) => {
-        if (error) {
-          commitIfWiringTaskCurrent(this, revision, () => {
-            this.finishWiringGeneration(revision)
-            wx.showToast({ title: '接头照片读取失败，请重试', icon: 'none' })
+      if (!current()) return
+      if (!warmup && typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
+      loadReportSolderPhotos(model, current, (error, photos) => {
+        if (error) return fail('接头照片读取失败，请重试')
+        if (!photos || !current()) return
+        try {
+          const context = wx.createCanvasContext(EXPORT_CANVAS_ID, this)
+          drawWiringReport(context, model, width, height, { ...reportOptions, photos })
+          context.draw(false, () => {
+            if (!current()) return
+            try {
+              wx.canvasToTempFilePath({
+                canvasId: EXPORT_CANVAS_ID,
+                width,
+                height,
+                destWidth: width,
+                destHeight: height,
+                fileType: 'png',
+                quality: 1,
+                success: ({ tempFilePath } = {}) => {
+                  if (!current()) return
+                  if (!tempFilePath) return fail()
+                  if (warmup) {
+                    this._reportImageTheme = imageTheme
+                    this.setData({ resultReportImagePath: tempFilePath })
+                    return warmup.finish(true)
+                  }
+                  if (this._pageVisible && !this._pageUnloaded) vibrate('medium')
+                  this.finishWiringGeneration(revision, {
+                    resultReportImagePath: tempFilePath,
+                    resultReportPreviewVisible: true,
+                  }, imageTheme)
+                },
+                fail: () => fail(),
+              }, this)
+            } catch (error) {
+              fail()
+            }
           })
-          return
+        } catch (error) {
+          fail()
         }
-        if (!photos || !this._wiringLifecycle.isCurrent(revision)) return
-          try {
-            const context = wx.createCanvasContext(EXPORT_CANVAS_ID, this)
-            drawWiringReport(context, model, width, height, { ...reportOptions, photos })
-            context.draw(false, () => {
-              if (!this._wiringLifecycle.isCurrent(revision)) return
-              try {
-                wx.canvasToTempFilePath({
-                  canvasId: EXPORT_CANVAS_ID,
-                  width,
-                  height,
-                  destWidth: width,
-                  destHeight: height,
-                  fileType: 'png',
-                  quality: 1,
-                  success: ({ tempFilePath } = {}) => {
-                    commitIfWiringTaskCurrent(this, revision, () => {
-                      if (!tempFilePath) {
-                        this.finishWiringGeneration(revision)
-                        wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
-                        return
-                      }
-                      if (this._pageVisible && !this._pageUnloaded) vibrate('medium')
-                      this.finishWiringGeneration(revision, {
-                        resultReportImagePath: tempFilePath,
-                        resultReportPreviewVisible: true,
-                      }, imageTheme)
-                    })
-                  },
-                  fail: () => commitIfWiringTaskCurrent(this, revision, () => {
-                    this.finishWiringGeneration(revision)
-                    wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
-                  }),
-                }, this)
-              } catch (error) {
-                commitIfWiringTaskCurrent(this, revision, () => {
-                  this.finishWiringGeneration(revision)
-                  wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
-                })
-              }
-            })
-          } catch (error) {
-            commitIfWiringTaskCurrent(this, revision, () => {
-              this.finishWiringGeneration(revision)
-              wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
-            })
-          }
       })
     })
   },

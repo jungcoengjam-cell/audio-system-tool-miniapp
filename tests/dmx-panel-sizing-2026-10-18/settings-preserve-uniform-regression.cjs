@@ -10,6 +10,7 @@ function testRetiredArrangementModeCannotCommit() {
   runtime.seed()
   try {
     const page = runtime.make()
+    assert.deepEqual(page.data.draftArrangements.map(item => item.value), ['preserve', 'uniform'])
     runtime.place(page, 0)
     const before = clone(runtime.workspace.readLightingWorkspace().scheme.layout)
     const writes = runtime.stats.writes
@@ -134,9 +135,11 @@ function testProductionSettingsExposeOnlySupportedModesAndKeepSinglePlacementHel
 
   assert.match(settingsSource, /if \(!\['preserve', 'uniform'\]\.includes\(arrangementMode\)\) return/)
   assert.match(source, /unplacedFixtureCount:/)
-  assert.match(interactionsSource, /nextRodPosition\(layout, geometryRod, exceptId\)/)
+  assert.match(interactionsSource, /getAutomaticRodEdits\(rodId, ids, reverse = false\)/)
+  assert.match(interactionsSource, /getAutomaticRodEdits\(tap\.targetId, \[id\]\)/)
+  assert.match(interactionsSource, /getAutomaticRodEdits\(rodId, \[String\(fixture\.stableId\)\]\)/)
   for (const template of templates) {
-    assert.equal((template.match(/class="arrangement-choice /g) || []).length, 2)
+    assert.match(template, /wx:for="\{\{draftArrangements\}\}"[^>]*class="arrangement-choice [^"]*"[^>]*data-mode="\{\{item.value\}\}"[^>]*bindtap="onDraftArrangementTap"/)
     assert.doesNotMatch(template, /未上杆批量安排|batch-target|batch-arrangement|onBatchTargetRodChange/)
   }
   for (const style of styles) assert.doesNotMatch(style, /batch-target|batch-arrangement|arrangement-choice-batch/)

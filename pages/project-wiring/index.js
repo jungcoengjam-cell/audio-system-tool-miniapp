@@ -13,11 +13,8 @@ const {
   emptySchedule,
 } = require('../../utils/project-wiring')
 const { buildScheduleSummary } = require('./schedule-summary')
-const { countProjectLines } = require('../common/wiring-display')
 const {
-  createProject,
   getProjectWiring,
-  getProjects,
   saveProjectWiring,
 } = require('../../utils/records')
 const { shareGeneratedImage } = require('../../utils/report-image-actions')
@@ -472,122 +469,8 @@ const pageDefinition = {
     return true
   },
 
-  requestProjectPicker() {
-    if (this.data.saving || this.data.projectCreating) return
-    const openPicker = () => {
-      if (this._destroyed) return
-      if (this.data.reportPreviewVisible) this.closeReportPreview()
-      this.openProjectPicker()
-    }
-    if (this.data.editorVisible) {
-      const closeAndOpen = () => { this.closeEditor(); openPicker() }
-      if (!this.hasUnsavedDraft()) {
-        closeAndOpen()
-        return
-      }
-      wx.showModal({
-        title: '切换项目并放弃编辑？',
-        content: '当前线路有未保存修改。继续后会关闭编辑表单，但不会更改原线路。',
-        confirmText: '继续选择',
-        confirmColor: '#d70015',
-        success: ({ confirm }) => { if (confirm && !this._destroyed) closeAndOpen() },
-      })
-      return
-    }
-    if (this.data.batchVisible) {
-      const closeAndOpen = () => { this.closeBatch(); openPicker() }
-      if (!this._batchDirty && !this.data.batchPreviewLines.length) {
-        closeAndOpen()
-        return
-      }
-      wx.showModal({
-        title: '切换项目并放弃批量设置？',
-        content: '当前批量线路的端口设置和预览尚未保存。',
-        confirmText: '继续选择',
-        confirmColor: '#d70015',
-        success: ({ confirm }) => { if (confirm && !this._destroyed) closeAndOpen() },
-      })
-      return
-    }
-    openPicker()
-  },
-
-  openProjectPicker() {
-    if (this._destroyed) return
-    this.invalidateExport(false)
-    const requestRevision = ++this._projectPickerRevision
-    this.setData({
-      projectPickerVisible: true,
-      projectPickerLoading: true,
-      projectPickerError: '',
-      projectPickerName: '',
-    })
-    let result
-    try {
-      result = getProjects()
-    } catch (error) {
-      result = null
-    }
-    const finish = (projects) => {
-      if (this._destroyed || requestRevision !== this._projectPickerRevision || !this.data.projectPickerVisible) return
-      if (!Array.isArray(projects)) {
-        this.setData({ projectPickerLoading: false, projectPickerProjects: [], projectPickerError: '读取项目列表失败，请重试或新建项目。' })
-        return
-      }
-      const projectPickerProjects = projects.filter((project) => project && project.id && project.name).map((project) => ({
-        id: String(project.id),
-        name: String(project.name),
-        lineCount: countProjectLines(project),
-      }))
-      this.setData({ projectPickerLoading: false, projectPickerProjects, projectPickerError: '' })
-    }
-    if (result && typeof result.then === 'function') result.then(finish).catch(() => finish(null))
-    else finish(result)
-  },
-
   onProjectNameInput(event) {
     this.setData({ projectPickerName: String(event.detail && event.detail.value || ''), projectPickerError: '' })
-  },
-
-  cancelProjectPicker() {
-    if (this.data.projectCreating) return
-    this._projectPickerRevision += 1
-    const selectionRequired = !this.projectId
-    this.setData({ projectPickerVisible: false, projectPickerLoading: false, selectionRequired })
-  },
-
-  selectProject(event) {
-    const projectId = String(event.currentTarget && event.currentTarget.dataset.id || '')
-    if (!projectId || !this.data.projectPickerVisible || this.data.projectCreating || this.data.saving
-      || this.data.editorVisible || this.data.batchVisible) return
-    this.enterProject(projectId)
-  },
-
-  createAndOpenProject() {
-    if (this.data.projectCreating || this.data.saving || this.data.editorVisible || this.data.batchVisible) return
-    const name = String(this.data.projectPickerName || '').trim().slice(0, 30)
-    if (!name) {
-      this.setData({ projectPickerError: '请输入项目名称。' })
-      return
-    }
-    this.setData({ projectCreating: true, projectPickerError: '' })
-    let result
-    try {
-      result = createProject(name)
-    } catch (error) {
-      result = null
-    }
-    const finish = (project) => {
-      if (this._destroyed) return
-      if (!project || !project.id) {
-        this.setData({ projectCreating: false, projectPickerError: '创建项目失败，请重试。' })
-        return
-      }
-      this.setData({ projectCreating: false })
-      this.enterProject(String(project.id))
-    }
-    if (result && typeof result.then === 'function') result.then(finish).catch(() => finish(null))
-    else finish(result)
   },
 
   enterProject(projectId) {

@@ -141,7 +141,7 @@
     </view>
   </view>
 
-  <view wx:if="{{shareSheetVisible}}" class="spl-overlay result-sheet-overlay {{shareSheetClosing ? 'spl-closing' : ''}}" bindtap="closeSharePreview">
+  <view wx:if="{{shareSheetVisible}}" class="spl-overlay result-sheet-overlay {{shareSheetClosing ? 'spl-closing' : ''}}" catchtap="closeSharePreview" catchtouchmove="stopTap">
     <view id="splSharePanel" class="spl-sheet share-panel result-sheet result-share {{shareSheetClosing ? 'spl-sheet-closing' : ''}}" catchtap="stopTap">
       <view id="splShareHeader" class="sheet-header result-header">
         <view>
@@ -155,7 +155,7 @@
         <text>{{isCheckingResultReportCache ? '正在检查图片缓存…' : '正在生成结果图片…'}}</text>
       </view>
       <scroll-view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" class="share-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-        <image class="share-image" src="{{resultReportImagePath}}" mode="widthFix" aria-label="声压级结果图片" bindtap="previewResultReportImage"></image>
+        <image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" aria-label="声压级结果图片" bindtap="previewResultReportImage"></image>
       </scroll-view>
       <view wx:else class="share-state share-error" role="alert">
         <text>{{resultReportError || '图片暂未生成，请重试。'}}</text>

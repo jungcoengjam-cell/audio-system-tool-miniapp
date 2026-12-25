@@ -1,0 +1,26 @@
+/* Fade just the scrim. The moving sheet, its scroll-view and the image stay opaque. */
+.spl-overlay.result-sheet-overlay,.sheet-mask.share-preview-mask,.page-root .result-report-preview-overlay,.led-report-overlay,.export-overlay{background:transparent!important;animation:none!important}
+.spl-overlay.result-sheet-overlay::before,.sheet-mask.share-preview-mask::before,.page-root .result-report-preview-overlay::before,.led-report-overlay::before,.export-overlay::before{content:"";position:absolute;inset:0;pointer-events:none;background:rgba(18,20,27,.52);animation:report-dim 180ms ease-out both}
+.sheet-mask.share-preview-mask::before,.led-report-overlay::before{background:rgba(18,20,27,.55)}
+.export-overlay::before{background:rgba(10,12,18,.56)}
+.led-report-overlay.report-preview-closing::before,.export-overlay.overlay-closing::before,.page-root.camera-report-preview-closing .result-report-preview-overlay::before,.spl-overlay.result-sheet-overlay.spl-closing::before,.page-root.result-report-preview-closing .result-report-preview-overlay::before{animation:report-clear 264ms cubic-bezier(.24,.68,.32,1) both}
+.sheet-mask.share-preview-mask.sheet-mask-closing::before{animation:report-clear 180ms ease-in both}
+@keyframes report-dim{from{opacity:0}to{opacity:1}}
+@keyframes report-clear{from{opacity:1}to{opacity:0}}
+.result-sheet.result-share.result-share.result-share{position:relative;box-shadow:none}
+/* The native page-container already moves its content. Promote only CSS-driven sheets. */
+.spl-overlay .result-share,.share-preview-mask .result-share,.result-report-preview-overlay .result-share,.led-report-overlay .result-share,.export-overlay .result-share{will-change:transform}
+.result-report-preview-overlay .result-share,.led-report-overlay .result-share,.export-overlay .result-share{animation:report-rise 300ms cubic-bezier(.2,.72,.25,1) both}
+.page-root.result-report-preview-closing .result-report-preview-sheet,.page-root.camera-report-preview-closing .result-report-preview-sheet,.led-report-overlay.report-preview-closing .result-share,.export-overlay.overlay-closing .result-share{animation:report-drop 264ms cubic-bezier(.24,.68,.32,1) both;pointer-events:none}
+.spl-overlay .result-share.spl-sheet,.share-preview-mask.sheet-mask .result-share{animation-name:report-rise}
+.spl-overlay .result-share.spl-sheet-closing{animation:report-drop 264ms cubic-bezier(.24,.68,.32,1) both}
+.share-preview-mask.sheet-mask.sheet-mask-closing .result-share{animation-name:report-drop}
+@keyframes report-rise{from{transform:translate3d(0,100%,0)}to{transform:translate3d(0,0,0)}}
+@keyframes report-drop{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,100%,0)}}
+.result-share .result-scroll{contain:layout paint}
+.result-share .result-scroll image{display:block;width:100%;height:auto}
+.result-share .result-scroll .share-image{aspect-ratio:750/var(--report-height)}
+.result-sheet.result-share.share-panel .share-state,.result-share .cable-preview-state{flex:1;min-height:0}
+.result-share .cable-preview-state{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--rs-secondary);font-size:16px}
+.cable-preview-state button{min-height:48px;background:var(--rs-control);color:var(--rs-accent);font-size:16px}
+@media(prefers-reduced-motion:reduce){.result-sheet.result-share{animation-duration:1ms!important}.spl-overlay.result-sheet-overlay::before,.sheet-mask.share-preview-mask::before,.page-root .result-report-preview-overlay::before,.led-report-overlay::before,.export-overlay::before{animation-duration:1ms!important}}

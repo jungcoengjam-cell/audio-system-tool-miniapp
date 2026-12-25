@@ -133,12 +133,12 @@ function assertColdPatch(page, patches, options = {}) {
   const patch = patches[0]
   assert.equal(page.data.windowWidth, 430, 'viewport width was not applied in the cold patch')
   assert.equal(page.data.windowHeight, 932, 'viewport height was not applied in the cold patch')
-  assert.equal(page.data.swipeDragIndex, -1)
-  assert.equal(page.data.swipeDragOffset, 0)
-  assert.equal(page.data.swipeDragging, false)
+  for (const key of ['swipedGroupIndex', 'swipeDragIndex', 'swipeDragOffset', 'swipeDragging']) {
+    assert.equal(key in page.data, false, 'obsolete card swipe state remains')
+    assert.equal(key in patch, false, 'cold patch includes obsolete card swipe state')
+  }
   assert.equal(page.data.floatingSwipeOffset, 0)
   assert.equal(page.data.floatingSwipeDragging, false)
-  assert.equal(page.data.swipedGroupIndex, -1)
   assert.equal(page.data.pendingChange, null)
   assert.equal(page.data.removedDetailsExpanded, false)
   assert.equal(page.data.fixtureAddPreview, null)
@@ -148,8 +148,7 @@ function assertColdPatch(page, patches, options = {}) {
   assert.equal(page.data.editorDirty, false)
   assert.equal(page.data.currentFavorite, Boolean(options.favorite))
   for (const key of [
-    'windowWidth', 'windowHeight', 'swipeDragIndex', 'swipeDragOffset', 'swipeDragging',
-    'floatingSwipeOffset', 'floatingSwipeDragging', 'swipedGroupIndex', 'pendingChange',
+    'windowWidth', 'windowHeight', 'floatingSwipeOffset', 'floatingSwipeDragging', 'pendingChange',
     'removedDetailsExpanded', 'fixtureAddPreview', 'floatingGroup', 'floatingVisible',
     'floatingStyle', 'editorDirty', 'currentFavorite', 'groups', 'result',
   ]) assert(Object.prototype.hasOwnProperty.call(patch, key), `cold patch omits ${key}`)

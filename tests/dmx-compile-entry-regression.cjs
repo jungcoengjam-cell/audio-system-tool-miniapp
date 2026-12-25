@@ -104,7 +104,34 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // Previous digest: 779257b0ea228218e239c28b98e1cd564b160a6b4624eda6e57997cf616a4312
 // Fixture thumbnails use the shared sheet and offset in the address and layout previews.
 // Previous digest: a0e75f1e5cfba1ea7298528a11bfa6d0056eb022876d22c5740a9198c57a4f2b
-const FROZEN_TRACE_SHA256 = 'fef23ed34cc54680feadc324f8adaacf40aab49665172a9478ad7cb082d1013d'
+// Preview dimensions and motion add pages/common/report-sheet.wxss to the layout compiler inputs.
+// Previous digest: fef23ed34cc54680feadc324f8adaacf40aab49665172a9478ad7cb082d1013d
+// Approved DMX deletion, fine placement and scoped undo update changes only the reviewed WXML/WXSS inputs.
+// Previous frozen digest: af4a522c05eca56055cf2171e0f084453306bdfbe4d0d2d1992f2291c10d2a81
+// The fine-layout controls moved into a fixed 44px row above the canvas. The compiler trace changed only for the reviewed DMX WXML/WXSS inputs.
+// Previous frozen digest: 470f43e9c3f75b2e98d4ee87771597c882a66f1126efcaf26097809c7c8bc9e5
+// The placement preview is shared by management and quick rod panels; temporary undo UI also changed only reviewed DMX WXML/WXSS inputs.
+// Previous frozen digest: cc2f3b4fdcdcf31080c0be0a14e4aef1da0886ee6eec3b2626c1ef1dc0eb5546
+// Address cards now use tap and selection, with a centered title and an SVG deletion icon.
+// Previous frozen digest: de9f64fa0826f046a5e008762a95b1eaef547e234a19013743b7f23473955003
+// Quick address selection uses an inset outline so scroll edges cannot clip it.
+// Previous frozen digest: a0b6cd8eabe3291c0b9475d401c60fdbccf810899428a9724ae7a77d82f7a8e8
+// Immediate placement replaces batch selection and confirmation in the quick panel.
+// Previous frozen digest: 42e989a7d5eba0c8a2786bd17ffc421dfc24254286717cbb14a8c561e0dbd5a3
+// The overview caption keeps its height as the first light is placed.
+// Quick address cells now distinguish placement on this rod and allow withdrawal.
+// Previous frozen digest: d2bd7165e7efeb607877849f21ee4e76b69c3b143e696b06db88b09e2c417736
+// Address cards animate on mount and render their first 40 addresses before scrolling.
+// Previous frozen digest: f0c35ffaefd77788fed5764967ace433b28000bbb6691a99fd4c536519629caf
+// The full-layout action uses a four-corner frame icon.
+// Previous frozen digest: 540e3d572558a7e2b9b696426386135ad13082395d71673df8bf02c7fd83e346
+// Drag guidance occupies the fixed toolbar instead of the canvas.
+// Previous frozen digest: 954d2933e57ff3cd781e5305a58bd25b8f79f8f569ee9770c7133401c7a50af6
+// The ground action includes the amber platform legend.
+// Previous frozen digest: d265f20fe394b68860cc5c4c786151ba2878a4035875ebd7cf9bb4106768be22
+// Canvas display uses the measured dimensions and the drawer lift.
+// Previous frozen digest: 457d5a1794430e6b852d6211bd3518fdf47560e3e1c55e7599f68b9c28676485
+const FROZEN_TRACE_SHA256 = '0196552caedda17af279d4e86d3f280c0a2265501697943cd960147b18b8de16'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'
@@ -298,10 +325,10 @@ function normalizeApprovedDevicePickerCompileInput(trace) {
   assert.equal(occurrences, 1, 'DMX compiler input must include one shared picker stylesheet')
   assert.equal(args.slice(3).filter((file) => file === toolUiTokensStyle).length, 1,
     'DMX compiler input must include one approved shared token stylesheet')
-  assert.equal(args[2], '11', 'compiler input count includes both quick layout stylesheets')
-  assert.equal(args[8], sharedPickerStyle,
+  assert.equal(args[2], '12', 'compiler input count includes quick layout and shared report stylesheets')
+  assert.equal(args[9], sharedPickerStyle,
     'shared picker stylesheet must follow the page theme stylesheet in compiler inputs')
-  assert.equal(args[9], toolUiTokensStyle,
+  assert.equal(args[10], toolUiTokensStyle,
     'shared token stylesheet must follow the shared picker stylesheet in compiler inputs')
   assert.ok(Object.hasOwn(trace.summary.sources, sharedPickerStyle),
     'compiler summary must record the shared picker stylesheet source hash')
@@ -312,7 +339,7 @@ function normalizeApprovedDevicePickerCompileInput(trace) {
 
   const normalizedTrace = JSON.parse(JSON.stringify(trace))
   const normalizedArgs = normalizedTrace.summary.results[1].args
-  normalizedArgs.splice(8, 1)
+  normalizedArgs.splice(9, 1)
   normalizedArgs[2] = String(normalizedArgs.length - 3)
   normalizedTrace.spawnCalls[1].args = normalizedArgs.slice()
   delete normalizedTrace.summary.sources[sharedPickerStyle]
@@ -734,7 +761,9 @@ function verifyTrace(trace) {
   assert.equal(wcsc.exe, path.join(expectedBinaryDirectory, 'wcsc.exe'))
   assert.deepEqual(wcsc.args.slice(0, 3), ['-js', '-pc', String(wcsc.args.length - 3)])
   assert.equal(Number(wcsc.args[2]), wcsc.args.length - 3)
-  assert.equal(wcsc.args[2], '11', 'compiler includes shared styles and both quick layout stylesheets')
+  assert.equal(wcsc.args[2], '12', 'compiler includes the shared preview and both quick layout stylesheets')
+  assert.equal(wcsc.args[4], 'pages/common/report-sheet.wxss')
+  assert.equal(wcsc.args.slice(3).filter(file => file === 'pages/common/report-sheet.wxss').length, 1)
   for (const partial of ['quick-board', 'quick-panels']) {
     for (const [command, extension] of [[wcc, 'wxml'], [wcsc, 'wxss']]) {
       const source = `pages/dmx-layout/${partial}.${extension}`
@@ -745,13 +774,13 @@ function verifyTrace(trace) {
   const toolUiTokensStyle = 'styles/tool-ui-tokens.wxss'
   assert.equal(wcsc.args.slice(3).filter((file) => file === toolUiTokensStyle).length, 1,
     'DMX compiler must include exactly one shared token stylesheet')
-  assert.equal(wcsc.args[9], toolUiTokensStyle,
+  assert.equal(wcsc.args[10], toolUiTokensStyle,
     'shared token stylesheet must follow the shared picker stylesheet')
   assert.ok(Object.hasOwn(summary.sources, toolUiTokensStyle),
     'compiler summary must record the shared token stylesheet source hash')
   assert.equal(wcsc.args.slice(3).filter((file) => file === 'styles/device-picker-shared.wxss').length, 1,
     'DMX compiler must include exactly one shared picker stylesheet')
-  assert.equal(wcsc.args[8], 'styles/device-picker-shared.wxss',
+  assert.equal(wcsc.args[9], 'styles/device-picker-shared.wxss',
     'shared picker stylesheet must follow the page theme stylesheet')
   assert.ok(wcc.args.length > 3)
   assert.ok(wcsc.args.length > 3)

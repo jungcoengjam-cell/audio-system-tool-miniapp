@@ -277,7 +277,7 @@ function runDmxLayoutFixture(runtime) {
     createDefaultStageLayout: layoutModel.createDefaultStageLayout,
     createStageGeometry: layoutModel.createStageGeometry,
     layoutFingerprint() { return '' }, makeId() { return 'fixture' }, migrateLegacyLayout() {},
-    readLightingWorkspace() { return { ok: false } }, schemeFingerprint() { return '' },
+    readLightingWorkspace() { return { ok: true, scheme: {} } }, schemeFingerprint() { return '' },
     renderLightingExportPage(...args) {
       draws.push(args[3])
       return layoutRenderer.renderLightingExportPage(...args)
@@ -288,10 +288,10 @@ function runDmxLayoutFixture(runtime) {
   const methods = createLayoutExportMethods(deps)
   const page = {
     ...methods,
-    data: { isGeneratingImage: false, previewVisible: false, previewClosing: false,
+    data: { contextLabel: '主题回归', isGeneratingImage: false, previewVisible: false, previewClosing: false,
       layoutImagePath: '', layoutImagePaths: [], exportCanvasActive: false },
     _alive: true, _visible: true, _layout: layoutModel.createDefaultStageLayout('12', '8', () => 'rod-1'),
-    _layoutDirty: false, _generationToken: 0, _visibilityToken: 1,
+    _contextId: 'layout', _loadedSchemeFingerprint: '', _layoutDirty: false, _generationToken: 0, _visibilityToken: 1,
     setData(patch, callback) { Object.assign(this.data, patch); callback?.() },
     buildExportSnapshot(theme) {
       return { layout: this._layout, fixtures: [], contextLabel: '主题回归', theme: layoutRenderer.CANVAS_THEMES[theme] }
@@ -319,11 +319,11 @@ function runDmxLayoutFixture(runtime) {
   assert.equal(page._layoutImageTheme, 'light')
 
   const lightDraws = draws.length
-  start()
-  assert.equal(draws.length, lightDraws + 1,
-    'DMX layout retains its existing always-export behavior for same-theme requests')
-  assert.equal(draws.at(-1), 'light')
-  finish('wxfile://dmx-light-again.png')
+  page.data.previewVisible = false
+  page.generateLayoutImage()
+  assert.equal(draws.length, lightDraws, 'same-theme layout reuses the original image')
+  assert.equal(page.data.previewVisible, true)
+  assert.equal(page.data.layoutImagePath, 'wxfile://dmx-light.png')
 
   runtime.setTheme('dark')
   start()
@@ -343,7 +343,7 @@ function runDmxLayoutFixture(runtime) {
   assert.equal(page.data.isGeneratingImage, false, 'DMX theme cancellation settles generation state')
   assert.equal(page._layoutImageTheme, 'dark')
   assert(runtime.loading.some((entry) => entry.type === 'hide'), 'DMX theme cancellation closes loading')
-  return { name: 'DMX layout', sameThemeCache: 'not applicable; controller always exports',
+  return { name: 'DMX layout', sameThemeCache: true,
     themeForwarding: draws.slice(0, 4), staleExportRejected: true }
 }
 

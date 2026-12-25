@@ -1,41 +1,64 @@
 <import src="quick-panels.wxml"/>
 <view class="layout-page {{placementMode || quickSelected ? 'qb-raised' : ''}} {{isLandscape ? 'landscape' : ''}} {{darkMode ? 'dark-mode' : ''}}">
-	<view class="layout-nav" style="height:{{navigationHeight}}px;">
-		<view class="nav-back" style="top:{{shareTop}}px" bindtap="goBack"><view class="nav-back-icon"/></view>
-		<view class="nav-title" style="left:{{navTitleCenter}}px;top:{{shareTop + 9}}px">灯位图</view>
-	</view>
-	<view class="context-row">
-		<picker class="context-native-picker" mode="selector" range="{{lightingContexts}}" range-key="name" value="{{contextPickerIndex}}" bindchange="onLightingContextPickerChange">
-			<view class="context-selector"><text>{{contextLabel}}</text><text class="context-chevron">⌄</text></view>
-		</picker>
-		<view class="context-share {{isGeneratingImage ? 'context-share-disabled' : ''}}" bindtap="generateLayoutImage"><view class="share-glyph"><view class="share-tray"/><view class="share-stem"/><view class="share-head"/></view></view>
-	</view>
+<view class="layout-nav" style="height:{{navigationHeight}}px;">
+<view class="nav-back" style="top:{{shareTop}}px" bindtap="goBack"><view class="nav-back-icon"/></view>
+<view class="nav-title" style="left:{{navTitleCenter}}px;top:{{shareTop + 9}}px">灯位图</view>
+</view>
+<view class="context-row">
+<picker class="context-native-picker" mode="selector" range="{{lightingContexts}}" range-key="name" value="{{contextPickerIndex}}" bindchange="onLightingContextPickerChange">
+<view class="context-selector"><text>{{contextLabel}}</text><text class="context-chevron">⌄</text></view>
+</picker>
+<view class="context-share {{isGeneratingImage ? 'context-share-disabled' : ''}}" bindtap="generateLayoutImage"><view class="share-glyph"><view class="share-tray"/><view class="share-stem"/><view class="share-head"/></view></view>
+</view>
 
-	<view wx:if="{{!hasPlan}}" class="empty-card">
-		<view class="empty-title">暂无可用编址方案</view>
-		<view class="empty-text">{{errorText}}</view>
-	</view>
+<view wx:if="{{!hasPlan}}" class="empty-card">
+<view class="empty-title">暂无可用编址方案</view>
+<view class="empty-text">{{errorText}}</view>
+</view>
 
-	<view wx:if="{{hasPlan}}" class="qb-top">
-		<text>已核对 {{quickChecked}}/{{totalFixtures}}</text>
-		<button class="qb-action" bindtap="openCanvasLocate">查找</button>
-		<button class="qb-action" bindtap="openCanvasManagement">管理</button>
-		<button class="qb-action" bindtap="openLayoutSettings">布局设置</button>
-	</view>
-	<view wx:if="{{hasPlan}}" id="dmxLayoutCanvasShell" class="canvas-shell">
-		<canvas wx:if="{{!quickPanel && !layoutPanelVisible && !locateVisible && !placementVisible && !previewVisible && !isGeneratingImage && !exportCanvasActive}}" type="2d" id="dmxLayoutCanvas" class="layout-canvas"
-			disable-scroll="{{!scrollEnabled}}"
-			bindtouchstart="onCanvasTouchStart" catchtouchmove="onCanvasTouchMove"
-			bindtouchend="onCanvasTouchEnd" bindtouchcancel="onCanvasTouchCancel"></canvas>
-		<view wx:if="{{saveNotice}}" class="save-notice" bindtap="retryLayoutSave">{{saveNotice}}<text wx:if="{{saveRetryVisible}}" class="retry-label">重试</text></view>
-		<view wx:if="{{layoutUndoVisible}}" class="layout-undo-note" catchtap="stopTap"><text>{{layoutUndoLabel}}</text><button class="layout-undo-action" bindtap="undoLayoutArrangement">撤销</button></view>
-		<view wx:if="{{manipulationText}}" class="manipulation-indicator"><view class="manipulation-pulse"/>{{manipulationText}}</view>
-	</view>
+<view wx:if="{{hasPlan}}" class="qb-top">
+<text>已核对 {{quickChecked}}/{{totalFixtures}}</text>
+<button class="qb-action" bindtap="openCanvasLocate">查找</button>
+<button class="qb-action qb-ground-action" bindtap="openGroundPlacement"><view class="qb-ground-icon" aria-hidden="true"/>地面</button>
+<button class="qb-action" bindtap="openLayoutSettings">布局设置</button>
+</view>
+<view wx:if="{{hasPlan}}" class="layout-tools-row">
+<view wx:if="{{manipulationText}}" class="manipulation-indicator"><view class="manipulation-pulse"/>{{manipulationText}}</view>
+<block wx:else>
+<view class="layout-tools-left">
+<picker wx:if="{{!fineRodId}}" class="fine-rod-picker" mode="selector" range="{{fineRodOptions}}" range-key="name" bindchange="onFineRodSelect">
+<view class="fine-rod-picker-label">精细布灯 ⌄</view>
+</picker>
+<view wx:else class="fine-rod-nav">
+<block wx:for="{{fineSteps}}" wx:key="step">
+<view wx:if="{{index}}" class="fine-rod-title"><text>{{fineRodName}}</text><text>{{fineRodIndex}} / {{fineRodCount}}</text></view>
+<button class="layout-toolbar-button" data-step="{{item.step}}" bindtap="onFineRodStep" disabled="{{item.step < 0 ? fineRodIndex <= 1 : fineRodIndex >= fineRodCount}}" aria-label="{{item.label}}">{{item.text}}</button>
+</block>
+</view>
+</view>
+<view class="layout-tools-right">
+<block wx:for="{{zoomSteps}}" wx:key="factor">
+<text wx:if="{{index}}" class="canvas-zoom-value">{{layoutZoomText}}</text>
+<button class="layout-toolbar-button" data-factor="{{item.factor}}" bindtap="onLayoutZoom" disabled="{{index ? layoutZoomAtMax : layoutZoomAtMin}}" aria-label="{{item.label}}">{{item.text}}</button>
+</block>
+<button class="layout-toolbar-button layout-toolbar-full" bindtap="showFullLayout" aria-label="回全图"><view class="layout-full-icon" aria-hidden="true"><view class="layout-full-tl"/><view class="layout-full-tr"/><view class="layout-full-bl"/><view class="layout-full-br"/></view></button>
+</view>
+</block>
+</view>
+<view wx:if="{{hasPlan}}" id="dmxLayoutCanvasShell" class="canvas-shell">
+<canvas wx:if="{{!quickPanel && !layoutPanelVisible && !locateVisible && !placementVisible && !previewVisible && !isGeneratingImage && !exportCanvasActive}}" type="2d" id="dmxLayoutCanvas" class="layout-canvas"
+style="width:{{canvasWidth}}px;--canvas-h:{{canvasHeight}}px;--qb-lift:{{windowHeight <= 460 ? 56 : 76}}px"
+disable-scroll="{{!scrollEnabled}}"
+bindtouchstart="onCanvasTouchStart" catchtouchmove="onCanvasTouchMove"
+bindtouchend="onCanvasTouchEnd" bindtouchcancel="onCanvasTouchCancel"></canvas>
+<view wx:if="{{saveNotice}}" class="save-notice" bindtap="retryLayoutSave">{{saveNotice}}<text wx:if="{{saveRetryVisible}}" class="retry-label">重试</text></view>
+<view wx:if="{{layoutUndoVisible}}" class="layout-undo-note" catchtap="stopTap"><text>{{layoutUndoLabel}}</text><button class="layout-undo-action" bindtap="undoLayoutArrangement">撤销</button></view>
+</view>
 
-	<block wx:if="{{hasPlan}}">
-		<include src="quick-board.wxml"/>
-		<template wx:if="{{quickPanel}}" is="quickPanel" data="{{...quickView,batch:quickPanel == 'batch',quickPanelClosing,overlaySafeBottom,overlayAvailableHeight}}"/>
-	</block>
+<block wx:if="{{hasPlan}}">
+<include src="quick-board.wxml"/>
+<template wx:if="{{quickPanel}}" is="quickPanel" data="{{...quickView,quickView,batch:quickPanel == 'batch',quickPanelClosing,quickUndoVisible,overlaySafeBottom,overlayAvailableHeight}}"/>
+</block>
 
 	<view wx:if="{{locateVisible}}" class="overlay locate-overlay {{locateClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closeLocatePanel">
 		<view class="locate-card {{locateClosing ? 'sheet-closing' : ''}}" catchtap="stopTap">
@@ -56,175 +79,134 @@
 	</view>
 
 	<view wx:if="{{placementVisible}}" class="overlay placement-overlay {{placementClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closePlacementPanel">
-		<view class="placement-card {{placementClosing ? 'sheet-closing' : ''}}" style="max-height:{{placementCardMaxHeight}}px;" catchtap="stopTap">
-			<view class="sheet-handle"/>
-			<view class="placement-heading">
-				<picker class="placement-title-wrap" range="{{placementTargets}}" range-key="name" value="{{placementTargetIndex}}" bindchange="onSelectRod"><view class="placement-title">灯具位置 ⌄</view><view class="placement-subtitle">{{placementTargetSummary}}</view></picker>
-				<button class="placement-search-toggle" aria-label="{{placementSearchExpanded ? '收起搜索' : '搜索地址和灯具'}}" bindtap="togglePlacementSearch">⌕</button>
-				<button class="placement-tool-button" aria-label="整理与清空灯位" bindtap="openPlacementActions">整理</button>
-				<button class="sheet-close panel-close-control" aria-label="关闭灯具位置面板" bindtap="closePlacementPanel"><view class="panel-close-icon" aria-hidden="true"></view></button>
-			</view>
-			<view wx:if="{{placementSearchExpanded}}" class="placement-search"><text>⌕</text><input value="{{placementFilterText}}" placeholder="搜索地址、灯具组或型号" confirm-type="search" bindinput="onPlacementFilterInput" /></view>
-			<view class="placement-preview-top">
-				<view class="{{selectedRodId ? 'rod-overview' : 'ground-preview-panel'}}">
-					<block wx:if="{{selectedRodId}}">
-						<view class="overview-caption">
-							<text class="overview-rod-name">{{selectedRodName}}</text>
-							<text wx:if="{{currentRodSelectedAddress}}" class="overview-selected-caption">已选 {{currentRodSelectedAddress}}</text>
-							<text class="overview-rod-count">{{selectedRodCount}} 台</text>
-						</view>
-						<view class="overview-track">
-							<view class="overview-rail"/>
-							<view wx:for="{{previewItems}}" wx:key="id" class="overview-tick {{item.id === selectedFixtureId ? 'overview-tick-selected' : ''}}" style="left: {{item.t * 100}}%; background: {{item.color}}"/>
-							<view wx:if="{{selectedRodCount > 0}}" class="overview-viewport" style="left:{{previewViewportLeft}}%;width:{{previewViewportWidth}}%;"></view>
-							<view wx:if="{{selectedRodCount === 0}}" class="overview-empty">{{placementPreviewEmptyText}}</view>
-						</view>
-					</block>
-					<block wx:else>
-						<view class="ground-preview-label">舞台地面 · {{groundPreviewItems.length}} 台</view>
-						<view class="ground-preview-stage" aria-hidden="true">
-							<view wx:for="{{groundPreviewItems}}" wx:key="id" class="ground-preview-marker {{item.id === selectedFixtureId ? 'ground-preview-marker-selected' : ''}}"
-								style="left:{{item.xPercent}}%;top:{{item.yPercent}}%">
-								<view class="ground-preview-dot" style="background:{{item.color}}"/>
-							</view>
-						</view>
-					</block>
-					<scroll-view wx:if="{{selectedRodId || groundPreviewItems.length}}" class="{{selectedRodId ? 'placement-preview-strip' : 'ground-preview-strip'}}"
-						scroll-x enhanced show-scrollbar="{{false}}" scroll-into-view="{{previewScrollIntoView}}" bindscroll="onPreviewScroll">
-						<view class="preview-track">
-							<view wx:if="{{previewItems.length}}" class="preview-rail"/>
-							<view wx:for="{{selectedRodId ? previewItems : groundPreviewItems}}" wx:key="id" id="{{item.scrollId}}"
-								class="preview-light-column {{item.id === selectedFixtureId ? 'preview-light-selected' : ''}}"
-								data-fixture-id="{{item.id}}" bindtap="onPreviewFixtureTap" aria-label="查看地址 {{item.addressText}}">
-								<view class="preview-light-head" style="border-color:{{item.color}}">
-									<image class="fixture-sprite-image" src="{{item.spriteSrc}}" style="transform:translateX({{item.spriteOffset}})"/>
-								</view>
-								<text class="preview-light-address" style="color:{{item.color}}">{{item.addressText}}</text>
-							</view>
-							<view wx:if="{{selectedRodId && !selectedRodCount}}" class="preview-empty">{{placementPreviewEmptyText}}</view>
-						</view>
-					</scroll-view>
-					<view wx:if="{{!selectedRodId}}" class="ground-preview-info">{{placementPreviewEmptyText}}</view>
-				</view>
-				<view wx:if="{{selectedFixtureId}}" class="placement-selection-panel" aria-live="polite">
-					<view class="placement-selected-state">{{selectedFixtureAddress}}</view>
-					<view class="placement-check-summary">{{selectedFixtureInfoText}}</view>
-				</view>
-			</view>
-			<view class="placement-gesture-hint">单击放置或撤出当前目标；双击只切换地址勾</view>
-			<scroll-view class="placement-body" scroll-y enhanced show-scrollbar="{{false}}" scroll-into-view="{{placementScrollIntoView}}" bindscroll="onPlacementListScroll">
-				<view id="placement-list-anchor" class="fixture-selection-list">
-					<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">
+<view class="placement-card {{placementClosing ? 'sheet-closing' : ''}}" style="max-height:{{placementCardMaxHeight}}px;" catchtap="stopTap">
+<view class="sheet-handle"/>
+<view class="placement-heading">
+<picker class="placement-title-wrap" range="{{placementTargets}}" range-key="name" value="{{placementTargetIndex}}" bindchange="onSelectRod"><view class="placement-title">灯具位置 ⌄</view><view class="placement-subtitle">{{placementTargetSummary}}</view></picker>
+<button class="placement-search-toggle" aria-label="{{placementSearchExpanded ? '收起搜索' : '搜索地址和灯具'}}" bindtap="togglePlacementSearch">⌕</button>
+<button class="placement-tool-button" aria-label="整理与清空灯位" bindtap="openPlacementActions">整理</button>
+<button class="sheet-close panel-close-control" aria-label="关闭灯具位置面板" bindtap="closePlacementPanel"><view class="panel-close-icon" aria-hidden="true"></view></button>
+</view>
+<view wx:if="{{placementSearchExpanded}}" class="placement-search"><text>⌕</text><input value="{{placementFilterText}}" placeholder="搜索地址、灯具组或型号" confirm-type="search" bindinput="onPlacementFilterInput" /></view>
+<template is="placementPreview" data="{{selectedRodId,selectedRodName,selectedRodCount,currentRodSelectedAddress,previewItems,previewViewportLeft,previewViewportWidth,previewScrollIntoView,selectedFixtureId,placementPreviewEmptyText,groundPreviewItems}}"/>
+<view wx:if="{{selectedFixtureId}}" class="placement-selection-panel" aria-live="polite">
+<view class="placement-selected-state">{{selectedFixtureAddress}}</view>
+<view class="placement-check-summary">{{selectedFixtureInfoText}}</view>
+</view>
+<view class="placement-gesture-hint">单击放置或撤出当前目标；双击只切换地址勾</view>
+<scroll-view class="placement-body" scroll-y enhanced show-scrollbar="{{false}}" scroll-into-view="{{placementScrollIntoView}}" bindscroll="onPlacementListScroll">
+<view id="placement-list-anchor" class="fixture-selection-list">
+<view wx:for="{{placementGroups}}" wx:key="renderId" class="fixture-group">
 						<view wx:if="{{item.showPriorityDivider}}" class="fixture-priority-divider"/>
-						<view class="fixture-group-heading">
-							<view class="group-color-dot" style="background: {{item.color}}"/>
-							<view class="fixture-group-copy"><view class="fixture-group-name">{{item.fixtureDisplayTitle}}</view><view class="fixture-group-meta">{{item.channelCount}} CH · {{item.fixtures.length}} 台</view></view>
-						</view>
-						<view class="fixture-address-grid">
-							<view wx:for="{{item.fixtures}}" wx:for-item="fixture" wx:key="id" id="fixture-{{fixture.id}}"
-								class="fixture-address-chip {{fixture.placed ? 'fixture-chip-placed' : ''}} {{fixture.placedElsewhere ? 'fixture-chip-other-rod' : ''}} {{selectedFixtureId === fixture.id ? 'fixture-address-selected' : ''}}"
-								style="--fixture-color:{{fixture.color}};--fixture-ink:{{fixture.placedTextColor}};"
-								data-fixture-id="{{fixture.id}}" bindtap="onPanelFixtureTap" aria-label="{{fixture.accessibleLabel}}">
-								<text class="fixture-chip-address">{{fixture.addressText}}</text>
-								<view wx:if="{{selectedFixtureId === fixture.id}}" class="fixture-chip-selected-marker">选</view>
-								<text wx:if="{{fixture.placedElsewhere}}" class="fixture-chip-origin">{{fixture.shortRodName}}</text>
-								<view wx:if="{{fixture.checked}}" class="fixture-chip-address-checked" aria-hidden="true">✓</view>
-							</view>
-						</view>
-					</view>
-					<view wx:if="{{placementGroups.length === 0}}" class="no-fixture-results">没有匹配的灯具</view>
-					<view class="fixture-list-tail"/>
-				</view>
-			</scroll-view>
-		</view>
-	</view>
+<view class="fixture-group-heading">
+<view class="group-color-dot" style="background: {{item.color}}"/>
+<view class="fixture-group-copy"><view class="fixture-group-name">{{item.fixtureDisplayTitle}}</view><view class="fixture-group-meta">{{item.channelCount}} CH · {{item.fixtures.length}} 台</view></view>
+</view>
+<view class="fixture-address-grid">
+<view wx:for="{{item.fixtures}}" wx:for-item="fixture" wx:key="id" id="fixture-{{fixture.id}}"
+class="fixture-address-chip {{fixture.placed ? 'fixture-chip-placed' : ''}} {{fixture.placedElsewhere ? 'fixture-chip-other-rod' : ''}} {{selectedFixtureId === fixture.id ? 'fixture-address-selected' : ''}}"
+style="--fixture-color:{{fixture.color}};--fixture-ink:{{fixture.placedTextColor}};"
+data-fixture-id="{{fixture.id}}" bindtap="onPanelFixtureTap" aria-label="{{fixture.accessibleLabel}}">
+<text class="fixture-chip-address">{{fixture.addressText}}</text>
+<view wx:if="{{selectedFixtureId === fixture.id}}" class="fixture-chip-selected-marker">选</view>
+<text wx:if="{{fixture.placedElsewhere}}" class="fixture-chip-origin">{{fixture.shortRodName}}</text>
+<view wx:if="{{fixture.checked}}" class="fixture-chip-address-checked" aria-hidden="true">✓</view>
+</view>
+</view>
+</view>
+<view wx:if="{{placementGroups.length === 0}}" class="no-fixture-results">没有匹配的灯具</view>
+<view class="fixture-list-tail"/>
+</view>
+</scroll-view>
+</view>
+</view>
 
-	<view wx:if="{{layoutPanelVisible}}" class="overlay settings-overlay {{layoutPanelClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closeLayoutSettings">
-		<view class="settings-card {{layoutPanelClosing ? 'sheet-closing' : ''}}" catchtap="stopTap">
-			<view class="sheet-handle"/>
-			<view class="settings-heading"><view class="settings-title">布局设置</view><button class="sheet-close" bindtap="closeLayoutSettings">取消</button></view>
-			<scroll-view class="settings-scroll" style="max-height:{{settingsBodyMaxHeight}}px;" scroll-y scroll-into-view="{{layoutErrorScrollIntoView}}" enhanced show-scrollbar="{{false}}">
-				<view class="settings-section">
-					<view class="settings-section-title">场地尺寸</view>
-					<view class="dimension-fields">
-						<view wx:for="{{draftDimensions}}" wx:key="key" class="dimension-field">
-							<text>{{item.label}}</text>
-							<view class="dimension-input-wrap">
-								<input type="digit" aria-label="场地{{item.label}}，米" value="{{layoutDraft[item.key]}}" data-key="{{item.key}}" bindinput="onDraftStageInput"/>
-								<text>m</text>
-							</view>
-						</view>
-					</view>
-					<view class="settings-section-title apron-title">台口 / 观众方向</view>
-					<view class="direction-grid">
-						<view wx:for="{{draftDirectionOptions}}" wx:key="value" class="direction-choice {{layoutDraft.apronDirection === item.value ? 'direction-choice-active' : ''}}"
-							aria-role="radio" aria-label="台口朝{{item.text}}" aria-checked="{{layoutDraft.apronDirection === item.value}}"
-							data-direction="{{item.value}}" bindtap="onDraftDirectionTap"><view class="direction-arrow">{{item.arrow}}</view>{{item.text}}</view>
-					</view>
-				</view>
+<view wx:if="{{layoutPanelVisible}}" class="overlay settings-overlay {{layoutPanelClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;" bindtap="closeLayoutSettings">
+<view class="settings-card {{layoutPanelClosing ? 'sheet-closing' : ''}}" catchtap="stopTap">
+<view class="sheet-handle"/>
+<view class="settings-heading"><view class="settings-title">布局设置</view><button class="sheet-close" bindtap="closeLayoutSettings">取消</button></view>
+<scroll-view class="settings-scroll" style="max-height:{{settingsBodyMaxHeight}}px;" scroll-y scroll-into-view="{{layoutErrorScrollIntoView}}" enhanced show-scrollbar="{{false}}">
+<view class="settings-section">
+<view class="settings-section-title">场地尺寸</view>
+<view class="dimension-fields">
+<view wx:for="{{draftDimensions}}" wx:key="key" class="dimension-field">
+<text>{{item.label}}</text>
+<view class="dimension-input-wrap">
+<input type="digit" aria-label="场地{{item.label}}，米" value="{{layoutDraft[item.key]}}" data-key="{{item.key}}" bindinput="onDraftStageInput"/>
+<text>m</text>
+</view>
+</view>
+</view>
+<view class="settings-section-title apron-title">台口 / 观众方向</view>
+<view class="direction-grid">
+<view wx:for="{{draftDirectionOptions}}" wx:key="value" class="direction-choice {{layoutDraft.apronDirection === item.value ? 'direction-choice-active' : ''}}"
+aria-role="radio" aria-label="台口朝{{item.text}}" aria-checked="{{layoutDraft.apronDirection === item.value}}"
+data-direction="{{item.value}}" bindtap="onDraftDirectionTap"><view class="direction-arrow">{{item.arrow}}</view>{{item.text}}</view>
+</view>
+</view>
 
-				<view wx:for="{{draftRodSections}}" wx:for-item="section" wx:key="key" class="settings-section">
-					<view class="rod-editor-heading settings-section-title">{{section.title}}</view>
-					<view class="rod-count-control">
-						<text>{{section.label}}数量</text>
-						<view class="count-stepper">
-							<button data-kind="{{section.key}}" data-delta="-1" aria-label="减少一根{{section.title}}" bindtap="changeDraftRodCount">−</button>
-							<text>{{layoutDraft[section.key].length}}</text>
-							<button data-kind="{{section.key}}" data-delta="1" aria-label="增加一根{{section.title}}" bindtap="changeDraftRodCount">＋</button>
-						</view>
-					</view>
-					<block wx:for="{{layoutDraft[section.key]}}" wx:key="id">
-						<view class="rod-editor-row">
-							<view class="rod-editor-label">{{section.label}}{{index + 1}}</view>
-							<text class="rod-distance-caption">{{section.caption}}</text>
-							<view class="rod-distance-input">
-								<input type="digit" aria-label="{{section.label}}{{index + 1}}{{section.distance}}，米" value="{{item.distanceText}}"
-									data-kind="{{section.key}}" data-index="{{index}}" bindinput="onDraftDistanceInput"/>
-								<text>m</text>
-							</view>
-						</view>
-						<view wx:if="{{layoutValidationErrorsById[item.id]}}" id="rod-error-{{item.id}}" class="rod-inline-error">{{layoutValidationErrorsById[item.id]}}</view>
-					</block>
-				</view>
-				<view class="settings-section">
-					<view class="settings-section-title">灯具排列</view>
-					<view class="arrangement-options">
-						<view wx:for="{{draftArrangements}}" wx:key="value" class="arrangement-choice {{arrangementMode === item.value ? 'arrangement-choice-active' : ''}}"
-							aria-role="radio" aria-checked="{{arrangementMode === item.value}}" data-mode="{{item.value}}" bindtap="onDraftArrangementTap">{{item.label}}</view>
-					</view>
-				</view>
-				<view class="settings-bottom-space"/>
-			</scroll-view>
-			<view class="settings-actions"><button class="settings-apply" bindtap="applyLayoutSettings">应用布局</button></view>
+<view wx:for="{{draftRodSections}}" wx:for-item="section" wx:key="key" class="settings-section">
+<view class="rod-editor-heading settings-section-title">{{section.title}}</view>
+<view class="rod-count-control">
+<text>{{section.label}}数量</text>
+<view class="count-stepper">
+<button data-kind="{{section.key}}" data-delta="-1" aria-label="减少一根{{section.title}}" bindtap="changeDraftRodCount">−</button>
+<text>{{layoutDraft[section.key].length}}</text>
+<button data-kind="{{section.key}}" data-delta="1" aria-label="增加一根{{section.title}}" bindtap="changeDraftRodCount">＋</button>
+</view>
+</view>
+<block wx:for="{{layoutDraft[section.key]}}" wx:key="id">
+<view class="rod-editor-row">
+<view class="rod-editor-label">{{section.label}}{{index + 1}}</view>
+<text class="rod-distance-caption">{{section.caption}}</text>
+<view class="rod-distance-input">
+<input type="digit" aria-label="{{section.label}}{{index + 1}}{{section.distance}}，米" value="{{item.distanceText}}"
+data-kind="{{section.key}}" data-index="{{index}}" bindinput="onDraftDistanceInput"/>
+<text>m</text>
+</view>
+</view>
+<view wx:if="{{layoutValidationErrorsById[item.id]}}" id="rod-error-{{item.id}}" class="rod-inline-error">{{layoutValidationErrorsById[item.id]}}</view>
+</block>
+</view>
+<view class="settings-section">
+<view class="settings-section-title">灯具排列</view>
+<view class="arrangement-options">
+<view wx:for="{{draftArrangements}}" wx:key="value" class="arrangement-choice {{arrangementMode === item.value ? 'arrangement-choice-active' : ''}}"
+aria-role="radio" aria-checked="{{arrangementMode === item.value}}" data-mode="{{item.value}}" bindtap="onDraftArrangementTap">{{item.label}}</view>
+</view>
+</view>
+<view class="settings-bottom-space"/>
+</scroll-view>
+<view class="settings-actions"><button class="settings-apply" bindtap="applyLayoutSettings">应用布局</button></view>
 
-			<view wx:if="{{reductionConfirm}}" class="reduction-overlay {{reductionClosing ? 'reduction-closing' : ''}}">
-				<view class="reduction-card" catchtap="stopTap">
-					<view class="reduction-title">确认移除灯杆</view>
-					<view class="reduction-note">{{reductionConfirm.note}}</view>
-					<view wx:for="{{reductionConfirm.rods}}" wx:key="*this" class="reduction-rod">移除：{{item}}</view>
-					<scroll-view class="reduction-fixtures" scroll-y enhanced show-scrollbar="{{false}}">
-						<view wx:for="{{reductionConfirm.fixtures}}" wx:key="id" class="reduction-fixture"><text>{{item.addressText}}</text><text>{{item.groupName}}</text></view>
-					</scroll-view>
-					<view class="reduction-actions"><button class="reduction-cancel" bindtap="cancelLayoutReduction">返回修改</button><button class="reduction-confirm" bindtap="confirmLayoutReduction">{{reductionConfirm.confirmText}}</button></view>
-				</view>
-			</view>
-		</view>
-	</view>
+<view wx:if="{{reductionConfirm}}" class="reduction-overlay {{reductionClosing ? 'reduction-closing' : ''}}">
+<view class="reduction-card" catchtap="stopTap">
+<view class="reduction-title">确认移除灯杆</view>
+<view class="reduction-note">{{reductionConfirm.note}}</view>
+<view wx:for="{{reductionConfirm.rods}}" wx:key="*this" class="reduction-rod">移除：{{item}}</view>
+<scroll-view class="reduction-fixtures" scroll-y enhanced show-scrollbar="{{false}}">
+<view wx:for="{{reductionConfirm.fixtures}}" wx:key="id" class="reduction-fixture"><text>{{item.addressText}}</text><text>{{item.groupName}}</text></view>
+</scroll-view>
+<view class="reduction-actions"><button class="reduction-cancel" bindtap="cancelLayoutReduction">返回修改</button><button class="reduction-confirm" bindtap="confirmLayoutReduction">{{reductionConfirm.confirmText}}</button></view>
+</view>
+</view>
+</view>
+</view>
 
-	<canvas wx:if="{{exportCanvasActive}}" type="2d" id="dmxLayoutExportCanvas"
-		class="export-canvas" style="width:1px;height:1px;"></canvas>
+<canvas wx:if="{{exportCanvasActive}}" type="2d" id="dmxLayoutExportCanvas"
+class="export-canvas" style="width:1px;height:1px;"></canvas>
 
-	<view wx:if="{{previewVisible}}" class="export-overlay result-sheet-overlay {{previewClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;">
-		<view class="export-sheet result-sheet result-share {{previewClosing ? 'sheet-closing' : ''}}">
-			<view class="sheet-handle"/>
-			<view class="export-heading result-header"><view class="export-heading-copy"><view class="export-title result-title">灯位图已生成</view><view class="export-subtitle result-copy">{{contextLabel}}</view></view><button class="sheet-close panel-close-control" aria-label="关闭灯位图预览" bindtap="closePreview"><view class="panel-close-icon" aria-hidden="true"></view></button></view>
-			<scroll-view class="export-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-				<image class="export-image" src="{{layoutImagePath}}" mode="widthFix" bindtap="previewImage"></image>
-			</scroll-view>
-			<view class="export-actions result-footer">
-				<button class="export-share" bindtap="shareImage">分享图片</button>
-				<button class="export-save-current" bindtap="saveImage">保存到相册</button>
-			</view>
-		</view>
-	</view>
+<view wx:if="{{previewVisible}}" class="export-overlay result-sheet-overlay {{previewClosing ? 'overlay-closing' : ''}}" style="padding-top:{{overlaySafeTop + 12}}px;">
+<view class="export-sheet result-sheet result-share">
+<view class="sheet-handle"/>
+<view class="export-heading result-header"><view class="export-heading-copy"><view class="export-title result-title">灯位图已生成</view><view class="export-subtitle result-copy">{{contextLabel}}</view></view><button class="sheet-close panel-close-control" aria-label="关闭灯位图预览" bindtap="closePreview"><view class="panel-close-icon" aria-hidden="true"></view></button></view>
+<scroll-view class="export-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+<image class="export-image" src="{{layoutImagePath}}" mode="aspectFit" style="aspect-ratio:{{layoutImageSizes[exportPageIndex].width}}/{{layoutImageSizes[exportPageIndex].height}}" bindtap="previewImage"></image>
+</scroll-view>
+<view class="export-actions result-footer">
+<button class="export-share" bindtap="shareImage">分享图片</button>
+<button class="export-save-current" bindtap="saveImage">保存到相册</button>
+</view>
+</view>
+</view>
 </view>

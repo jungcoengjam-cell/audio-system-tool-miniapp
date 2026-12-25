@@ -27,30 +27,19 @@
         </view>
       </view>
 
-      <view wx:if="{{hasWiringContent || hasLightingContent}}" class="report-attachments">
+      <view wx:if="{{attachmentOptions.length}}" class="report-attachments">
         <view class="report-attachments-heading">
-          <view class="report-section-title">附表</view>
+          <view class="report-section-title">附件</view>
           <view class="report-section-count">可选，默认不添加</view>
         </view>
         <view class="report-list">
-          <view wx:if="{{hasWiringContent}}" class="report-attachment {{canIncludeWiringDetails ? '' : 'report-attachment-disabled'}}"
-            aria-role="checkbox" aria-label="逐线明细" aria-checked="{{includeWiringDetails}}"
-            aria-disabled="{{!canIncludeWiringDetails}}" data-attachment="wiring"
-            bindtap="toggleWiringDetails" hover-class="report-pressed">
-            <view class="report-check {{includeWiringDetails ? 'report-check-active' : ''}}">{{includeWiringDetails ? '✓' : ''}}</view>
+          <view wx:for="{{attachmentOptions}}" wx:key="key" class="report-attachment {{item.enabled ? '' : 'report-attachment-disabled'}}"
+            aria-role="checkbox" aria-label="{{item.title}}，{{item.subtitle}}" aria-checked="{{item.checked}}"
+            aria-disabled="{{!item.enabled}}" data-index="{{index}}" bindtap="toggleReportAttachment" hover-class="report-pressed">
+            <view class="report-check {{item.checked ? 'report-check-active' : ''}}">{{item.checked ? '✓' : ''}}</view>
             <view class="report-attachment-copy">
-              <view class="report-item-title">逐线明细</view>
-              <view class="report-item-subtitle">{{canIncludeWiringDetails ? '逐条列出接线与完整备注' : '选择线路后可用'}}</view>
-            </view>
-          </view>
-          <view wx:if="{{hasLightingContent}}" class="report-attachment {{canIncludeDmxDetails ? '' : 'report-attachment-disabled'}}"
-            aria-role="checkbox" aria-label="逐灯 DMX 地址表" aria-checked="{{includeDmxDetails}}"
-            aria-disabled="{{!canIncludeDmxDetails}}" data-attachment="dmx"
-            bindtap="toggleDmxDetails" hover-class="report-pressed">
-            <view class="report-check {{includeDmxDetails ? 'report-check-active' : ''}}">{{includeDmxDetails ? '✓' : ''}}</view>
-            <view class="report-attachment-copy">
-              <view class="report-item-title">逐灯 DMX 地址表</view>
-              <view class="report-item-subtitle">各灯具的编址与地址范围{{canIncludeDmxDetails ? '' : ' · 选择灯位后可用'}}</view>
+              <view class="report-item-title">{{item.title}}</view>
+              <view class="report-item-subtitle">{{item.subtitle}}</view>
             </view>
           </view>
         </view>
@@ -146,7 +135,7 @@
       <view class="report-rendering-indicator"></view>
       <view class="report-state-title">正在生成报告预览</view>
       <view class="report-state-copy">{{renderProgressText}}</view>
-      <view class="report-state-copy">请保持页面打开，生成后可翻页查看并导出 PDF。</view>
+      <view class="report-state-copy">{{pageEstimateText}}</view>
       <button class="report-secondary-button report-cancel-button" bindtap="cancelReportGeneration">取消生成</button>
     </view>
   </view>

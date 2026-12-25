@@ -1,6 +1,7 @@
 const { vibrate } = require('../../utils/haptics')
 const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-image-actions')
 const nativeImagePreview = require('../native-image-preview')
+const { preparePreview, openPreparedPreview } = require('../common/report-sheet')
 
 const PREVIEW_CLOSE_DURATION = 320
 
@@ -58,6 +59,7 @@ function bump(page, key) {
 }
 
 function hiddenPreviewChanges(page) {
+  page._previewJob = null
   cancelPreviewClose(page)
   bump(page, '_cameraReportPreviewLayoutRevision')
   bump(page, '_cameraReportCacheCheckRevision')
@@ -93,6 +95,20 @@ function createCameraReportUiMethods(baseMethods = {}) {
   return {
     ...base,
 
+    prepareResultReport() {
+      const { result, resultActionsVisible, resultUpdating, legacyCustomUnsupported, resultReportPreviewVisible,
+        isCheckingResultReportCache, isGeneratingResultReport } = this.data
+      if (!this._pageVisible || !resultActionsVisible || resultUpdating || legacyCustomUnsupported || this._calculationTimer
+        || resultReportPreviewVisible || isCheckingResultReportCache || isGeneratingResultReport || !this.hasCurrentOperationResult()) return
+      const signature = currentSignature(this)
+      const theme = currentImageTheme(this)
+      const path = signature === this.resultReportSignature && theme === this._resultReportImageTheme && this.data.resultReportImagePath
+      const valid = () => this.data.result === result && !this.data.resultUpdating
+        && currentImageTheme(this) === theme && this.hasCurrentOperationResult() && currentSignature(this) === signature
+      preparePreview(this, path, valid, job => base.generateResultReportImage.call(this, job),
+        () => base.generateResultReportImage.call(this))
+    },
+
     finishResultReportGeneration(revision, changes = {}) {
       if (this.resultReportRevision !== revision) return
       if (typeof wx !== 'undefined' && typeof wx.hideLoading === 'function') wx.hideLoading()
@@ -112,6 +128,7 @@ function createCameraReportUiMethods(baseMethods = {}) {
       if (typeof base.generateResultReportImage !== 'function') return false
       if (this.data?.isCheckingResultReportCache || this.data?.isGeneratingResultReport
         || this.data?.resultUpdating || this.data?.legacyCustomUnsupported) return false
+      if (openPreparedPreview(this)) return true
 
       const path = this.data?.resultReportImagePath
       const signature = currentSignature(this)

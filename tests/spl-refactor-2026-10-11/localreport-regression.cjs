@@ -39,6 +39,8 @@ function recordingContext() {
   const measureFonts = new Set()
 
   const methods = {
+    createLinearGradient() { return { addColorStop() {} } },
+    bezierCurveTo(...values) { currentPath.commands.push({ type: 'bezierCurveTo', values }) },
     measureText(text) {
       measureFonts.add(font)
       return { width: measureText(text, font) }
@@ -150,9 +152,9 @@ try {
   assert.equal(REPORT_CANVAS_ID, 'resultReportCanvas')
   assert.equal(REPORT_WIDTH, 750)
   assert.deepEqual(Object.keys(payload), [
-    'title', 'primaryLabel', 'primaryValue', 'primaryUnit', 'description', 'metrics', 'parameters', 'distanceRows',
+    'title', 'result', 'parameters', 'distanceRows',
   ], 'local report exposes only user-facing result content')
-  assert.match(payload.primaryLabel, /自由场理论估算/)
+  assert.equal(payload.result.selectedSpl, stressState.result.selectedSpl)
   assert(!/(?:版本|产品资料|产品数据|使用边界|边界说明)/.test(JSON.stringify(payload)),
     'the rendered payload must not expose report version, product data, or boundary metadata')
   assert.equal(payload.distanceRows.length, 8, 'all report distance rows are retained')
@@ -166,25 +168,23 @@ try {
   const second = recordingContext()
   drawSplReport(second.context, payload, height)
 
-  const requiredFontSizes = [22, 23, 24, 26, 30, 32, 72]
+  const requiredFontSizes = [24, 26, 30, 32, 34, 82]
   const observedFontSizes = new Set([...first.measureFonts, ...second.measureFonts]
     .map(readFontSize).filter((size) => size > 0))
   for (const size of requiredFontSizes) {
-    assert(observedFontSizes.has(size), `local report must measure and draw the ${size}px cable-report typography tier`)
+    assert(observedFontSizes.has(size), `local report must measure and draw the ${size}px report typography tier`)
   }
   const reportFonts = [...first.measureFonts, ...second.measureFonts]
   const usesCableStack = (font) => /-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif/.test(font)
-  const primaryFont = '700 72px Arial'
-  assert(reportFonts.every((font) => usesCableStack(font) || font === primaryFont),
-    'report uses the cable font stack except for the primary numeral whose WeChat rendering is explicitly Arial')
-  assert(reportFonts.includes(primaryFont)
-    && second.commands.some((command) => command.type === 'fillText'
-      && command.text === payload.primaryValue && command.font === primaryFont),
-  'the measured and drawn primary numeral use the Arial face verified against the WeChat image')
-  assert(second.commands.some((command) => command.type === 'setFillStyle' && command.value === '#eaf7f5'),
-    'primary report card uses the cable mint color')
-  assert(second.commands.some((command) => command.type === 'setFillStyle' && command.value === '#eef6ff'),
-    'metric cards use the cable blue color')
+  assert(reportFonts.every(usesCableStack), 'all measured labels use the report system font stack')
+  assert(second.commands.some(command => command.type === 'fillText'
+    && command.text === String(payload.result.selectedSpl) && command.font.startsWith('bold 82px')
+    && command.fillStyle === '#005eb8'), 'primary numeral follows the result card')
+  assert(second.commands.some(command => command.type === 'setFillStyle' && command.value === '#ffffff'),
+    'the light result card uses the page surface')
+  assert(second.commands.some(command => command.type === 'fillText' && /自由场理论估算/.test(command.text)))
+  assert(second.paths.some(path => path.commands.filter(command => command.type === 'bezierCurveTo').length === 9),
+    'the exported plot retains all nine SVG segments')
 
   const textCommands = second.commands.filter((command) => command.type === 'fillText')
   assert(textCommands.length > 20, 'drawing emits the expected title, result, metrics, and parameter text')
@@ -227,8 +227,9 @@ try {
     const firstLine = bounds.firstLine
     const radiusFromY = firstCurve[3] - bounds.minY
     const radiusFromX = firstCurve[0] - firstLine[0]
-    assert(Math.abs(radiusFromY - 22) <= 0.01 && Math.abs(radiusFromX - 22) <= 0.01,
-      'report cards use the cable radius of 22px')
+    const radius = bounds.minX === 32 ? 44 : 22
+    assert(Math.abs(radiusFromY - radius) <= 0.01 && Math.abs(radiusFromX - radius) <= 0.01,
+      'result surface and supplementary grids retain their respective radii')
   }
   assert(pathBounds.filter((bounds) => bounds.hasRoundedCorners
     && Math.abs((bounds.maxY - bounds.minY) - 84) <= 0.01).length >= 8,

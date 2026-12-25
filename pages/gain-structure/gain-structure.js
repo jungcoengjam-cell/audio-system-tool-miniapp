@@ -10,6 +10,7 @@ const { calculateGainStructure, voltageToDbu } = require('./calculation')
 const { readPreferences, removePreferences, writePreferences } = require('../../utils/preferences')
 const { vibrate } = require('../../utils/haptics')
 const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-image-actions')
+const { openReportSheet, prepareResultReport } = require('../common/report-sheet')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 const {
@@ -345,6 +346,7 @@ function invalidateReportForInputChange(page) {
 }
 
 function cancelResultReportWorkForOverlayExit(page) {
+  page._reportPreparation = null
   if (!page.data?.isGeneratingResultReport && !page.data?.isCheckingResultReportCache
     && !page._reportCacheCheckRevision) return false
   page.resultReportRevision = (page.resultReportRevision || 0) + 1
@@ -507,6 +509,7 @@ Page({
   },
 
   onHide() {
+    this._reportPreparation = null
     this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
@@ -1063,9 +1066,7 @@ Page({
       || this.data.projectSheetVisible || this.data.selectorVisible) return false
     vibrate('light')
     this.openPageContainerOverlay('share')
-    this.setData({ shareSheetVisible: true, resultReportError: '' }, () => {
-      if (!this._isUnloaded && !this._pageContainerLeave && this.data.shareSheetVisible) this.generateResultReportImage()
-    })
+    openReportSheet(this, { shareSheetVisible: true, resultReportError: '' })
     return true
   },
 
@@ -1075,8 +1076,7 @@ Page({
     nativeImagePreview.cancel(this)
     if (!this._pageContainerLeave || this._pageContainerLeave.name !== 'share') this.onPageContainerBeforeLeave()
     if (this._pageContainerLeave?.name !== 'share') cancelResultReportWorkForOverlayExit(this)
-    const wasGenerating = Boolean(this.data.isGeneratingResultReport)
-    if (wasGenerating) this.resultReportSignature = ''
+    if (this.data.isGeneratingResultReport && !this.data.resultReportImagePath) this.resultReportSignature = ''
     this.closePageContainerOverlay('share', {
       shareSheetVisible: false,
       isGeneratingResultReport: false,
@@ -1103,26 +1103,30 @@ Page({
     return true
   },
 
-  generateResultReportImage() {
+  prepareResultReport,
+
+  generateResultReportImage({ prepare = false, opening = false } = {}) {
     if (this._pageContainerLeave?.name === 'share') return false
     const record = this.getRecordPayload()
     const payload = buildResultReportPayload(record)
     if (!payload || !this.data.hasValidResult) {
-      if (typeof wx.showToast === 'function') wx.showToast({ title: '暂无可生成的标定结果', icon: 'none' })
+      if (opening) this.setData({ isGeneratingResultReport: false })
+      if (!prepare && typeof wx.showToast === 'function') wx.showToast({ title: '暂无可生成的标定结果', icon: 'none' })
       return false
     }
     payload.resultNature = getCanonicalResultNature(record.resultText)
-    if (this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache) return false
+    payload.gain = this.data.result
+    if (!prepare && !opening && (this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache)) return false
     const signature = this.getResultReportSignature(record)
     const theme = getResultImageTheme()
-    if (this.data.resultReportImagePath && this.resultReportSignature === signature
+    if (!prepare && this.data.resultReportImagePath && this.resultReportSignature === signature
       && this._resultReportImageTheme === theme) {
       const path = this.data.resultReportImagePath
       const revision = (this.resultReportRevision || 0) + 1
       const inputRevision = this._inputRevision || 0
       this.resultReportRevision = revision
       this._reportCacheCheckRevision = revision
-      this.setData({ isCheckingResultReportCache: true, resultReportPreviewVisible: false, resultReportError: '' }, () => {
+      this.setData({ isCheckingResultReportCache: true, isGeneratingResultReport: false, resultReportPreviewVisible: false, resultReportError: '' }, () => {
         if (this._isUnloaded || this._inputRevision !== inputRevision) return
         const isCurrent = () => !this._isUnloaded && this.data.shareSheetVisible
           && this._inputRevision === inputRevision
@@ -1156,7 +1160,7 @@ Page({
     }
     if (typeof wx.createCanvasContext !== 'function'
       || typeof wx.canvasToTempFilePath !== 'function') {
-      this.setData({ resultReportError: '当前微信版本暂不支持生成图片。' })
+      if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '当前微信版本暂不支持生成图片。' })
       return false
     }
     let resultReportCanvasHeight
@@ -1164,9 +1168,18 @@ Page({
       const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
       resultReportCanvasHeight = calculateResultReportHeight(payload, measureContext)
     } catch (error) {
-      this.setData({ resultReportError: '图片排版失败，请重试。' })
+      if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '图片排版失败，请重试。' })
       return false
     }
+    const drawing = {
+      canvasId: REPORT_CANVAS_ID,
+      width: REPORT_WIDTH,
+      height: resultReportCanvasHeight,
+      draw: (context) => drawResultReport(context, payload, resultReportCanvasHeight, theme),
+      getExportOptions: () => getExportDimensions(resultReportCanvasHeight),
+      startExportMeasurement: (dimensions) => startMeasurement('增益架构/结果图导出', dimensions),
+    }
+    if (prepare) return drawing
     const revision = (this.resultReportRevision || 0) + 1
     const inputRevision = this._inputRevision || 0
     this.resultReportRevision = revision
@@ -1201,13 +1214,8 @@ Page({
       if (!current()) return
       try {
         drawAndExportReport(this, {
-          canvasId: REPORT_CANVAS_ID,
+          ...drawing,
           isCurrent: current,
-          width: REPORT_WIDTH,
-          height: resultReportCanvasHeight,
-          draw: (context) => drawResultReport(context, payload, resultReportCanvasHeight, theme),
-          getExportOptions: () => getExportDimensions(resultReportCanvasHeight),
-          startExportMeasurement: (dimensions) => startMeasurement('增益架构/结果图导出', dimensions),
           onSuccess: (imagePath) => {
             if (!imagePath) return finish({ resultReportError: '图片生成失败，请重试。' })
             if (!current()) return

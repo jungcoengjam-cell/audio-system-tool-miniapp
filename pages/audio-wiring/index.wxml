@@ -10,7 +10,7 @@
             </view>
             <view wx:if="{{supported}}" class="diagram-canvas-wrap" style="height:{{diagramCanvasHeight}}px;" catchtap="stopTap">
               <canvas type="2d" id="wiringDiagramCanvas" class="diagram-canvas" style="height:{{diagramCanvasHeight}}px;{{resultActionsVisible && resultActionsPreview ? 'position:absolute;left:-200vw;' : ''}}" hidden="{{selectorVisible || resultReportPreviewVisible || projectDialogVisible || diagramError}}" bindtouchstart="onDiagramTouchStart" bindtouchend="onDiagramTouchEnd" bindtouchcancel="onDiagramTouchCancel"></canvas>
-              <image wx:if="{{resultActionsVisible && resultActionsPreview}}" class="diagram-canvas" src="{{resultActionsPreview}}" style="height:{{diagramCanvasHeight}}px;" aria-hidden="true" catchtap="hideResultActions"></image>
+              <image wx:if="{{(resultActionsVisible || resultReportPreviewVisible) && resultActionsPreview}}" class="diagram-canvas" src="{{resultActionsPreview}}" style="height:{{diagramCanvasHeight}}px;" aria-hidden="true" catchtap="hideResultActions"></image>
               <view wx:if="{{diagramError}}" class="diagram-error" bindtap="retryDiagram">{{diagramError}} · 点按重试</view>
             </view>
             <view wx:elif="{{!hasBothEndpoints}}" class="unsupported-state">

@@ -5,7 +5,7 @@
       <button class="led-report-close panel-close-control" aria-label="关闭方案图片预览" disabled="{{reportPreviewClosing}}" bindtap="closeReportPreview"><view class="panel-close-icon" aria-hidden="true"></view></button>
     </view>
     <scroll-view wx:if="{{!reportPreviewError}}" class="led-report-scroll result-scroll" scroll-y enhanced show-scrollbar="{{true}}" aria-label="方案图片预览">
-      <image class="led-report-image" src="{{reportImagePath}}" mode="widthFix" bindtap="previewReportImage" binderror="onReportPreviewImageError" data-image-path="{{reportImagePath}}"></image>
+      <image class="led-report-image" src="{{reportImagePath}}" mode="aspectFit" style="aspect-ratio:{{reportCanvasWidth}}/{{reportCanvasHeight}}" bindtap="previewReportImage" binderror="onReportPreviewImageError" data-image-path="{{reportImagePath}}"></image>
     </scroll-view>
     <view wx:else class="led-report-image-error result-copy">
       <view>图片暂时无法打开</view>

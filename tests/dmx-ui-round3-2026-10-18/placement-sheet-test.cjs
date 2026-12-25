@@ -105,6 +105,7 @@ async function checkProfile(browser, profile) {
       searchExpanded:p.data.placementSearchExpanded,searchInputVisible:!!card?.querySelector('.placement-search input'),
       bodyScroll:body&&{clientHeight:body.clientHeight,scrollHeight:body.scrollHeight,scrollTop:body.scrollTop,clientWidth:body.clientWidth,scrollWidth:body.scrollWidth},tail:rect(tail),
       capsule,safeArea:info.safeArea,fixtureCount:p._fixtures.length,renderedFixtureCount:p.data.placementGroups.reduce((sum,group)=>sum+group.fixtures.length,0),
+      previewCount:p.data.selectedRodCount,groundPreviewCount:p.data.groundPreviewItems.length,
       summaryClassPresent:!!card?.querySelector('.placement-summary'),
       canvasInDom:!!document.getElementById('dmxLayoutCanvas'),canvasReference:!!p._canvasNode,
       stateUnchanged:JSON.stringify(p._scheme)===window.__qaPlacementBaseline.scheme&&JSON.stringify(p._layout)===window.__qaPlacementBaseline.layout,
@@ -139,12 +140,19 @@ async function checkProfile(browser, profile) {
     assert(metrics.parts[upper].bottom <= metrics.parts[lower].y + 1,
       'placement ' + upper + ' does not overlap ' + lower + ' ' + JSON.stringify(metrics.parts))
   }
-  for (const key of ['overview', 'preview']) {
-    const rect = metrics.parts[key]
-    assert(rect && rect.height > 0, 'placement preview child ' + key + ' has visible dimensions ' + JSON.stringify(rect))
-    assert(rect.x >= metrics.parts.previewTop.x - 1 && rect.right <= metrics.parts.previewTop.right + 1
-      && rect.y >= metrics.parts.previewTop.y - 1 && rect.bottom <= metrics.parts.previewTop.bottom + 1,
-    'placement preview child ' + key + ' stays inside its current preview wrapper')
+  const overview = metrics.parts.overview
+  assert(overview && overview.height > 0, 'placement preview overview has visible dimensions ' + JSON.stringify(overview))
+  assert(overview.x >= metrics.parts.previewTop.x - 1 && overview.right <= metrics.parts.previewTop.right + 1
+    && overview.y >= metrics.parts.previewTop.y - 1 && overview.bottom <= metrics.parts.previewTop.bottom + 1,
+  'placement preview overview stays inside its current preview wrapper')
+  if (metrics.previewCount || metrics.groundPreviewCount) {
+    const preview = metrics.parts.preview
+    assert(preview && preview.height > 0, 'placement fixture strip appears when the target has placed fixtures')
+    assert(preview.x >= metrics.parts.previewTop.x - 1 && preview.right <= metrics.parts.previewTop.right + 1
+      && preview.y >= metrics.parts.previewTop.y - 1 && preview.bottom <= metrics.parts.previewTop.bottom + 1,
+    'placement fixture strip stays inside its current preview wrapper')
+  } else {
+    assert(!metrics.parts.preview, 'an empty target uses the overview empty message without a duplicate fixture strip')
   }
   const searchToggle = metrics.parts.searchToggle
   assert(searchToggle && searchToggle.height >= 44 && searchToggle.width >= 44,
@@ -158,8 +166,11 @@ async function checkProfile(browser, profile) {
   assert(metrics.parts.list.x >= metrics.parts.body.x - 1 && metrics.parts.list.right <= metrics.parts.body.right + 1
     && metrics.parts.list.y >= metrics.parts.body.y - 1,
   'fixture-list content begins inside the outer placement scroll body')
-  assert(metrics.bodyScroll.clientHeight > 0 && metrics.bodyScroll.scrollHeight > metrics.bodyScroll.clientHeight + 2,
-    'placement body is the bounded scroll viewport for the overflowing fixture list ' + JSON.stringify(metrics.bodyScroll))
+  assert(metrics.bodyScroll.clientHeight > 0, 'placement body has a measured scroll viewport')
+  if (metrics.bodyScroll.scrollHeight <= metrics.bodyScroll.clientHeight + 2) {
+    assert(metrics.parts.list.bottom <= metrics.parts.body.bottom + 1,
+      'a list that fits after hiding the empty preview strip stays fully inside the body viewport')
+  }
   assert(metrics.bodyScroll.scrollWidth <= metrics.bodyScroll.clientWidth + 1,
     'placement body has no horizontal scroll overflow ' + JSON.stringify(metrics.bodyScroll))
   assert(metrics.tail && metrics.tail.height > 0, 'the real fixture-list-tail element exists')
@@ -171,7 +182,9 @@ async function checkProfile(browser, profile) {
   assert(metrics.navigationsUnchanged, 'opening placement does not navigate')
   assert.deepEqual(metrics.runtimeErrors, [], 'placement panel has no controller runtime errors')
 
-  const scrolling = await scrollToTailWithTouch(browser)
+  const scrolling = metrics.bodyScroll.scrollHeight > metrics.bodyScroll.clientHeight + 2
+    ? await scrollToTailWithTouch(browser)
+    : { swipes: 0, fitsWithoutScroll: true }
   let screenshot = null
   if (profile.width === 568 && profile.height === 320) {
     const filename = 'placement-568x320-dark.png'
@@ -216,7 +229,9 @@ async function main() {
     browser = await launch()
     const version = await browser.send('Browser.getVersion')
     summary.browser = version.product || null
-    const route = JSON.parse(require('node:fs').readFileSync(path.join(root, 'app.json'), 'utf8')).pages
+    const config = JSON.parse(require('node:fs').readFileSync(path.join(root, 'app.json'), 'utf8'))
+    const route = [...(config.pages || []), ...(config.subPackages || []).flatMap((pkg) =>
+      (pkg.pages || []).map((page) => path.posix.join(pkg.root, page)))]
     assert(route.includes('pages/dmx-layout/dmx-layout'), 'browser test loads the current shared route')
     assert(!route.includes('pages/dmx-layout-landscape/dmx-layout-landscape'), 'retired landscape route stays unregistered')
     for (const profile of profiles) {

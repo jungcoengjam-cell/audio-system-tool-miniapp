@@ -1,6 +1,7 @@
 const { printPerformanceSummary, startMeasurement, markToolLoadStage } = require('../../utils/performance')
 markToolLoadStage?.('/pages/led-screen/led-screen', 'module')
 const resultActionMethods = require('../common/result-actions')
+const { preparePreview, openPreparedPreview } = require('../common/report-sheet')
 const finishLedScreenModuleLoad = startMeasurement('LED大屏/脚本加载')
 const { calculateLedScreenPlan, LED_PIXEL_PITCHES, LED_UNIT_SPECS, PREFERRED_RATIO_ERROR } = require('../../utils/led-screen')
 const { findValueIndex, readPreferences, writePreferences, writePreferencesDetailed } = require('../../utils/preferences')
@@ -485,6 +486,7 @@ Page({
   },
 
   onHide() {
+    this._previewJob = null
     this.hideResultActions()
     const returningFromPreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
@@ -621,6 +623,7 @@ Page({
   },
 
   invalidateReportGeneration() {
+    this._previewJob = null
     const hasReportState = Boolean(
       this.reportSignature
       || this.reportPendingSignature
@@ -878,16 +881,32 @@ Page({
     this.setData({ isGeneratingReport: false, ...changes })
   },
 
-  generateReportImage() {
+  prepareResultReport() {
+    if (!this._pageVisible || !this.data.resultActionsVisible || this.data.reportPreviewVisible
+      || this.data.isGeneratingReport || this.data.inputPending || this.data.inputError) return
+    const state = this.getOutputState()
+    const capture = this.captureCurrentOutput()
+    if (!state || !capture) return
+    const signature = this.getReportSignature(state)
+    const theme = getResultImageTheme()
+    const path = signature === this.reportSignature && theme === this._reportImageTheme && this.data.reportImagePath
+    preparePreview(this, path, () => this.isCapturedOutputCurrent(capture) && getResultImageTheme() === theme,
+      warmup => this.generateReportImage({ warmup }), () => {
+        if (this.openReportPreview() && isPageContextCurrent(this)) vibrate('light')
+      })
+  },
+
+  generateReportImage({ warmup } = {}) {
     if (this._pageVisible === false || this._ledUnloaded) return false
-    this.flushInputCalculation()
+    if (!warmup) this.flushInputCalculation()
     const state = this.getOutputState()
     const capture = this.captureCurrentOutput()
     const payload = buildLedScreenReportPayload(state)
     if (!payload || !capture || this.data.isGeneratingReport || this.data.inputPending || this.data.inputError) return false
     const signature = this.getReportSignature(state)
     const theme = getResultImageTheme()
-    if (this.data.reportImagePath && this.reportSignature === signature
+    if (!warmup && openPreparedPreview(this)) return true
+    if (!warmup && this.data.reportImagePath && this.reportSignature === signature
       && this._reportImageTheme === theme) {
       if (!this.isCapturedOutputCurrent(capture)) return false
       if (this.hasAccessibleReportImage()) {
@@ -902,7 +921,7 @@ Page({
     }
     if (typeof wx.createCanvasContext !== 'function'
       || typeof wx.canvasToTempFilePath !== 'function') {
-      wx.showToast({ title: '当前微信版本暂不支持生成图片', icon: 'none' })
+      if (!warmup) wx.showToast({ title: '当前微信版本暂不支持生成图片', icon: 'none' })
       return false
     }
 
@@ -911,7 +930,7 @@ Page({
       const measurementContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
       layout = buildLedScreenReportLayout(measurementContext, payload)
     } catch (error) {
-      wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
+      if (!warmup) wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
       return false
     }
     if (!layout || !Number.isFinite(layout.height) || layout.height <= 0) return false
@@ -919,10 +938,10 @@ Page({
     this.cancelReportPreviewCloseTimer()
     const revision = (this.reportRevision || 0) + 1
     this.reportRevision = revision
-    this.reportPendingSignature = signature
+    if (!warmup) this.reportPendingSignature = signature
     const generationCurrent = () => this._pageVisible !== false && !this._ledUnloaded
       && this.reportRevision === revision && this.isCapturedOutputCurrent(capture)
-      && this.reportPendingSignature === signature
+      && (warmup ? warmup.current() : this.reportPendingSignature === signature)
     const isCurrent = () => {
       if (!generationCurrent()) return false
       if (getResultImageTheme() === theme) return true
@@ -930,14 +949,13 @@ Page({
       return false
     }
     this.setData({
-      isGeneratingReport: true,
-      reportPreviewVisible: false,
-      reportPreviewClosing: false,
-      reportPreviewError: false,
+      ...(warmup ? { reportImagePath: '' } : {
+        isGeneratingReport: true, reportPreviewVisible: false, reportPreviewClosing: false, reportPreviewError: false,
+      }),
       reportCanvasHeight: layout.height,
     }, () => {
       if (!isCurrent() || this._ledUnloaded) return
-      if (typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
+      if (!warmup && typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
       try {
         drawAndExportLedReport(this, {
           canvasId: REPORT_CANVAS_ID,
@@ -958,18 +976,24 @@ Page({
             if (!isCurrent()) return
             this.reportSignature = signature
             this._reportImageTheme = theme
+            if (warmup) {
+              this.setData({ reportImagePath: tempFilePath })
+              return warmup.finish(true)
+            }
             this.openReportPreview({ reportImagePath: tempFilePath })
             this.finishReportGeneration(revision)
             if (this.reportRevision === revision && !this.reportPendingSignature
               && this.isCapturedOutputCurrent(capture) && isPageContextCurrent(this)) vibrate('medium')
           },
           onFailure: () => {
+            if (warmup) return warmup.finish(false)
             this.finishReportGeneration(revision)
             wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
           },
         })
       } catch (error) {
         if (!isCurrent()) return
+        if (warmup) return warmup.finish(false)
         this.finishReportGeneration(revision)
         wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
       }

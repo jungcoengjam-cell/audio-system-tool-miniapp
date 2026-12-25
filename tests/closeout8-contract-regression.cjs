@@ -334,8 +334,14 @@ check('dmx-current-picker-and-group-controls', () => {
     'current group cards must retain stable identity')
   expect(dmxWxml.includes('group.primaryName') && dmxWxml.includes('group.rangeLines'),
     'current group summary must show fixture identity and address range')
-  expect(dmxWxml.includes('bindtap="openFloatingCard"') && dmxWxml.includes('catchtap="requestDeleteGroup"'),
-    'current group actions must retain floating edit and delete entry points')
+  expect(dmxWxml.includes('bindtap="openFloatingCard"')
+    && dmxWxml.includes('bindtap="toggleGroupSelectionMode"')
+    && dmxWxml.includes('bindtap="toggleAllGroups"')
+    && dmxWxml.includes('bindtap="deletePickedGroups"')
+    && dmxWxml.includes('bindtap="deleteGroupFromEdit"')
+    && dmxWxml.includes('class="group-card-wrap ')
+    && !/onGroupTouch|onGroupLongPress|requestDeleteGroup|group-swipe-wrap|swipe-delete/.test(dmxWxml),
+    'group cards must retain edit and selection deletion without swipe or long press')
   expect(dmxWxml.includes('bindchange="onPendingModeChange"')
     && dmxWxml.includes('bindinput="onPendingQuantityInput"')
     && dmxWxml.includes('bindblur="onPendingQuantityBlur"'),

@@ -112,7 +112,7 @@ function themedRuntime() {
     assert(runtime.stats.draw > beforeThemeDraw, 'Theme change did not redraw the active canvas after canceling export')
     const darkDraws = runtime.stats.drawCalls.slice(beforeThemeCalls).filter((call) => call.canvas === 'main')
     const fillStyles = darkDraws.map((call) => call.fillStyle)
-    assert(fillStyles.includes('#000000') && fillStyles.includes('#19212c'),
+    assert(fillStyles.includes('#000000') && fillStyles.includes('#26333e'),
       'The raw 2D redraw did not use the refreshed dark canvas palette')
     assert.equal(runtime.stats.writes, previousWrites, 'Canceling a theme-mismatched export wrote lighting storage')
 

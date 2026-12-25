@@ -1,5 +1,7 @@
 'use strict'
 
+const { getFixtureVisual } = require('../common/fixture-visual')
+
 function createQuickPanelMethods() {
   return {
     openQuickPanel(targetId, fixtureId) {
@@ -20,7 +22,11 @@ function createQuickPanelMethods() {
     },
     closeQuickPanel(immediate) {
       if (!this.data.quickPanel) return
-      const finish = () => this.setData({ quickPanel: '', quickView: null, quickPanelClosing: false }, () => this.restoreStageCanvas())
+      const finish = () => {
+        if (this._quickPanelPlacement && this._quickSession?.panelPlacement === this._quickPanelPlacement) this._quickSession.active = false
+        this._quickPanelPlacement = null
+        this.setData({ quickPanel: '', quickView: null, quickPanelClosing: false }, () => this.restoreStageCanvas())
+      }
       if (immediate === true) {
         this.cancelSheetClose('quick')
         finish()
@@ -28,62 +34,140 @@ function createQuickPanelMethods() {
         this.beginSheetClose('quick', 'quickPanelClosing', finish)
       }
     },
-    renderQuickBatch(targetId, groupIndex, reverse, selection) {
+    renderQuickBatch(targetId, groupIndex, reverse, selectedFixtureId = '') {
       const { groups, rows } = this.getQuickModel()
-      const targets = rows.filter(row => row.id !== 'ground' && !row.fixtures.length)
+      const targets = rows.filter(row => row.id !== 'ground')
       const targetIndex = targets.findIndex(row => row.id === targetId)
       if (targetIndex < 0) return this.closeQuickPanel(true)
+      const row = targets[targetIndex]
       const group = groups[groupIndex]
       const pending = group.fixtures.filter(f => !f.placed)
-      const picked = selection ? pending.filter(f => selection.has(f.id)) : pending
-      if (reverse) picked.reverse()
-      const selectedIds = picked.map(f => f.id)
-      const fixtures = group.fixtures.map(({ id, address, checked, placed, location }) => ({
-        id, address, checked, placed, location: location.split(' · ')[0], selected: !placed && (!selection || selection.has(id)),
+      if (this._quickPanelPlacement?.targetId !== targetId || this._quickPanelPlacement?.groupId !== group.id) {
+        if (this._quickPanelPlacement && this._quickSession?.panelPlacement === this._quickPanelPlacement) this._quickSession.active = false
+        this._quickPanelPlacement = { targetId, groupId: group.id }
+      }
+      const previewItems = row.fixtures.map(f => this.quickPreviewItem(f, f.t))
+      const previous = this.data.quickView
+      if (!selectedFixtureId && previous?.targetId === targetId) selectedFixtureId = previous.selectedFixtureId || ''
+      if (!previewItems.some(item => item.id === selectedFixtureId)) selectedFixtureId = ''
+      const overview = this.buildQuickPreviewState(row, previewItems, selectedFixtureId,
+        previous?.targetId === targetId ? previous : null)
+      const fixtures = group.fixtures.map(({ id, address, checked, placed, location, targetId: fixtureTargetId }) => ({
+        id, address, checked, placed, location: location.split(' · ')[0],
+        groupId: group.id, groupTitle: group.title, onCurrentRod: placed && fixtureTargetId === targetId,
       }))
+      groups.filter(item => item.id !== group.id).forEach(item => item.fixtures
+        .filter(fixture => fixture.placed && fixture.targetId === targetId)
+        .forEach(fixture => fixtures.push({
+          id: fixture.id, address: fixture.address, checked: fixture.checked, placed: true,
+          location: fixture.location.split(' · ')[0],
+          groupId: item.id, groupTitle: item.title, onCurrentRod: true,
+        })))
       this.setData({
         quickPanel: 'batch', quickPanelClosing: false,
         quickView: {
+          ...overview,
           targetId, targetIndex, targetOptions: targets.map(({ id, name }) => ({ id, name })),
           targetName: targets[targetIndex].name, reverse, groupIndex,
           directions: ['正序', '反向'],
-          allSelected: pending.length > 0 && picked.length === pending.length,
-          action: picked.length ? '布置 ' + picked.length + ' 台' : pending.length ? '请先选灯' : '本组已布完',
+          canUndoPlacement: this._quickUndo?.[this._quickUndo.length - 1]?.panelPlacement === this._quickPanelPlacement,
+          addressScrollIntoView: '',
           groupOptions: groups.map(g => g.title + ' · ' + g.ch + ' CH'),
           title: group.title, ch: group.ch, color: group.color,
-          fixtures, pendingCount: pending.length, selectedIds,
-          preview: picked.length > 5 ? [] : picked.map(f => f.address),
-          first: picked[0]?.address || '', last: picked[picked.length - 1]?.address || '',
+          fixtures, pendingCount: pending.length,
         },
       })
+    },
+    quickPreviewItem(fixture, t, pending = false) {
+      const id = String(fixture.id)
+      return {
+        id, t: Number(t), addressText: fixture.address, color: fixture.color,
+        ...getFixtureVisual({ fixtureModel: fixture.model }),
+        checked: Boolean(fixture.checked), pending, scrollId: 'quick-preview-' + id,
+        y: fixture.y,
+      }
+    },
+    buildQuickPreviewState(row, previewItems, selectedFixtureId, previous) {
+      const step = Math.max(1, Number(this._previewColumnStep) || 56)
+      const trackPadding = Number(this._previewTrackPadding) || 28
+      const trackWidth = Math.max(1, previewItems.length * step + trackPadding)
+      const windowWidth = Number(this.data.windowWidth) || Number(this._canvasRect?.width) || 390
+      const viewportPixels = Math.max(1, Number(previous?.previewViewportPixels)
+        || Number(this._previewViewportWidth) || Math.max(180, windowWidth - 56))
+      const viewportWidth = previewItems.length ? Math.min(100, viewportPixels / trackWidth * 100) : 100
+      const maxScroll = Math.max(0, trackWidth - viewportPixels)
+      const previewScrollLeft = previous ? Math.min(maxScroll, Number(previous.previewScrollLeft) || 0) : 0
+      const previewViewportLeft = maxScroll
+        ? previewScrollLeft / maxScroll * Math.max(0, 100 - viewportWidth) : 0
+      const selected = previewItems.find(item => item.id === selectedFixtureId)
+      const groundPreviewItems = row.id === 'ground' ? previewItems.map(item => ({
+        ...item, xPercent: Math.max(0, Math.min(100, item.t * 100)),
+        yPercent: Math.max(0, Math.min(100, Number(item.y) * 100)),
+      })) : []
+      return {
+        selectedRodId: row.id === 'ground' ? '' : row.id,
+        selectedRodName: row.name,
+        selectedRodCount: previewItems.length,
+        currentRodSelectedAddress: selected?.addressText || '',
+        previewItems,
+        previewViewportLeft,
+        previewViewportWidth: viewportWidth,
+        previewViewportPixels: viewportPixels,
+        previewScrollLeft,
+        previewScrollIntoView: selected?.scrollId || '',
+        selectedFixtureId,
+        placementPreviewEmptyText: previewItems.length ? ''
+          : row.id === 'ground' ? '舞台地面暂无灯具' : '当前灯杆暂无灯具',
+        groundPreviewItems,
+        addressScrollIntoView: selected ? 'quick-' + selected.id : '',
+      }
     },
     onQuickGroupChange(event) {
       const view = this.data.quickView
       this.renderQuickBatch(view.targetId, Number(event.detail.value), view.reverse)
     },
-    toggleQuickBatchFixture(event) {
-      const view = this.data.quickView
-      const id = event.currentTarget.dataset.id
-      if (!view.fixtures.some(f => f.id === id && !f.placed)) return
-      const selection = new Set(view.selectedIds)
-      if (selection.has(id)) selection.delete(id)
-      else selection.add(id)
-      this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, selection)
-    },
-    toggleQuickAll() {
-      const view = this.data.quickView
-      this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, view.allSelected ? new Set() : null)
-    },
-    confirmQuickBatch() {
+    onQuickFixtureTap(event) {
       if (this.data.quickPanel !== 'batch' || this.data.quickPanelClosing) return
-      const { targetId, selectedIds } = this.data.quickView
-      if (selectedIds.length && this.applyQuickBatch(targetId, selectedIds)) this.closeQuickPanel()
+      const view = this.data.quickView
+      const id = String(event.currentTarget.dataset.id || '')
+      const fixture = view.fixtures.find(item => item.id === id)
+      if (!fixture) return
+      if (fixture.placed) {
+        if (!fixture.onCurrentRod) return wx.showToast({ title: '已在' + fixture.location, icon: 'none' })
+        if (!this.commitQuick({ [id]: null }, false, true)) return wx.showToast({ title: '撤出未保存', icon: 'none' })
+        const change = this._quickUndo[this._quickUndo.length - 1]
+        change.panelPlacement = this._quickPanelPlacement
+        if (this._quickSession?.panelPlacement === this._quickPanelPlacement && this._quickSession.ids.delete(id)) {
+          change.removedSessionIds = [id]
+        }
+        this.setData({ quickUndoHint: '已撤出 1 台 · 可恢复' })
+        return this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse)
+      }
+      if (this.applyQuickBatch(view.targetId, [id], view.reverse, this._quickPanelPlacement)) {
+        this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, id)
+      } else wx.showToast({ title: '布灯未保存', icon: 'none' })
+    },
+    placeAllQuickFixtures() {
+      if (this.data.quickPanel !== 'batch' || this.data.quickPanelClosing) return
+      const view = this.data.quickView
+      const ids = view.fixtures.filter(f => !f.placed && f.groupId === this._quickPanelPlacement.groupId).map(f => f.id)
+      if (!ids.length) return
+      if (this.applyQuickBatch(view.targetId, ids, view.reverse, this._quickPanelPlacement)) {
+        this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, ids[0])
+      } else wx.showToast({ title: '布灯未保存', icon: 'none' })
+    },
+    undoQuickPanelPlacement() {
+      const view = this.data.quickView
+      if (this.data.quickPanel !== 'batch' || this.data.quickPanelClosing || !this.data.quickUndoVisible
+        || !this._quickPanelPlacement || this._quickUndo?.[this._quickUndo.length - 1]?.panelPlacement !== this._quickPanelPlacement) return
+      if (this.undoQuick()) this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse)
+      else wx.showToast({ title: '撤销未保存', icon: 'none' })
     },
     onQuickTargetChange(event) {
       const view = this.data.quickView
       const targetId = view.targetOptions[Number(event.detail.value)].id
       if (this.data.quickPanel === 'batch') {
-        this.renderQuickBatch(targetId, view.groupIndex, view.reverse, new Set(view.selectedIds))
+        this.renderQuickBatch(targetId, view.groupIndex, view.reverse)
       } else this.renderQuickTour(targetId, null, view.reverse)
     },
     setQuickDirection(event) {
@@ -91,10 +175,37 @@ function createQuickPanelMethods() {
       const reverse = Number(event.currentTarget.dataset.reverse) === 1
       if (view.reverse === reverse) return
       if (this.data.quickPanel === 'batch') {
-        this.renderQuickBatch(view.targetId, view.groupIndex, reverse, new Set(view.selectedIds))
+        this.renderQuickBatch(view.targetId, view.groupIndex, reverse)
       } else this.renderQuickTour(view.targetId, null, reverse)
     },
+    onQuickModeChange(event) {
+      const view = this.data.quickView
+      const mode = event.currentTarget.dataset.mode
+      if (!view || this.data.quickPanelClosing || (mode !== 'batch' && mode !== 'tour') || mode === this.data.quickPanel) return
+      const { groups, rows } = this.getQuickModel()
+      const row = rows.find(item => item.id === view.targetId)
+      if (!row) return
+      if (mode === 'batch') {
+        if (row.id === 'ground') return
+        let groupIndex = Number(view.groupIndex)
+        if (this.data.quickPanel === 'tour') {
+          const currentGroup = groups.find(group => group.fixtures.some(f => f.id === view.current.id))
+          groupIndex = groups.indexOf(currentGroup)
+        }
+        if (groupIndex < 0 || !groups[groupIndex]?.fixtures.some(f => !f.placed)) {
+          groupIndex = groups.findIndex(group => group.fixtures.some(f => !f.placed))
+        }
+        if (groupIndex < 0) groupIndex = 0
+        this.renderQuickBatch(view.targetId, groupIndex, view.reverse)
+        return
+      }
+      if (!row.fixtures.length) return
+      const index = row.fixtures.findIndex(item => item.id === view.selectedFixtureId)
+      this.renderQuickTour(view.targetId, index < 0 ? (view.reverse ? row.fixtures.length - 1 : 0) : index, view.reverse)
+    },
     renderQuickTour(targetId, index, reverse, ended = false) {
+      if (this._quickPanelPlacement && this._quickSession?.panelPlacement === this._quickPanelPlacement) this._quickSession.active = false
+      this._quickPanelPlacement = null
       const { groups, rows } = this.getQuickModel()
       const targets = rows.filter(row => row.fixtures.length)
       const targetIndex = targets.findIndex(row => row.id === targetId)
@@ -109,12 +220,16 @@ function createQuickPanelMethods() {
       const next = fixtures[index + (reverse ? -1 : 1)]
       const directions = row.vertical ? ['上起', '下起'] : ['左起', '右起']
       const complete = checkedCount === fixtures.length
+      const previewItems = row.fixtures.map(f => this.quickPreviewItem(f, f.t))
+      const overview = this.buildQuickPreviewState(row, previewItems, current.id,
+        this.data.quickView?.targetId === targetId ? this.data.quickView : null)
       let status = current.checked ? '✓ 已核对' : '待核对'
       if (complete) status = '✓ 本杆全部核对完成'
       else if (ended) status = '本次走查结束，尚有 ' + (fixtures.length - checkedCount) + ' 台待核对'
       this.setData({
         quickPanel: 'tour', quickPanelClosing: false,
         quickView: {
+          ...overview,
           targetId, targetIndex, targetOptions: targets.map(({ id, name }) => ({ id, name })),
           targetName: row.name, vertical: row.vertical, index, reverse, fixtures, current,
           title: group.title, ch: group.ch, directions, status, complete, checkedCount,
@@ -123,6 +238,64 @@ function createQuickPanelMethods() {
           windowStart: Math.max(0, Math.min(index - 2, fixtures.length - 5)),
           nextAddress: next?.address || '',
         },
+      })
+    },
+    onQuickOverviewTap(event) {
+      const view = this.data.quickView
+      if (!view || this.data.quickPanelClosing || !view.previewItems.length) return
+      const fixtureId = event.currentTarget?.dataset?.fixtureId || event.target?.dataset?.fixtureId
+      if (fixtureId) return this.onQuickPreviewTap({ currentTarget: { dataset: { fixtureId } } })
+      const x = Number(event.detail?.x ?? event.changedTouches?.[0]?.pageX)
+      if (!Number.isFinite(x)) return
+      const targetId = view.targetId
+      const query = wx.createSelectorQuery?.().in(this)
+      if (!query?.select) return
+      query.select('.quick-overview-track').boundingClientRect(rect => {
+        const current = this.data.quickView
+        if (!rect || !current || current.targetId !== targetId || this.data.quickPanelClosing) return
+        const t = Math.max(0, Math.min(1, (x - rect.left) / Math.max(1, rect.width)))
+        const item = current.previewItems.reduce((closest, candidate) =>
+          Math.abs(candidate.t - t) < Math.abs(closest.t - t) ? candidate : closest)
+        this.onQuickPreviewTap({ currentTarget: { dataset: { fixtureId: item.id } } })
+      }).exec()
+    },
+    onQuickPreviewTap(event) {
+      const view = this.data.quickView
+      const id = String(event.currentTarget.dataset.fixtureId || '')
+      if (!view || !id || this.data.quickPanelClosing) return
+      const item = view.previewItems.find(previewItem => previewItem.id === id)
+      if (!item) return
+      if (this.data.quickPanel === 'tour') {
+        const index = view.fixtures.findIndex(fixture => fixture.id === id)
+        if (index >= 0) this.renderQuickTour(view.targetId, index, view.reverse)
+        return
+      }
+      this.setData({
+        'quickView.selectedFixtureId': id,
+        'quickView.currentRodSelectedAddress': item.addressText,
+        'quickView.previewScrollIntoView': item.scrollId,
+        'quickView.addressScrollIntoView': 'quick-' + id,
+      })
+    },
+    onQuickPreviewScroll(event) {
+      const view = this.data.quickView
+      if (!view || this.data.quickPanelClosing || !view.previewItems.length) return
+      const detail = event.detail || {}
+      const scrollLeft = Math.max(0, Number(detail.scrollLeft) || 0)
+      const viewportPixels = Math.max(1, Number(detail.width || detail.viewWidth)
+        || Number(view.previewViewportPixels) || Number(this._previewViewportWidth) || 390)
+      const step = Math.max(1, Number(this._previewColumnStep) || 56)
+      const scrollWidth = Math.max(viewportPixels, Number(detail.scrollWidth)
+        || view.previewItems.length * step + (Number(this._previewTrackPadding) || 28))
+      const viewportWidth = Math.min(100, viewportPixels / scrollWidth * 100)
+      const maxScroll = Math.max(1, scrollWidth - viewportPixels)
+      const left = Math.max(0, Math.min(100 - viewportWidth,
+        scrollLeft / maxScroll * (100 - viewportWidth)))
+      this.setData({
+        'quickView.previewScrollLeft': scrollLeft,
+        'quickView.previewViewportPixels': viewportPixels,
+        'quickView.previewViewportLeft': left,
+        'quickView.previewViewportWidth': viewportWidth,
       })
     },
     onQuickWindowChange(event) {

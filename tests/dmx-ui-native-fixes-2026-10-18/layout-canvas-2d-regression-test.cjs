@@ -10,6 +10,7 @@ let deferSelectorQuery = false
 let failExport = false
 let devicePixelRatio = 2
 let mainCanvasSizeOverride = null
+let stageMetrics = null
 const queuedSelectorQueries = []
 let activePage = null
 let selectorQueryCount = 0
@@ -95,10 +96,14 @@ global.wx = {
         const run = () => {
           selections.forEach((selection) => {
             if (selection.selector === '#dmxLayoutCanvasShell' && selection.rectCallback) {
-              selection.rectCallback({ left: 10, top: 120, width: 390, height: 620 })
+              selection.rectCallback(stageMetrics || { left: 10, top: 120, width: 390, height: 620 })
             }
             if (selection.selector === '#dmxLayoutCanvas' && selection.fieldsCallback) {
-              selection.fieldsCallback({ node: activePage && activePage.isStageCanvasBlocked() ? null : mainNode, width: mainCanvasSizeOverride ? mainCanvasSizeOverride.width : 390, height: mainCanvasSizeOverride ? mainCanvasSizeOverride.height : 620 })
+              const raised = activePage && (activePage.data.placementMode || activePage.data.quickSelected)
+              const size = mainCanvasSizeOverride || (stageMetrics
+                ? { width: stageMetrics.width, height: stageMetrics.height - (raised ? 76 : 0) }
+                : { width: 390, height: 620 })
+              selection.fieldsCallback({ node: activePage && activePage.isStageCanvasBlocked() ? null : mainNode, ...size })
             }
             if (selection.selector === '#dmxLayoutExportCanvas' && selection.fieldsCallback) {
               selection.fieldsCallback({ node: exportNode, width: 1, height: 1 })
@@ -140,9 +145,11 @@ for (const relative of ['pages/dmx-layout/dmx-layout.wxml']) {
   const dock = fs.readFileSync(path.join(sourceRoot, 'pages/dmx-layout/quick-board.wxss'), 'utf8')
   assert.match(dock, /\.layout-page\{[^}]*--qb-lift:76px/)
   assert(dock.includes('@media(max-height:460px){.layout-page{--qb-lift:56px}}'))
-  assert(dock.includes('.qb-raised .layout-canvas{bottom:auto;height:calc(100% - var(--qb-lift))}'))
+  assert.match(dock, /\.qb-raised \.layout-canvas\{height:calc\(var\(--canvas-h\) - var\(--qb-lift\)\)\}/)
   assert.match(dock, /\.qb-drawer\{[^}]*height:var\(--qb-lift\)/)
   assert.match(markup, /<canvas\s+wx:if="\{\{!quickPanel && !layoutPanelVisible && !locateVisible && !placementVisible && !previewVisible && !isGeneratingImage && !exportCanvasActive\}\}"\s+type="2d"\s+id="dmxLayoutCanvas"/, `${relative} must unmount its native 2D stage node while a native overlay is active`)
+  assert.match(markup, /<canvas[^>]*id="dmxLayoutCanvas"[^>]*style="width:\{\{canvasWidth\}\}px;--canvas-h:\{\{canvasHeight\}\}px;--qb-lift:\{\{windowHeight <= 460 \? 56 : 76\}\}px"/,
+    'The canvas size must use measured logical dimensions and the matching drawer lift')
   assert.match(markup, /<canvas\s+wx:if="\{\{exportCanvasActive\}\}"\s+type="2d"\s+id="dmxLayoutExportCanvas"/, `${relative} must use a native 2D export node`)
   assert.doesNotMatch(markup, /canvas-id=/, `${relative} must not retain the legacy canvas-id path`)
 }
@@ -150,6 +157,7 @@ assert.doesNotMatch(fs.readFileSync(path.join(sourceRoot, 'pages/dmx-layout/page
   'production page must not use legacy canvas contexts or canvas IDs')
 for (const relative of ['pages/dmx-layout/dmx-layout.wxss']) {
   const styles = fs.readFileSync(path.join(sourceRoot, relative), 'utf8')
+  assert.match(styles, /\.layout-canvas\{[^}]*height:var\(--canvas-h\)/, 'The native canvas height must follow the measured shell height')
   assert.doesNotMatch(styles, /\.export-canvas\{[^}]*left:-2000px|\.export-canvas\{[^}]*z-index:-1/,
     `${relative} export node must stay mounted visibly in the native layer`)
   assert.match(styles, /\.overlay,\.export-overlay\{[^}]*top:0;right:0;bottom:0;left:0/,
@@ -163,6 +171,76 @@ for (const relative of ['pages/dmx-layout/dmx-layout.wxss']) {
 }
 
 ;(async () => {
+for (const drawBeforeReady of [false, true]) {
+  stageMetrics = { left: 4, top: 80, width: 390, height: 300 }
+  const definition = createDmxLayoutPage({ mode: 'portrait' })
+  const firstPage = { ...definition, data: JSON.parse(JSON.stringify(definition.data)) }
+  activePage = firstPage
+  let blocked = false
+  firstPage.setData = (patch, callback) => {
+    Object.assign(firstPage.data, patch)
+    const nextBlocked = firstPage.isStageCanvasBlocked()
+    if (blocked && !nextBlocked) mainNode = new CanvasNode(mainTextCalls)
+    blocked = nextBlocked
+    if (callback) callback()
+  }
+  firstPage.onLoad({})
+  firstPage.onShow()
+  assert.equal(firstPage.canvasDimensions().height, 300, 'early selector returns a temporary height')
+  mainCanvasSizeOverride = { width: 390, height: 300 }
+  if (drawBeforeReady) {
+    const queriesBeforeEarlyDraw = selectorQueryCount
+    mainNode.flushFrames()
+    assert.equal(selectorQueryCount, queriesBeforeEarlyDraw, 'A frame before ready must not consume the ready recheck')
+  }
+  let businessCalls = 0
+  deferSelectorQuery = true
+  firstPage.measureCanvas(() => { businessCalls++ })
+  firstPage.onReady()
+  deferSelectorQuery = false
+  queuedSelectorQueries.splice(0).forEach(run => run())
+  assert.equal(businessCalls, 1, 'ready completes the pending business measurement once')
+  assert.deepEqual(firstPage.canvasDimensions(), { width: 390, height: 300 }, 'ready can still report the temporary size')
+  deferSelectorQuery = true
+  mainNode.flushFrames()
+  stageMetrics = { left: 10, top: 120, width: 390, height: 620 }
+  assert(queuedSelectorQueries.length, 'the first draw must request a fresh shell measurement')
+  deferSelectorQuery = false
+  queuedSelectorQueries.splice(0).forEach(run => run())
+  assert.deepEqual(firstPage._canvasRect, stageMetrics, 'post-draw measurement must correct the shell rectangle')
+  assert.deepEqual(firstPage.canvasDimensions(), { width: 390, height: 620 })
+  mainNode.flushFrames()
+  assert.deepEqual([mainNode.width, mainNode.height], [780, 1240], 'stale canvas fields must not stretch the corrected backing pixels')
+  assert.deepEqual(firstPage.canvasPoint({}, { clientX: 205, clientY: 430 }), { x: 195, y: 310 })
+  assert.equal(businessCalls, 1, 'post-draw measurement must not repeat a business callback')
+  mainCanvasSizeOverride = null
+
+  const readyRect = { ...firstPage._canvasRect }
+  const readyGeometry = firstPage.getGeometry()
+  firstPage.openQuickPanel(firstPage.getGeometry().rods[0].id)
+  assert.equal(firstPage.data.quickPanel, 'batch')
+  firstPage.closeQuickPanel(true)
+  mainNode.flushFrames()
+  assert.deepEqual(firstPage._canvasRect, readyRect, 'opening and closing rod management must preserve the ready rectangle')
+  assert.deepEqual(firstPage.getGeometry(), readyGeometry, 'opening and closing rod management must preserve geometry')
+  assert.deepEqual([mainNode.width, mainNode.height], [780, 1240])
+
+  firstPage.startPlacement()
+  mainNode.flushFrames()
+  assert.equal(firstPage.data.placementMode, 'rod')
+  assert.deepEqual(firstPage._canvasRect, readyRect, 'the raised drawer retains shell coordinates')
+  assert.deepEqual(firstPage.canvasDimensions(), { width: 390, height: 620 })
+  assert.deepEqual([mainNode.width, mainNode.height], [780, 1088], 'raised native canvas uses the cropped height at DPR 2')
+  assert.deepEqual(mainNode.context.transform, [2, 0, 0, 2, 0, 0])
+  assert.deepEqual(firstPage.canvasPoint({}, { clientX: 205, clientY: 430 }), { x: 195, y: 310 })
+  firstPage.finishPlacement()
+  mainNode.flushFrames()
+  assert.deepEqual(firstPage._canvasRect, readyRect)
+  assert.deepEqual([mainNode.width, mainNode.height], [780, 1240], 'lowering the drawer restores native backing pixels')
+  firstPage.onUnload()
+  stageMetrics = null
+  mainNode = new CanvasNode(mainTextCalls)
+}
 const pageDefinition = createDmxLayoutPage({ mode: 'portrait' })
 const page = { ...pageDefinition, data: JSON.parse(JSON.stringify(pageDefinition.data)) }
 activePage = page
@@ -176,7 +254,7 @@ page.setData = (patch, callback) => {
 }
 page.onLoad({})
 
-const waitForPanelExit = () => new Promise((resolve) => setTimeout(resolve, 220))
+const waitForPanelExit = (delay = 220) => new Promise((resolve) => setTimeout(resolve, delay))
 
 const geometryBeforeOverlay = page.getGeometry()
 const stageBeforeSettings = mainNode
@@ -307,15 +385,15 @@ page.measureCanvas()
 
 const geometryBeforeZeroMeasure = page.getGeometry()
 const rectBeforeZeroMeasure = { ...page._canvasRect }
-mainCanvasSizeOverride = { width: 0, height: 620 }
+stageMetrics = { left: 10, top: 120, width: 0, height: 620 }
 let zeroMeasureCallbackRan = false
 page.measureCanvas(() => { zeroMeasureCallbackRan = true })
-assert.equal(zeroMeasureCallbackRan, false, 'zero native canvas width must not be treated as a successful 1px measurement')
+assert.equal(zeroMeasureCallbackRan, false, 'zero shell width must not be treated as a successful 1px measurement')
 assert.deepEqual(page._canvasRect, rectBeforeZeroMeasure, 'invalid measurement must preserve the last valid canvas rectangle')
 assert.strictEqual(page.getGeometry(), geometryBeforeZeroMeasure, 'invalid measurement must retain the last valid stage geometry')
 assert.equal(page.data.saveRetryVisible, true, 'invalid measurement must expose a retry action')
 assert.match(page.data.saveNotice, /画布尺寸无效/)
-mainCanvasSizeOverride = null
+stageMetrics = null
 page.retryLayoutSave()
 assert.equal(page.data.saveNotice, '', 'retry should clear the canvas measurement notice after a valid measurement')
 mainNode.flushFrames()
@@ -420,11 +498,12 @@ assert.equal(page._canvasNode, null, 'preview should continue to keep the main s
 assert.ok(stageBeforeExport, 'export should retain no dependency on the stage canvas node')
 
 page.closePreview()
-await waitForPanelExit()
+await waitForPanelExit(350)
 assert.notStrictEqual(mainNode, stageBeforeExport, 'closing export preview should remount a fresh stage node')
 assert.strictEqual(page._canvasNode, mainNode)
 mainNode.flushFrames()
 deferExport = true
+page.clearImage() // Force a fresh native export for the cancellation scenario.
 page.generateLayoutImage()
 assert.equal(exportRequests.length, 2)
 page.onHide()
@@ -462,7 +541,7 @@ assert.equal(openExportPage.data.previewVisible, true, 'direct openExport naviga
 assert.equal(openExportPage._canvasNode, null, 'direct export should not require the main stage node after loading')
 assert.equal(exportRequests.length, requestsBeforeDirectExport + 1)
 openExportPage.closePreview()
-await waitForPanelExit()
+await waitForPanelExit(350)
 assert.strictEqual(openExportPage._canvasNode, mainNode, 'closing direct export should mount and measure a fresh stage node')
 openExportPage.onUnload()
 

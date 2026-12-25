@@ -445,7 +445,7 @@ function verifyGeneratedRuntimeAndPages() {
       const detail = pageState(detailPage)
       detailPage.onLoad.call(detail, { referenceId: expected.id })
       assert.equal(detail.data.reference.id, expected.id, envVersion + ' resolves the explicit ' + expected.model + ' reference')
-      assert.equal(detail.data.manual.transports.find((transport) => transport.id === expected.transport).commands.length,
+      assert.equal(detail._transports.find((transport) => transport.id === expected.transport).commands.length,
         expected.count, envVersion + ' loads the reference command list')
       assert.equal(detail.data.protocol, null, envVersion + ' reference details do not enter strict protocol data')
       assert.equal(detail.data.developmentManual, undefined, 'the Page exposes neutral manual state')
@@ -454,9 +454,10 @@ function verifyGeneratedRuntimeAndPages() {
       assert(photoPath.startsWith('/pages/control-protocol/assets/'), 'formal references use production photo paths')
       assert(fs.statSync(path.join(previewDirectory, ...photoPath.slice(1).split('/'))).size > 0,
         envVersion + ' formal reference photo resolves in the staged project')
-      const transportIndex = detail.data.manual.transports.findIndex((transport) => transport.id === expected.transport)
+      const transportIndex = detail._transports.findIndex((transport) => transport.id === expected.transport)
       detailPage.selectManualTransport.call(detail, { currentTarget: { dataset: { index: transportIndex } } })
-      const command = detail.data.commonManualCommands[0]
+      detail.selectCommandGroup({ currentTarget: { dataset: { group: 'common' } } })
+      const command = detail.data.visibleCommands[0]
       detailPage.copyManualCommand.call(detail, { currentTarget: { dataset: { commandId: command.id } } })
       assert.deepEqual(detailHarness.effects.clipboard, [expected.frame], envVersion + ' copies a formal reference command')
       detailPage.previewPhoto.call(detail, { currentTarget: { dataset: { path: photoPath } } })
@@ -487,14 +488,15 @@ function verifyGeneratedRuntimeAndPages() {
   global.wx = f300Harness.api
   const f300 = pageState(f300Page)
   f300Page.onLoad.call(f300, { appearanceGroupId: 'draft-smartplc-f300-sample' })
-  assert.equal(f300.data.manual.transports[0].id, 'tcp')
-  assert.equal(f300.data.manual.transports[0].commands.length, 84)
-  assert.equal(f300.data.manual.transports[1].id, 'rtu')
-  assert.equal(f300.data.manual.transports[1].commands.length, 84)
+  assert.equal(f300._transports[0].id, 'tcp')
+  assert.equal(f300._transports[0].commands.length, 84)
+  assert.equal(f300._transports[1].id, 'rtu')
+  assert.equal(f300._transports[1].commands.length, 84)
   assert.equal(f300.data.photos.length, 1)
   assert.equal(f300.data.photos[0].path, '/pages/control-protocol/draft-assets/smartplc-f300-sample.jpg')
   f300Page.selectManualTransport.call(f300, { currentTarget: { dataset: { index: '0' } } })
-  const f300Command = f300.data.commonManualCommands[0]
+  f300.selectCommandGroup({ currentTarget: { dataset: { group: 'common' } } })
+  const f300Command = f300.data.visibleCommands[0]
   f300Page.copyManualCommand.call(f300, { currentTarget: { dataset: { commandId: f300Command.id } } })
   assert.deepEqual(f300Harness.effects.clipboard, [f300Command.frame], 'F300 command remains copy-only')
   assert.equal(f300Harness.effects.networkCalls, 0)
@@ -506,10 +508,10 @@ function verifyGeneratedRuntimeAndPages() {
   global.wx = k100rHarness.api
   const k100r = pageState(k100rPage)
   k100rPage.onLoad.call(k100r, { appearanceGroupId: 'draft-kylin-k100r-sample' })
-  assert.equal(k100r.data.manual.transports[0].id, 'rs485')
-  assert.equal(k100r.data.manual.transports[0].commands.length, 18)
-  assert.equal(k100r.data.manual.transports[1].id, 'udp')
-  assert.equal(k100r.data.manual.transports[1].commands.length, 18)
+  assert.equal(k100r._transports[0].id, 'rs485')
+  assert.equal(k100r._transports[0].commands.length, 18)
+  assert.equal(k100r._transports[1].id, 'udp')
+  assert.equal(k100r._transports[1].commands.length, 18)
   assert.equal(k100r.data.photos[0].path, '/pages/control-protocol/draft-assets/kylin-k100r-card-sample.jpg')
   k100rPage.selectManualTransport.call(k100r, { currentTarget: { dataset: { index: '1' } } })
   const udpCommandId = 'udp-relay-01-close'
@@ -522,7 +524,7 @@ function verifyGeneratedRuntimeAndPages() {
   assert.equal(k100rHarness.effects.clipboard.length, copyCountBeforeBlockedAttempts, 'invalid MAC blocks UDP copy')
   k100rPage.onDeviceMacInput.call(k100r, { detail: { value: 'A1B2C3D4E5F6' } })
   assert.equal(k100r.data.deviceMacValid, true)
-  const selectedUdpCommand = k100r.data.selectedLoopCommands.find((command) => command.id === udpCommandId)
+  const selectedUdpCommand = k100r.data.visibleCommands.find((command) => command.id === udpCommandId)
   assert(selectedUdpCommand)
   assert.equal(selectedUdpCommand.displayFrame, '43 53 52 59 A1 B2 C3 D4 E5 F6 31',
     'valid MAC replaces exactly the six example address bytes')

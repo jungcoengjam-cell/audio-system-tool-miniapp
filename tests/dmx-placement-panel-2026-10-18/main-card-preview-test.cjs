@@ -2,6 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 const { createRuntime, stageLightingProductIndex } = require('../dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
+const { computeFloatingCardFrame } = require('../../pages/dmx-address/viewport')
 
 function seed(runtime, quantity) {
   const product = stageLightingProductIndex.get('TL-SL323')
@@ -29,7 +30,7 @@ const root = path.resolve(__dirname, '../..')
 const wxml = fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxml'), 'utf8')
 const wxss = fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.wxss'), 'utf8')
 const cases = [
-  ['compact range remains stable across resizes and the floating card keeps every fixture', async () => {
+  ['floating cards open once with enough rows and load all remaining chips on demand', async () => {
     const runtime = createRuntime()
     seed(runtime, 200)
     try {
@@ -41,9 +42,26 @@ const cases = [
 
       page.onResize({ size: { windowWidth: 430, windowHeight: 844, statusBarHeight: 24 } })
       inspectPreview(page.data.groupCards[0])
+      const start = page._qaPatches.length
       page.openFloatingCard(runtime.event({ index: 0 }))
-      await new Promise(resolve => setTimeout(resolve, 300))
-      assert.equal(page.data.floatingGroup.fixtureChips.length, 200, 'The expanded card continues to expose all address chips')
+      const opening = page._qaPatches.slice(start).filter(patch => patch.floatingVisible === true)
+      assert.equal(opening.length, 1, 'Opening commits the card and its initial chips together')
+      const frame = computeFloatingCardFrame(page.data.floatingGroup, page.data, page.data.overlaySafeTop, page.data.overlaySafeBottom)
+      const initialLimit = (Math.ceil(frame.cardHeight / 70) + 2) * 4
+      assert.equal(page.data.floatingChipLimit, initialLimit)
+      assert(initialLimit < 200 && initialLimit / 4 > frame.cardHeight / 70, 'Initial chips cover the viewport with spare rows')
+      assert.equal(page.data.floatingGroup.fixtureChips.length, 200, 'The full fixture data remains available')
+      const beforeExpand = page._qaPatches.length
+      page.showAllFloatingChips()
+      assert.equal(page.data.floatingChipLimit, 200)
+      assert.equal(page._qaPatches.length, beforeExpand + 1, 'Remaining chips load in one update')
+      page.showAllFloatingChips()
+      assert.equal(page._qaPatches.length, beforeExpand + 1, 'Repeated scroll events do not submit again')
+      page.closeFloatingCard()
+      await new Promise(resolve => setTimeout(resolve, 260))
+      assert.equal(page.data.floatingGroup, null)
+      page.openFloatingCard(runtime.event({ index: 0 }))
+      assert.equal(page.data.floatingChipLimit, initialLimit, 'Reopening starts with the viewport-sized batch')
     } finally { runtime.dispose() }
   }],
   ['changing the start address preserves the model guide and separates each universe', async () => {

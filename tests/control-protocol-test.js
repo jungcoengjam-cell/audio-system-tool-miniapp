@@ -389,6 +389,8 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
     request: () => { effects.networkCalls += 1 },
     connectSocket: () => { effects.networkCalls += 1 },
     sendSocketMessage: () => { effects.networkCalls += 1 },
+    createTCPSocket: () => { effects.networkCalls += 1 },
+    createUDPSocket: () => { effects.networkCalls += 1 },
     getStorageSync: (key) => effects.storage[key],
     setStorageSync: (key, value) => { effects.storageCalls += 1; effects.storage[key] = value },
   }
@@ -415,20 +417,22 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
     assert.equal(detailState.data.reference.id, reference.id, `${envVersion} detail selects the requested reference`)
     assert.equal(detailState.data.protocol, null, `${envVersion} manual reference remains outside strict protocol data`)
     assert.equal(detailState.data.manual !== null, true, `${envVersion} detail loads neutral manual data`)
-    assert(detailState.data.manual.transports.some((transport) => transport.commands.length > 0),
-      `${envVersion} resolves full command data by reference ID`)
+    assert.equal(detailState.data.manual.transports, undefined)
+    assert.equal(detailState.data.manualTransport.commands, undefined)
+    assert.equal(detailState.data.commandGroup, 'loop')
+    assert.equal(detailState.data.visibleCommands.length, 2)
     assert.equal(detailState.data.developmentManual, undefined, 'Page state uses the neutral manual property')
     assert.equal(detailState.data.photos[0].path, reference.photo.path)
     assert.equal(detailState.data.photos[0].angleLabel, reference.photo.angleLabel,
       'Page preserves the source photo metadata without display decoration')
     if (reference.id === 'reference-smartplc-f300-01') {
-      assert.equal(detailState.data.directoryItems.find((item) => item.id === reference.id).subtitle,
-        '未知 · SmartPLC-F300', `${envVersion} preserves the existing F300 directory subtitle`)
+      assert.match(detailState.data.directoryItems.find(item => item.id === reference.id).subtitle, /40/)
+      assert(!('deviceSubtitle' in detailState.data))
     }
     detailPage.copyManualCommand.call(detailState, {
-      currentTarget: { dataset: { commandId: detailState.data.commonManualCommands[0].id } },
+      currentTarget: { dataset: { commandId: detailState.data.visibleCommands[0].id } },
     })
-    assert.equal(effects.clipboard.at(-1), detailState.data.commonManualCommands[0].frame,
+    assert.equal(effects.clipboard.at(-1), detailState.data.visibleCommands[0].frame,
       `${envVersion} copies only the selected reference command`)
     detailPage.previewPhoto.call(detailState, {
       currentTarget: { dataset: { path: reference.photo.path } },
@@ -443,9 +447,9 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
       detailPage.selectManualTransport.call(detailState, { currentTarget: { dataset: { index: '1' } } })
       assert.equal(detailState.data.manualTransport.requiresDeviceMac, true,
         `${envVersion} retains K100R UDP MAC prompt metadata`)
-      assert(detailState.data.commonManualCommands.every((command) => !command.copyEnabled),
+      assert(detailState.data.visibleCommands.every((command) => !command.copyEnabled),
         `${envVersion} blocks K100R UDP frames without a current MAC`)
-      const visibleUdpFrames = detailState.data.commonManualCommands.concat(detailState.data.selectedLoopCommands)
+      const visibleUdpFrames = detailState.data.visibleCommands
         .map((command) => command.displayFrame)
       assert(visibleUdpFrames.every((frame) => !frame.includes('66 88 31 F3 7F 1C')),
         `${envVersion} never displays the source example MAC`)
@@ -457,7 +461,7 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
       detailPage.onDeviceMacInput.call(detailState, { detail: { value: 'A1:B2:C3:D4:E5:F6' } })
       assert.equal(detailState.data.deviceMacValid, false, `${envVersion} rejects separated MAC input`)
       detailPage.onDeviceMacInput.call(detailState, { detail: { value: 'A1B2C3D4E5F6' } })
-      const udpCommand = detailState.data.selectedLoopCommands.find((command) => command.id === 'udp-relay-01-close')
+      const udpCommand = detailState.data.visibleCommands.find((command) => command.id === 'udp-relay-01-close')
       assert.equal(udpCommand.displayFrame, '43 53 52 59 A1 B2 C3 D4 E5 F6 31',
         `${envVersion} replaces exactly six UDP address bytes`)
       detailPage.copyManualCommand.call(detailState, {
@@ -465,7 +469,7 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
       })
       assert.equal(effects.clipboard.at(-1), udpCommand.displayFrame, `${envVersion} copies the corrected UDP frame`)
       detailPage.clearDeviceMac.call(detailState)
-      assert(detailState.data.selectedLoopCommands.every((command) => !command.copyEnabled),
+      assert(detailState.data.visibleCommands.every((command) => !command.copyEnabled),
         `${envVersion} blocks UDP copy again after clearing MAC`)
       const clipboardAfterValidCopy = effects.clipboard.length
       detailPage.copyManualCommand.call(detailState, {
@@ -475,17 +479,17 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
     }
     if (reference.id === 'reference-six-channel-power-cabinet-01') {
       assert.equal(detailState.data.deviceTitle, '六路智能配电箱', `${envVersion} unknown controller uses the reference title`)
-      assert.equal(detailState.data.scopeSummary, formalPowerCabinetManual.applicabilityNote,
+      assert.match(detailState.data.scopeSummary, /仅限.*六路智能配电箱现场样本.*面板标记.*尚未确认/,
         `${envVersion} displays the sample-only applicability caveat`)
       assert.equal(detailState.data.loopOptions.length, 6, `${envVersion} only shows the six photo-confirmed channels`)
-      assert.equal(detailState.data.directoryItems.find((item) => item.id === reference.id).subtitle,
-        '人工协议参考', `${envVersion} does not render unknown model fields as a device identity`)
+      const subtitle = detailState.data.directoryItems.find(item => item.id === reference.id).subtitle
+      assert(!subtitle.includes('未知') && subtitle.includes('6'))
       detailPage.selectManualTransport.call(detailState, { currentTarget: { dataset: { index: '1' } } })
       assert.equal(detailState.data.manualTransport.requiresDeviceMac, false,
         `${envVersion} Modbus UDP does not request a controller MAC`)
-      assert(detailState.data.commonManualCommands.every((command) => command.copyEnabled),
+      assert(detailState.data.visibleCommands.every((command) => command.copyEnabled),
         `${envVersion} source-backed Modbus UDP examples remain copyable`)
-      const channelCommand = detailState.data.selectedLoopCommands.find((command) => command.id === 'udp-channel-01-on')
+      const channelCommand = detailState.data.visibleCommands.find((command) => command.id === 'udp-channel-01-on')
       assert.equal(channelCommand.displayFrame, '00 00 00 00 00 06 01 06 00 01 00 01')
       detailPage.copyManualCommand.call(detailState, {
         currentTarget: { dataset: { commandId: channelCommand.id } },
@@ -494,11 +498,131 @@ for (const envVersion of ['develop', 'trial', 'release', 'unknown']) {
         `${envVersion} copies the selected Modbus UDP frame without network I/O`)
     }
   })
+  if (envVersion === 'release') checkManualGrid(detailPage, effects)
   assert.equal(effects.networkCalls, 0, `${envVersion} never sends or connects to a device`)
   const remembered = effects.storage['controlProtocolViewerState.v1']
   assert.equal(JSON.stringify(remembered).includes('deviceMac'), false, `${envVersion} never persists the entered MAC`)
   assert.equal(JSON.stringify(remembered).includes('A1B2C3D4E5F6'), false, `${envVersion} never persists MAC bytes`)
   delete global.wx
+}
+
+function checkManualGrid(definition, effects) {
+  effects.storage = {}
+  effects.clipboard.length = 0
+  global.wx.getSystemInfoSync = () => ({ windowWidth: 320, windowHeight: 640, reducedMotion: true })
+  const saved = []
+  global.wx.setStorageSync = (key, value) => {
+    saved.push(JSON.stringify(value))
+    effects.storage[key] = structuredClone(value)
+  }
+  const createReader = () => ({
+    ...definition,
+    data: structuredClone(definition.data),
+    setData(patch, callback) { Object.assign(this.data, patch); if (callback) callback() },
+  })
+  const reader = createReader()
+  const { data } = reader
+  const tap = dataset => ({ currentTarget: { dataset } })
+  const select = index => {
+    reader.openDeviceSelector()
+    reader.selectDevice(tap({ type: 'reference', id: productionReferences[index].id }))
+    assert.equal(data.reference.id, productionReferences[index].id)
+    assert.equal(data.deviceMacInput, '')
+  }
+  const input = value => reader.onDeviceMacInput({ detail: { value } })
+  const copy = commandId => reader.copyManualCommand(tap({ commandId }))
+  const expected = []
+  reader.onLoad({ referenceId: productionReferences[0].id })
+  productionReferences.forEach((reference, device) => {
+    if (device) select(device)
+    const count = [40, 8, 6][device]
+    assert.deepEqual(data.loopOptions, Array.from({ length: count }, (_, i) => String(i + 1).padStart(2, '0')))
+    reference.manual.transports.forEach((transport, index) => {
+      const needsMac = device === 1 && transport.id === 'udp'
+      const { selectedLoopIndex, commandGroup } = data
+      reader.selectManualTransport(tap({ index }))
+      assert.equal(data.selectedLoopIndex, selectedLoopIndex)
+      assert.equal(data.commandGroup, commandGroup)
+      assert.equal(data.manualTransport.id, transport.id)
+      reader.openParameters()
+      assert.equal(data.activeOverlay, 'parameters')
+      assert.equal(data.sheetOpen, true)
+      assert.deepEqual(data.manualTransport.parameters, transport.parameters)
+      reader.closeOverlay()
+      if (needsMac) {
+        for (const [value, invalid] of [['', false], ['abc', false], ['00112233445G', true], ['A1B2C3D4E5F60', true], ['A1:B2:C3:D4:E5:F6', true]]) {
+          input(value)
+          assert.equal(data.deviceMacValid, false)
+          assert.equal(data.deviceMacInvalid, invalid)
+          copy(data.visibleCommands[0].id)
+          assert.equal(effects.clipboard.length, expected.length)
+        }
+      }
+      const checked = new Set()
+      const checkRows = commands => {
+        assert.deepEqual(data.visibleCommands.map(row => [row.id, row.label]), commands.map(row => [row.id, row.label]))
+        if (needsMac) {
+          reader.clearDeviceMac()
+          commands.forEach(({ id, frame }, i) => {
+            assert.equal(data.visibleCommands[i].copyEnabled, false)
+            assert.equal(data.visibleCommands[i].displayFrame, frame.replace('66 88 31 F3 7F 1C', '__ __ __ __ __ __'))
+            copy(id)
+          })
+          assert.equal(effects.clipboard.length, expected.length)
+          input('a1b2c3d4e5f6')
+          assert.equal(data.deviceMacFormatted, 'A1 B2 C3 D4 E5 F6')
+        }
+        commands.forEach(({ id, frame }, i) => {
+          assert(!checked.has(id))
+          checked.add(id)
+          const bytes = needsMac ? frame.replace('66 88 31 F3 7F 1C', 'A1 B2 C3 D4 E5 F6') : frame
+          assert.equal(data.visibleCommands[i].displayFrame, bytes)
+          assert.equal(data.visibleCommands[i].copyEnabled, true)
+          copy(id)
+          expected.push(bytes)
+          assert.equal(effects.clipboard.at(-1), bytes)
+        })
+      }
+      reader.selectCommandGroup(tap({ group: 'loop' }))
+      for (let i = 0; i < count; i++) {
+        reader.selectManualLoop(tap({ index: i }))
+        const pair = transport.commands.filter(row => row.label.startsWith('第' + (i + 1) + '路'))
+        assert.equal(pair.length, 2)
+        checkRows(pair)
+      }
+      const hidden = data.visibleCommands[0].id
+      reader.selectCommandGroup(tap({ group: 'common' }))
+      copy(hidden)
+      assert.equal(effects.clipboard.length, expected.length)
+      const common = transport.commands.filter(row => !/^第\d+路/.test(row.label))
+      assert.equal(common.length, device === 0 ? 4 : 2)
+      checkRows(common)
+      assert.equal(checked.size, transport.commands.length)
+    })
+    if (device === 1) {
+      reader.selectCommandGroup(tap({ group: 'loop' }))
+      reader.selectManualTransport(tap({ index: 0 }))
+      reader.selectManualTransport(tap({ index: 1 }))
+      assert.equal(data.deviceMacValid, true)
+      assert.equal(data.selectedLoopIndex, 7)
+    }
+  })
+  assert.equal(expected.length, 232)
+  assert.deepEqual(effects.clipboard, expected)
+  select(0)
+  assert.deepEqual([data.manualTransport.id, data.selectedLoopIndex, data.commandGroup], ['rtu', 39, 'common'])
+  select(1)
+  assert.deepEqual([data.manualTransport.id, data.selectedLoopIndex, data.commandGroup], ['udp', 7, 'loop'])
+  assert(data.visibleCommands.every(row => !row.copyEnabled))
+  select(2)
+  assert.deepEqual([data.manualTransport.id, data.selectedLoopIndex, data.commandGroup], ['udp', 5, 'common'])
+  reader.onUnload()
+  const reopened = createReader()
+  reopened.onLoad({})
+  assert.deepEqual([reopened.data.manualTransport.id, reopened.data.selectedLoopIndex, reopened.data.commandGroup], ['udp', 5, 'loop'])
+  reopened.onUnload()
+  assert(saved.length > 0)
+  assert(!saved.some(value => /deviceMac|a1b2c3d4e5f6|A1 B2 C3 D4 E5 F6|commandGroup/i.test(value)))
 }
 
 const invalidReferencePage = capturePageInEnvironment('../pages/control-protocol/detail', 'release')
@@ -622,45 +746,53 @@ assert.match(fs.readFileSync(path.join(__dirname, '../pages/control-protocol/det
   /tab\.id == manualTransport\.id/, '选中态应按传输ID标记映射后的协议标签')
 assert.match(fs.readFileSync(path.join(__dirname, '../pages/control-protocol/detail.wxml'), 'utf8'),
   /data-index="\{\{tab\.sourceIndex\}\}"/, '标签点击应传回协议手册中的源索引')
-assert.deepEqual(detailState.data.selectedLoopCommands.map((command) => command.label), ['第1路启动', '第1路关闭'],
+assert.deepEqual(detailState.data.visibleCommands.map((command) => command.label), ['第1路启动', '第1路关闭'],
   '默认串口应仅展示第1路的启动和关闭命令')
 assert.match(detailState.data.statusMessage, /开发预览/,
   '详情状态清楚说明当前是仅复制的开发预览')
 assert.match(detailState.data.group.manualMappingNote, /用户确认这台 itC KZX 柜内 SmartPLC-F300 样本所用控制协议已验证且准确无误/,
   '底层样本映射仍保留用户确认的协议适用边界')
+const selectGroup = (state, group) => state.selectCommandGroup({ currentTarget: { dataset: { group } } })
 const copyableManualCommand = developmentManual.transports[0].commands[0]
 developmentDetailPage.selectManualTransport.call(detailState, { currentTarget: { dataset: { index: '0' } } })
 assert.equal(detailState.data.manualTransport.id, 'tcp', '点击右侧网络标签应切到源索引0的 TCP')
+selectGroup(detailState, 'common')
 developmentDetailPage.copyManualCommand.call(detailState, { currentTarget: { dataset: { commandId: copyableManualCommand.id } } })
 assert.equal(copiedText, copyableManualCommand.frame, '已验证手册控制请求帧应逐条复制，不得执行发送')
 const hiddenTcpLoop40 = developmentManual.transports[0].commands.find((command) => command.label === '第40路启动')
 copiedText = 'unchanged'
 developmentDetailPage.copyManualCommand.call(detailState, { currentTarget: { dataset: { commandId: hiddenTcpLoop40.id } } })
 assert.equal(copiedText, 'unchanged', '未展开且未选中的回路命令不可通过隐藏 ID 复制')
-developmentDetailPage.selectManualLoop.call(detailState, { detail: { value: '39' } })
-assert.equal(detailState.data.selectedLoopLabel, '第40路', 'picker 可定位第40路')
-assert.deepEqual(detailState.data.selectedLoopCommands.map((command) => command.label), ['第40路启动', '第40路关闭'],
+selectGroup(detailState, 'loop')
+developmentDetailPage.selectManualLoop.call(detailState, { currentTarget: { dataset: { index: '39' } } })
+assert.equal(detailState.data.selectedLoopLabel, '第40路', '平铺编号可定位第40路')
+assert.deepEqual(detailState.data.visibleCommands.map((command) => command.label), ['第40路启动', '第40路关闭'],
   '第40路必须展示其自身的启动和关闭帧')
-assert.deepEqual(developmentDetailPage.getLoopCommands.call(detailState, [hiddenTcpLoop40], 40), [],
-  '启动或关闭帧任一缺失时不得展示不完整回路组')
+const partialCatalog = structuredClone(developmentSampleCatalog)
+const partialTcp = partialCatalog.appearanceGroups[0].developmentManual.transports[0]
+partialTcp.commands = partialTcp.commands.filter(command => command.label !== '第40路关闭')
+const partialPage = capturePageInEnvironment('../pages/control-protocol/detail', 'develop', partialCatalog)
+const partialState = { ...partialPage, data: { ...partialPage.data }, setData: detailState.setData }
+partialState.onLoad({ appearanceGroupId: 'draft-smartplc-f300-sample' })
+partialState.selectManualTransport({ currentTarget: { dataset: { index: 0 } } })
+partialState.selectManualLoop({ currentTarget: { dataset: { index: 39 } } })
+assert.deepEqual(partialState.data.visibleCommands, [], '启动或关闭帧任一缺失时不得展示不完整回路组')
 developmentDetailPage.selectManualTransport.call(detailState, { currentTarget: { dataset: { index: '1' } } })
 assert.equal(detailState.data.manualTransport.id, 'rtu', 'TCP/RTU 切换应定位到 RTU')
-assert.equal(detailState.data.commonManualCommands.length, 4, '切换传输后常用操作仍置顶')
+assert.equal(detailState.data.commandGroup, 'loop', '切换协议保留当前分组')
 assert.equal(detailState.data.selectedLoopLabel, '第40路', 'TCP/RTU 切换应保留当前回路号')
-assert.deepEqual(detailState.data.selectedLoopCommands.map((command) => command.label), ['第40路启动', '第40路关闭'],
+assert.deepEqual(detailState.data.visibleCommands.map((command) => command.label), ['第40路启动', '第40路关闭'],
   '切换 RTU 后仍应展示相同回路号的启动和关闭帧')
 copiedText = 'unchanged'
 developmentDetailPage.copyManualCommand.call(detailState, { currentTarget: { dataset: { commandId: copyableManualCommand.id } } })
 assert.equal(copiedText, 'unchanged', '当前 RTU 视图不得跨传输复制 TCP 命令')
-developmentDetailPage.toggleManualWrites.call(detailState)
-assert.equal(detailState.data.showManualWrites, true, '40路开关清单可展开')
-assert.equal(detailState.data.manualWriteCommands.length, 80, '全部开关请求应可浏览80条')
-assert.equal(detailState.data.commonManualCommands.length + detailState.data.manualWriteCommands.length, 84,
-  '开发详情每种传输只显示4条常用和80条控制操作')
-const rtuStartCommand = detailState.data.commonManualCommands[0]
+selectGroup(detailState, 'common')
+assert.equal(detailState.data.visibleCommands.length, 4, '总控组仅展示其四条指令')
+const rtuStartCommand = detailState.data.visibleCommands[0]
 developmentDetailPage.copyManualCommand.call(detailState, { currentTarget: { dataset: { commandId: rtuStartCommand.id } } })
 assert.equal(copiedText, rtuStartCommand.frame, 'RTU 按钮必须复制 RTU 自身帧，不能串成 TCP 帧')
-const rtuLoop40 = detailState.data.selectedLoopCommands[0]
+selectGroup(detailState, 'loop')
+const rtuLoop40 = detailState.data.visibleCommands[0]
 developmentDetailPage.copyManualCommand.call(detailState, { currentTarget: { dataset: { commandId: rtuLoop40.id } } })
 assert.equal(copiedText, rtuLoop40.frame, '切换 RTU 后第40路应复制对应 RTU 帧')
 
@@ -671,51 +803,54 @@ const k100rDetailState = {
 }
 developmentDetailPage.onLoad.call(k100rDetailState, { appearanceGroupId: 'draft-kylin-k100r-sample' })
 assert.equal(k100rDetailState.data.photos[0].id, 'draft-kylin-k100r-card-photo', 'K100R 详情使用 K100R 控制卡照片')
-assert.equal(k100rDetailState.data.loopOptions.length, 8, 'K100R picker 只显示8路')
-assert.deepEqual(k100rDetailState.data.commonManualCommands.map((command) => command.id), ['rs485-all-close', 'rs485-all-open'],
-  'K100R 首屏展示两条一键控制请求')
+assert.equal(k100rDetailState.data.loopOptions.length, 8, 'K100R 网格只显示8路')
 assert.equal(k100rDetailState.data.manualTransport.id, 'rs485', 'K100R 默认显示串口 RS485')
 assert.equal(k100rDetailState.data.manualTransport.requiresDeviceMac, false, 'K100R RS485 不请求 MAC')
 assert.deepEqual(k100rDetailState.data.manualTransportTabs.map((tab) => [tab.label, tab.sourceIndex]), [
   ['串口协议（RS485）', 0], ['网络协议（UDP）', 1],
 ], 'K100R 标签按串口在左、网络在右显示')
-assert.deepEqual(k100rDetailState.data.selectedLoopCommands.map((command) => command.label), ['第1路闭合', '第1路断开'],
+assert.deepEqual(k100rDetailState.data.visibleCommands.map((command) => command.label), ['第1路闭合', '第1路断开'],
   'K100R 首屏按本手册的闭合/断开动作名称展示第1路')
-assert.equal(k100rDetailState.data.selectedLoopCommands[0].displayFrame, '32 05 00 00 FF 00 89 F9', 'K100R RS485 单路闭合帧准确')
+assert.equal(k100rDetailState.data.visibleCommands[0].displayFrame, '32 05 00 00 FF 00 89 F9', 'K100R RS485 单路闭合帧准确')
+selectGroup(k100rDetailState, 'common')
+assert.deepEqual(k100rDetailState.data.visibleCommands.map(command => command.id), ['rs485-all-close', 'rs485-all-open'])
 developmentDetailPage.copyManualCommand.call(k100rDetailState, { currentTarget: { dataset: { commandId: 'rs485-all-close' } } })
 assert.equal(copiedText, '32 06 00 00 00 01 4D C9', 'K100R RS485 一键操作可复制正确功能码06帧')
 developmentDetailPage.selectManualTransport.call(k100rDetailState, { currentTarget: { dataset: { index: '1' } } })
 assert.equal(k100rDetailState.data.manualTransport.requiresDeviceMac, true, 'K100R UDP 继续请求现场 MAC')
 assert.equal(k100rDetailState.data.deviceMacValid, false, 'UDP MAC 初始为空且无效')
-assert(k100rDetailState.data.commonManualCommands.every((command) => !command.copyEnabled), '无 MAC 时 UDP 一键命令不可复制')
-assert(k100rDetailState.data.selectedLoopCommands.every((command) => !command.copyEnabled && command.displayFrame.includes('__')),
+assert(k100rDetailState.data.visibleCommands.every((command) => !command.copyEnabled), '无 MAC 时 UDP 一键命令不可复制')
+selectGroup(k100rDetailState, 'loop')
+assert(k100rDetailState.data.visibleCommands.every((command) => !command.copyEnabled && command.displayFrame.includes('__')),
   '无 MAC 时 UDP 单路命令只显示占位符')
 copiedText = 'unchanged'
 developmentDetailPage.copyManualCommand.call(k100rDetailState, { currentTarget: { dataset: { commandId: 'udp-relay-01-close' } } })
 assert.equal(copiedText, 'unchanged', 'UDP MAC 为空时复制处理器拒绝示例帧')
 developmentDetailPage.onDeviceMacInput.call(k100rDetailState, { detail: { value: '66:88:31:F3:7F:1C' } })
 assert.equal(k100rDetailState.data.deviceMacValid, false, '带分隔符 MAC 不符合12位连续十六进制格式')
-assert(k100rDetailState.data.selectedLoopCommands.every((command) => !command.copyEnabled), '错误 MAC 后仍不可复制')
+assert(k100rDetailState.data.visibleCommands.every((command) => !command.copyEnabled), '错误 MAC 后仍不可复制')
 developmentDetailPage.onDeviceMacInput.call(k100rDetailState, { detail: { value: 'a1b2c3d4e5f6' } })
 assert.equal(k100rDetailState.data.deviceMacFormatted, 'A1 B2 C3 D4 E5 F6', '有效小写 MAC 格式化为大写分隔字节')
-assert.equal(k100rDetailState.data.selectedLoopCommands[0].displayFrame, '43 53 52 59 A1 B2 C3 D4 E5 F6 31', 'UDP 单路只替换 MAC 六字节')
+assert.equal(k100rDetailState.data.visibleCommands[0].displayFrame, '43 53 52 59 A1 B2 C3 D4 E5 F6 31', 'UDP 单路只替换 MAC 六字节')
 developmentDetailPage.copyManualCommand.call(k100rDetailState, { currentTarget: { dataset: { commandId: 'udp-relay-01-close' } } })
 assert.equal(copiedText, '43 53 52 59 A1 B2 C3 D4 E5 F6 31', '有效现场 MAC 可复制动态 UDP 单路帧')
+selectGroup(k100rDetailState, 'common')
 developmentDetailPage.copyManualCommand.call(k100rDetailState, { currentTarget: { dataset: { commandId: 'udp-all-close' } } })
 assert.equal(copiedText, '43 52 4C 59 A1 B2 C3 D4 E5 F6', '有效现场 MAC 同样替换 UDP 一键帧')
+selectGroup(k100rDetailState, 'loop')
 developmentDetailPage.onDeviceMacInput.call(k100rDetailState, { detail: { value: '001122334455' } })
-assert.equal(k100rDetailState.data.selectedLoopCommands[0].displayFrame, '43 53 52 59 00 11 22 33 44 55 31', '第二个有效 MAC 可重新生成单路帧')
+assert.equal(k100rDetailState.data.visibleCommands[0].displayFrame, '43 53 52 59 00 11 22 33 44 55 31', '第二个有效 MAC 可重新生成单路帧')
 developmentDetailPage.clearDeviceMac.call(k100rDetailState)
 assert.equal(k100rDetailState.data.deviceMacInput, '', '清空操作只清除本页临时输入')
-assert(k100rDetailState.data.selectedLoopCommands.every((command) => !command.copyEnabled && command.displayFrame.includes('__')),
+assert(k100rDetailState.data.visibleCommands.every((command) => !command.copyEnabled && command.displayFrame.includes('__')),
   '清空 MAC 后 UDP 回到不可复制占位帧')
 developmentDetailPage.selectManualTransport.call(k100rDetailState, { currentTarget: { dataset: { index: '0' } } })
 copiedText = 'unchanged'
 developmentDetailPage.copyManualCommand.call(k100rDetailState, { currentTarget: { dataset: { commandId: 'udp-relay-01-close' } } })
 assert.equal(copiedText, 'unchanged', 'RS485 页面不可跨传输复制 UDP 命令')
-developmentDetailPage.selectManualLoop.call(k100rDetailState, { detail: { value: '7' } })
-assert.deepEqual(k100rDetailState.data.selectedLoopCommands.map((command) => command.label), ['第8路闭合', '第8路断开'], 'K100R 可定位第8路')
-assert.equal(k100rDetailState.data.selectedLoopCommands[0].frame, '32 05 00 07 FF 00 38 38', '第8路 RS485 帧来源准确')
+developmentDetailPage.selectManualLoop.call(k100rDetailState, { currentTarget: { dataset: { index: '7' } } })
+assert.deepEqual(k100rDetailState.data.visibleCommands.map((command) => command.label), ['第8路闭合', '第8路断开'], 'K100R 可定位第8路')
+assert.equal(k100rDetailState.data.visibleCommands[0].frame, '32 05 00 07 FF 00 38 38', '第8路 RS485 帧来源准确')
 developmentDetailPage.previewPhoto.call(detailState, { currentTarget: { dataset: { path: detailState.data.photos[0].path } } })
 assert(previewRequest.current.startsWith('/user-data/'), '原图先复制到本地再交给原生预览')
 assert.notEqual(previewRequest.current, detailState.data.photos[0].path, '原生预览不接收不支持的包内资源路径')
@@ -789,36 +924,48 @@ assert(!detailTemplate.includes('info-sheet')
   && !detailTemplate.includes('class="directory-empty-copy"')
   && !detailTemplate.includes('人工选择 · 不自动识别'),
   '阅读器不显示资料 sheet 或冗余状态说明')
-assert(detailTemplate.includes('适用：{{scopeSummary}}')
-  && !detailTemplate.includes('适用范围：{{scopeSummary}}')
-  && !detailTemplate.includes('class="device-subline"'),
-  '主屏只保留简短适用边界，不显示副标题行')
+const parameterSheet = detailTemplate.split("activeOverlay == 'parameters'")[1]
+assert(!detailTemplate.includes('deviceSubtitle') && !detailTemplate.includes('仅适用此现场样本')
+  && detailTemplate.includes('wx:if="{{!manual && scopeSummary}}" class="scope-line">{{scopeSummary}}')
+  && detailTemplate.includes('{{loopHint}}'), '手册标题下不显示样本说明，保留非手册适用范围和回路提示')
+assert(detailTemplate.includes('通信参数 · {{manualTransport.name}}')
+  && detailTemplate.includes('bindtap="openParameters"') && detailTemplate.includes('{{parameterSummary}}')
+  && parameterSheet && parameterSheet.includes('{{manualTransport.parameters}}')
+  && parameterSheet.includes('{{manualTransport.note}}')
+  && !/适用范围|使用范围|资料来源|scopeSummary|manual\.(sourceTitle|manualVersion|versionNote)/.test(parameterSheet),
+  '参数弹窗展示完整通信参数及备注，不再展示适用范围和资料来源')
 assert(detailTemplate.includes('data-index="{{tab.sourceIndex}}"')
   && detailTemplate.includes('bindtap="selectManualTransport"')
-  && detailTemplate.includes('bindchange="selectManualLoop"')
-  && detailTemplate.includes('bindtap="toggleManualWrites"')
-  && detailTemplate.includes("showManualWrites ? '收起指令' : '其他指令'")
-  && detailTemplate.includes('（{{manualWriteCommands.length}}）'),
-  '所有真实控制写请求仍能通过传输、回路和展开状态查阅')
+  && detailTemplate.includes('wx:for="{{loopOptions}}"') && detailTemplate.includes('data-index="{{index}}"')
+  && detailTemplate.includes('bindtap="selectManualLoop"') && detailTemplate.includes('aria-pressed="{{selectedLoopIndex == index}}"')
+  && detailTemplate.includes('data-group="loop"') && detailTemplate.includes('data-group="common"')
+  && detailTemplate.includes('bindtap="selectCommandGroup"')
+  && detailTemplate.includes("commandGroup == 'loop'")
+  && detailTemplate.includes('{{command.displayFrame}}') && detailTemplate.includes('disabled="{{!command.copyEnabled}}"')
+  && detailTemplate.includes('catchtap="copyManualCommand"') && detailTemplate.includes('data-command-id="{{command.id}}"'),
+  '按回路或总控查阅完整帧，复制按钮只对可复制的行启用')
+assert.equal(detailTemplate.split('wx:for="{{visibleCommands}}"').length, 2, '手册指令只有一份列表')
+assert(!/<picker\b|toggleManualWrites|manualWriteCommands|showManualWrites|onCategoryTap|其他指令/.test(detailTemplate))
+assert(detailTemplate.includes('bindinput="onSearchInput"') && detailTemplate.includes('catchtap="clearSearch"'))
 assert(detailTemplate.includes('copyManualCommand') && detailTemplate.includes('copyProtocolCommand')
   && detailTemplate.includes('previewDirectoryPhoto') && detailTemplate.includes('selectDevice')
   && !detailTemplate.includes('class="directory-row {{item.selected ? \'directory-row-selected\' : \'\'}}" data-type')
   && detailTemplate.includes('class="directory-list device-picker-list" style="height:{{directoryListHeight}}rpx"'),
   '命令复制、目录选择和原生照片预览保持独立操作')
 assert(detailTemplate.includes('mode="aspectFit"') && detailTemplate.includes('bindtap="previewPhoto"')
-  && (detailTemplate.match(/aria-label="放大预览图"/g) || []).length === 2
+  && (detailTemplate.match(/aria-label="放大现场照片"/g) || []).length === 2
   && !detailTemplate.includes('原图') && !detailScript.includes('准备原图')
   && detailTemplate.includes('binderror="onPhotoError"')
   && detailTemplate.includes('class="device-photo-touch" wx:if="{{mainPhoto && !mainPhoto.imageFailed}}" data-path="{{mainPhoto.path}}" bindtap="previewPhoto"')
   && detailTemplate.includes('class="directory-photo-wrap" data-path="{{item.photoPath}}" bindtap="previewDirectoryPhoto"'),
   '主图与目录照片使用原生预览并保留失败恢复态')
 assert(detailTemplate.includes('现场控制器 MAC 地址')
-  && detailTemplate.includes('placeholder="输入12位十六进制字符"')
+  && detailTemplate.includes('maxlength="-1"') && detailTemplate.includes('bindinput="onDeviceMacInput"')
   && detailTemplate.includes("manualTransport.id == 'udp' && manualTransport.requiresDeviceMac")
   && detailTemplate.includes('wx:if="{{deviceMacValid}}" class="mac-input-hint">{{deviceMacFormatted}}')
   && detailTemplate.includes('{{deviceMacInput.length}} / 12')
-  && detailTemplate.includes('wx:elif="{{deviceMacInput.length === 12}}" class="mac-input-hint mac-error"')
-  && !detailTemplate.includes('不保存') && !detailTemplate.includes('待填写')
+  && detailTemplate.includes('wx:elif="{{deviceMacInvalid}}" class="mac-input-hint mac-error"')
+  && detailTemplate.includes('bindtap="clearDeviceMac"')
   && detailScript.includes("/^[0-9a-fA-F]{12}$/")
   && detailScript.includes("transport.id !== 'udp'")
   && detailScript.includes('bytes.splice(start, macBytes.length, ...macBytes)'),
@@ -847,8 +994,15 @@ assert(detailStyles.includes('.device-sheet{height:auto}')
   && detailStyles.includes('.directory-select-control{display:flex;box-sizing:border-box;width:44px;min-width:44px;height:44px;')
   && detailStyles.includes('.selected-check{display:flex;box-sizing:border-box;width:20px;height:20px;')
   && detailStyles.includes('@import "../../styles/tool-ui-tokens.wxss";')
-  && detailStyles.includes('.protocol-page button.copy-glyph{display:flex;box-sizing:border-box;width:var(--tool-inline-height);min-width:var(--tool-inline-height);max-width:var(--tool-inline-height);height:var(--tool-inline-height);min-height:var(--tool-inline-height);')
-  && detailStyles.includes('flex:0 0 var(--tool-inline-height);')
+  && /button\.copy-glyph\{[^}]*min-width:44px;[^}]*min-height:var\(--tool-inline-height\)/.test(detailStyles)
+  && detailTemplate.includes('class="loop-grid loop-grid-{{loopOptions.length}}"')
+  && /\.loop-grid\{[^}]*repeat\(8,/.test(detailStyles)
+  && /\.loop-grid-6\{[^}]*repeat\(6,/.test(detailStyles)
+  && /@media \(max-width:359px\)\{[^@]*\.loop-grid-8\{[^}]*repeat\(4,/.test(detailStyles)
+  && /@media \(max-width:303px\)\{[^@]*\.loop-grid-6\{[^}]*repeat\(3,/.test(detailStyles)
+  && /@media \(max-width:[^)]+\)\{\s*\.loop-grid\{[^}]*repeat\([567],/.test(detailStyles)
+  && /button\.loop-button\{[^}]*min-width:44px;[^}]*height:44px;[^}]*font-size:17px/.test(detailStyles)
+  && /\.loop-button-active \.loop-number\{[^}]*background:var\(--theme-primary-fill\)/.test(detailStyles)
   && toolUiTokens.includes('--tool-inline-height:44px;')
   && !detailStyles.includes('.bottom-sheet button.sheet-close')
   && detailStyles.includes('.bottom-sheet button.sheet-cancel{display:flex;box-sizing:border-box;width:100%!important')

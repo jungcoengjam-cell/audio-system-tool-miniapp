@@ -139,9 +139,9 @@
     overlay-style="background-color: rgba(18, 20, 27, .55);" custom-style="background-color: transparent; padding: 0;"
     bind:beforeleave="onPageContainerBeforeLeave" bind:afterleave="onPageContainerAfterLeave"
     bind:clickoverlay="onPageContainerClickOverlay">
-    <view class="page-container-sheet-content {{projectKeyboardActive ? 'project-keyboard-open' : ''}}" catchtouchmove="preventTouchMove"><include src="./limiter-overlays.wxml" /></view>
+    <view wx:if="{{pageContainerSupported}}" class="page-container-sheet-content {{projectKeyboardActive ? 'project-keyboard-open' : ''}}" catchtouchmove="preventTouchMove"><include src="./limiter-overlays.wxml" /></view>
   </page-container>
-  <view wx:if="{{!pageContainerSupported && (selectorVisible || detailsVisible || shareSheetVisible || projectSheetVisible)}}" class="sheet-mask {{projectKeyboardActive ? 'project-keyboard-open' : ''}} {{pageContainerFallbackClosing ? 'sheet-mask-closing' : ''}}" catchtap="onPageContainerClickOverlay" catchtouchmove="preventTouchMove">
+  <view wx:if="{{!pageContainerSupported && (selectorVisible || detailsVisible || shareSheetVisible || projectSheetVisible)}}" class="sheet-mask {{shareSheetVisible ? 'share-preview-mask' : ''}} {{projectKeyboardActive ? 'project-keyboard-open' : ''}} {{pageContainerFallbackClosing ? 'sheet-mask-closing' : ''}}" catchtap="onPageContainerClickOverlay" catchtouchmove="preventTouchMove">
     <include src="./limiter-overlays.wxml" />
   </view>
 

@@ -177,14 +177,18 @@ function testProtocolSelectionAndClipboardLifecycle() {
     _copyAttempt: 0,
     _copyInFlight: 0,
   })
-  page.refreshDirectory = () => {}
+  page.onLoad({ referenceId: 'reference-smartplc-f300-01' })
   page.showCopyFeedback = () => {}
-  page.onCategoryTap({ currentTarget: { dataset: { key: 'all' } } })
-  assert.deepEqual(runtime.vibrations, [], 'reselecting the current category is silent')
-  page.onCategoryTap({ currentTarget: { dataset: { key: 'lighting' } } })
-  assert.deepEqual(runtime.vibrations, ['light'], 'changing a directory category gives light feedback')
-  page.onCategoryTap({ currentTarget: { dataset: { key: 'lighting' } } })
-  assert.deepEqual(runtime.vibrations, ['light'], 'reselecting a directory category is silent')
+  page.selectManualLoop({ currentTarget: { dataset: { index: 0 } } })
+  assert.deepEqual(runtime.vibrations, [], 'reselecting the current loop is silent')
+  page.selectManualLoop({ currentTarget: { dataset: { index: 36 } } })
+  assert.deepEqual(runtime.vibrations, ['light'], 'changing a loop gives light feedback')
+  page.selectManualLoop({ currentTarget: { dataset: { index: 36 } } })
+  assert.deepEqual(runtime.vibrations, ['light'], 'reselecting the same loop is silent')
+  resetRuntime()
+  page.selectCommandGroup({ currentTarget: { dataset: { group: 'common' } } })
+  page.selectCommandGroup({ currentTarget: { dataset: { group: 'common' } } })
+  assert.deepEqual(runtime.vibrations, ['light'], 'changing groups gives one light response')
 
   page.copyToClipboard('command')
   page.copyToClipboard('duplicate')

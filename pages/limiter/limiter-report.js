@@ -6,6 +6,8 @@ const {
 } = require('../../utils/report-drawing')
 const { DARK_RESULT_COLORS } = require('../result-image-theme')
 
+const { strokePlot, plotColors, circle, resultCard } = require('../common/report-plot')
+
 const COLORS = {
   background: '#f5f5f7',
   card: '#ffffff',
@@ -174,6 +176,36 @@ function addRoundedCard(commands, x, y, width, height, fill, stroke) {
   }
 }
 
+// 旧记录没有单独保存功放脉冲功率。只有输入与原始读数都能对上时才补图。
+function restorePower(record) {
+  const p = record.preferences
+  if (!p || !['stereo', 'bridge'].includes(p.mode) || !['parallel', 'series'].includes(p.wiring)
+    || ![1, 2].includes(p.sensitivityVoltage)) return null
+  const { amplifiers, speakers } = require('../../data/equipment')
+  const { calculateLimiter } = require('../../utils/limiter')
+  const result = calculateLimiter({
+    ...p,
+    amplifier: amplifiers.find(item => item.model === p.amplifierModel),
+    speaker: speakers.find(item => item.model === p.speakerModel && !item.calculationDisabled),
+  })
+  if (!result.valid) return null
+  const lines = record.resultText.split(/\r?\n/)
+  const expected = [
+    `功放：${p.amplifierModel}`,
+    `音箱：${p.speakerModel} × ${p.count} 只/通道`,
+    `连接：${p.count === 1 ? '单只连接' : result.wiringLabel} · ${p.mode === 'bridge' ? '桥接' : '立体声/单通道'}`,
+    `功放输入灵敏度：${p.sensitivityVoltage === 1 ? '1 V（2.2 dBu）' : '2 V（8.2 dBu）'}`,
+    `总负载：${result.loadImpedance} Ω · ${result.totalRatedPower} W`,
+    `限幅阈值：${result.thresholdDbfs} dBFS（0 dBFS = +18.4 dBu）`,
+    result.statusText,
+  ]
+  if (result.timingReady) {
+    expected.push(`通道 HPF：${result.highPassFrequency} Hz`, `建立时间 Attack：${result.attackTimeMs} ms`,
+      `释放时间 Release：${result.releaseTimeMs} ms`)
+  } else if (lines.some(line => /^(通道 HPF|建立时间 Attack|释放时间 Release)：/.test(line))) return null
+  return expected.every(line => lines.includes(line)) ? result : null
+}
+
 function buildReportModel(payload, measureContext) {
   if (!payload || !Array.isArray(payload.lines)) {
     throw new TypeError('限幅器结果图片数据无效。')
@@ -256,19 +288,29 @@ function buildReportModel(payload, measureContext) {
   const supplementaryItems = sourceLines.filter((line, index) => !consumed.has(index))
   const moduleLabel = textValue(payload.moduleLabel) || '计算结果'
   const commands = []
-  let y = 32
+  let y = payload.power ? 16 : 32
 
-  const badgeWidth = Math.min(CONTENT_WIDTH, 260)
-  const badgeHeight = 52
-  addRoundedCard(commands, LEFT, y, badgeWidth, badgeHeight,
-    COLORS.tile, COLORS.tileBorder)
-  addTextLines(commands, ['限幅器'], LEFT + 16, y + ((badgeHeight - 32) / 2),
-    32, 24, COLORS.accent, 650, 'left')
-  y += badgeHeight + 22
+  if (payload.power) {
+    const { amplifierRatedPower: amp, totalRatedPower: speaker, timingReady } = payload.power
+    const height = 756 + (amp <= speaker ? 50 : 0) + (timingReady ? 0 : 104) + (reminderItems.length ? 60 : 0)
+    commands.push({ type: 'power', y, height, result: payload.power, reminder: reminderItems.length > 0 })
+    y += height + 24
+    secondaryItems.push(
+      { label: '目标输出电压', value: `${payload.power.targetOutputVoltage} V` },
+      { label: 'DSP 模拟输出', value: `${payload.power.limiterInputDbu} dBu` },
+    )
+    supplementaryItems.push('本机校准：0 dBFS = +18.4 dBu')
+    supplementaryItems.push('功放标注为 20 ms 脉冲功率。选型还需核对连续输出和现场声压需求。')
+    y += addTextLines(commands, ['限幅器参数'], LEFT, y, 40, 32, COLORS.text, 'bold') + 10
+  } else {
+    addRoundedCard(commands, LEFT, y, 260, 52, COLORS.tile, COLORS.tileBorder)
+    addTextLines(commands, ['限幅器'], LEFT + 16, y + 10, 32, 24, COLORS.accent, 650)
+    y += 74
+  }
 
   const shouldDrawTiming = Boolean(attackItem || releaseItem || thresholdItem
     || /限幅器/.test(moduleLabel))
-  if (threshold || shouldDrawTiming) {
+  if (!payload.power && (threshold || shouldDrawTiming)) {
     const heroTop = y
     const heroPadding = 26
     const heroWidth = CONTENT_WIDTH - (heroPadding * 2)
@@ -433,6 +475,88 @@ function buildReportModel(payload, measureContext) {
   y += 20
   return { commands, height: Math.ceil(y) }
 }
+function drawPower(context, { y, height, result, reminder }, theme) {
+  const c = plotColors(theme)
+  const warning = theme === 'dark' ? '#ffb340' : '#9a5b00'
+  const warningSoft = theme === 'dark' ? 'rgba(255,179,64,.16)' : '#fff0d6'
+  const { amplifierRatedPower: amp, totalRatedPower: speaker, thresholdDbfs, timingReady } = result
+  const limited = amp < speaker
+  const same = amp === speaker
+  const limit = Math.min(amp, speaker)
+  const end = 82 + 586 * limit / Math.max(amp, speaker)
+  resultCard(context, y, height, c)
+  drawText(context, '限幅阈值', 66, y + 72, 32, c.text, 'bold')
+  const threshold = thresholdDbfs < 0 ? '−' + (-thresholdDbfs) : String(thresholdDbfs)
+  drawText(context, threshold, 66, y + 182, 82, c.accent, 'bold')
+  drawText(context, 'dBFS', 72 + context.measureText(threshold).width, y + 182, 32, c.secondary, 500)
+  let action = y + 238
+  if (limited || same) {
+    drawText(context, limited ? '功放输出受限，注意削波风险' : '动态余量有限', 66, action, 32, warning, 'bold')
+    action += 50
+  }
+  drawText(context, limited ? '按功放满功率输入设限'
+    : (same ? '按音箱额定功率 ' : '音箱先到上限，按 ') + speaker + ' W 设限', 66, action, 28, c.text)
+  if (reminder) {
+    action += 60
+    roundedRect(context, 66, action - 36, 214, 48, 24, warningSoft)
+    drawText(context, '其他组沿用现值', 82, action, 26, warning)
+  }
+
+  const devices = action + 60
+  for (const isAmp of [limited, !limited]) {
+    const left = isAmp === limited
+    const watts = (isAmp ? amp : speaker) + ' W'
+    setText(context, 34, c.text, 'bold')
+    const width = isAmp ? 144 : 84
+    const x = left ? 82 : 668 - Math.max(112, context.measureText(watts).width) - width - 10
+    if (isAmp) context.drawImage('/assets/diagram/amp.png', x, devices + 29, width, 54)
+    else context.drawImage('/assets/diagram/speaker.png', x, devices + 1, width, 110)
+    drawText(context, isAmp ? '功放脉冲' : '音箱额定', x + width + 10, devices + 43, 28, c.text)
+    drawText(context, watts, x + width + 10, devices + 89, 34, left || same ? c.accent : c.text, 'bold')
+  }
+  const links = devices + 112
+  const track = links + 46
+  const anchor = 82 + (limited ? 212 : 152)
+  strokePlot(context, [[anchor, links], [anchor, links + 16], [end, links + 16], [end, track + 14]], c.accent, 4)
+  if (!same) {
+    strokePlot(context, [[608, links], [608, links + 11], [666.5, links + 11], [666.5, track + 14]], c.tertiary, 3)
+    roundedRect(context, end, track, 668 - end, 28, 14, warningSoft)
+    context.save()
+    context.clip()
+    for (let x = end + 10; x < 688; x += 16) {
+      strokePlot(context, [[x, track], [x - 20, track + 28]], warning, 3)
+    }
+    context.restore()
+  }
+  roundedRect(context, 82, track, end - 82, 28, 14, c.accent)
+  circle(context, end, track + 14, 18, c.surface)
+  circle(context, end, track + 14, 14, c.accent)
+  const legend = track + 80
+  const excess = limited ? '超出功放脉冲' : '超出音箱额定'
+  drawText(context, '0 W', 82, legend, 26, c.secondary)
+  const zeroWidth = context.measureText('0 W').width
+  const limitLabel = '限幅点 ' + limit + ' W'
+  setText(context, 26, c.accent, 'bold')
+  const labelX = same ? 668 : (750 + zeroWidth - 156 + context.measureText(limitLabel).width) / 2
+  drawText(context, limitLabel, labelX, legend, 26, c.accent, 'bold', 'right')
+  if (!same) drawText(context, excess, 668, legend, 26, warning, 400, 'right')
+
+  const divider = legend + 76
+  strokePlot(context, [[66, divider], [684, divider]], c.divider, 2)
+  const params = [['建立', result.attackTimeMs, 'ms'], ['释放', result.releaseTimeMs, 'ms'], ['高通', result.highPassFrequency, 'Hz']]
+  params.forEach(([label, value, unit], i) => {
+    const x = 66 + i * 211
+    drawText(context, label, x, divider + 56, 28, c.secondary)
+    const text = timingReady ? String(value) : i === 2 ? '未选择' : '—'
+    drawText(context, text, x, divider + 106, 34, c.text, 'bold')
+    if (timingReady || i !== 2) drawText(context, unit, x + context.measureText(text).width + 8, divider + 106, 26, c.secondary, 500)
+  })
+  if (!timingReady) {
+    const lines = wrapText(context, '选择通道 HPF 后可查看建议时间，限幅阈值已可用。', 618, 28)
+    lines.forEach((line, i) => drawText(context, line, 66, divider + 174 + i * 42, 28, c.secondary))
+  }
+}
+
 function calculateResultReportHeight(payload, measureContext) {
   return buildReportModel(payload, measureContext).height
 }
@@ -462,7 +586,7 @@ function drawResultReport(context, payload, height, theme = 'light') {
     throw new RangeError('结果图片高度与实际文字排版不匹配。')
   }
   const color = (value) => theme === 'dark' ? (DARK_RESULT_COLORS[value] || value) : value
-  context.setFillStyle(color(COLORS.background))
+  context.setFillStyle(payload.power ? plotColors(theme).background : color(COLORS.background))
   context.fillRect(0, 0, REPORT_WIDTH, height)
   model.commands.forEach((command) => {
     if (command.type === 'roundRect') {
@@ -470,13 +594,8 @@ function drawResultReport(context, payload, height, theme = 'light') {
         command.radius, color(command.fill))
     } else if (command.type === 'roundRectStroke') {
       strokeRoundedRect(context, { ...command, color: color(command.color) })
-    } else if (command.type === 'line') {
-      context.setStrokeStyle(color(command.color))
-      context.setLineWidth(command.width)
-      context.beginPath()
-      context.moveTo(command.x1, command.y1)
-      context.lineTo(command.x2, command.y2)
-      context.stroke()
+    } else if (command.type === 'power') {
+      drawPower(context, command, theme)
     } else if (command.type === 'text') {
       drawText(context, command.text, command.x, command.y, command.size,
         color(command.color), command.weight, command.align)
@@ -484,4 +603,4 @@ function drawResultReport(context, payload, height, theme = 'light') {
   })
 }
 
-module.exports = { calculateResultReportHeight, drawResultReport }
+module.exports = { calculateResultReportHeight, drawResultReport, restorePower }

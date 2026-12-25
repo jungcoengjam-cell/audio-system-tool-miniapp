@@ -19,7 +19,22 @@
   "previousFixtureSpriteExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "8375baebd363031482ffea4fd0596e7fd9bfefdb3f19da90af873b1357cfaf8d"
   },
-  "approvedExpandedWxmlSha256": {
+  "previousPreviewExpandedWxmlSha256": {
     "pages/dmx-layout/dmx-layout.wxml": "86351cc7d4305520693a4ceaee913748df5562b803e5c782cf84e46ffee1e310"
+  },
+  "previousFineRodExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "6cee779f1858dc47d07b46c391eecc99229a7b34c4c063c886d646e693e12d32"
+  },
+  "previousFineCanvasToolbarExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "aab954c4527af05accdf65656d3ba57e1a4f14f6e5daf705e8a7960054f56e33"
+  },
+  "previousImmediatePlacementExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "d5e688a590aef368ca8640aeb496990c37cb23e97de158e3c95ff2257f70989e"
+  },
+  "previousTogglePlacementExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "0cdbbed91850b01df85908ab54f661435d25c6ea5c91f4bafaabd01b89f5595e"
+  },
+  "approvedExpandedWxmlSha256": {
+    "pages/dmx-layout/dmx-layout.wxml": "4a22aa5ded1b250ade154ba824dbfd29c4d948a0a640bbfe17df791792cfe8c5"
   }
 }

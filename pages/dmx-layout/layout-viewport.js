@@ -83,7 +83,7 @@ function readLayoutViewportMetrics(wxApi, isLandscape, eventSize = {}) {
   const placementCardMaxHeight = Math.max(0, Math.min(600, windowHeight * .94, overlayAvailableHeight))
   const selectorHeight = isLandscape ? 0 : 44
   const toolbarHeight = 62 + safeBottom
-  const canvasShellHeight = Math.max(0, windowHeight - navigationHeight - selectorHeight - 44 - toolbarHeight)
+  const canvasShellHeight = Math.max(0, windowHeight - navigationHeight - selectorHeight - 44 - 44 - toolbarHeight)
   return {
     windowWidth,
     windowHeight,

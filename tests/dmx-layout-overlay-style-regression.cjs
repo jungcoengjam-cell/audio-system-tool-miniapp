@@ -278,6 +278,16 @@ function verifyOverlayMarkup() {
   assert(/<view class="locate-card[^"]*" catchtap="stopTap"/.test(pageWxml))
   assert(pageWxml.includes('data-fixture-id="{{item.id}}" bindtap="onLocateResultTap"'))
   assert(!pageWxml.includes('bindtap="openLocatePanel"'), 'Project search needs no permanent stage control')
+  const quickBoardWxml = fs.readFileSync(path.join(root, 'pages/dmx-layout/quick-board.wxml'), 'utf8')
+  const quickBoardWxss = fs.readFileSync(path.join(root, 'pages/dmx-layout/quick-board.wxss'), 'utf8')
+  assert(quickBoardWxml.includes('<view wx:if="{{quickUndoVisible}}" class="qb-undo">')
+    && quickBoardWxml.includes('<button wx:if="{{quickHasPlaced}}" class="qb-undo-menu"')
+    && !quickBoardWxml.includes('disabled="{{!quickCanUndo && !quickHasPlaced}}"'),
+  'Undo controls occupy the bottom bar only during the temporary undo window; range selection stays hidden when nothing is placed')
+  assert(quickBoardWxss.includes('@keyframes quickUndoRise')
+    && quickBoardWxss.includes('.qb-undo,.layout-undo-note{animation:quickUndoRise')
+    && quickBoardWxss.includes('.qb-undo,.layout-undo-note{animation:none!important}'),
+  'Quick and layout undo notes use the same small entrance and honor reduced motion')
   console.log('PASS current overlay markup/tap-isolation/stacking contract')
 }
 
@@ -290,7 +300,7 @@ function drainFrames(runtime) {
   assert(passes < 20, 'Canvas redraw did not settle')
 }
 
-function runOneCloseTimer(action) {
+function runOneCloseTimer(action, duration = 180) {
   const originalSetTimeout = global.setTimeout
   const originalClearTimeout = global.clearTimeout
   const queue = []
@@ -308,7 +318,7 @@ function runOneCloseTimer(action) {
     action()
     const pending = queue.filter((timer) => !timer.cancelled)
     assert.equal(pending.length, 1, 'Expected one actual sheet close transition timer')
-    assert.equal(pending[0].delay, 180, 'Close transition must preserve its existing duration')
+    assert.equal(pending[0].delay, duration, 'Close transition must preserve its existing duration')
     pending[0].callback(...pending[0].args)
   } finally {
     global.setTimeout = originalSetTimeout
@@ -441,7 +451,7 @@ function verifyActualPageLifecycleAndMultiFixtureLayout() {
       assert.equal(page.data.layoutImagePath, 'synthetic-layout.png')
       assert.equal(page._canvasNode, null, 'The preview overlay must continue blocking the stage renderer')
       assertIncludes(pageWxml, 'catchtap="stopTap"', 'Interactive card content must not bubble into the backdrop')
-      runOneCloseTimer(() => page.closePreview())
+      runOneCloseTimer(() => page.closePreview(), 320)
       drainFrames(runtime)
       assert.equal(page.data.previewVisible, false)
       assert(page._canvasNode === runtime.mainCanvas && page._canvasAdapter, 'Closing preview should restore the stage renderer after the native callback')

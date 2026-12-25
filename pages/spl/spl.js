@@ -12,6 +12,7 @@ const {
   writePreferencesDetailed,
 } = require('../../utils/preferences')
 const { vibrate } = require('../../utils/haptics')
+const { openReportSheet, prepareResultReport } = require('../common/report-sheet')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 const { accessLocalImage, isPageContextCurrent, saveGeneratedImage } = require('../../utils/report-image-actions')
@@ -61,15 +62,7 @@ const SELECTOR_TRANSITION_DURATION = 180
 const SELECTOR_BATCH_SIZE = 60
 const SPEAKER_COUNTS = [1, 2, 3, 4, 6, 8, 12, 16]
 const COUNT_PICKER_OPTIONS = ['请选择数量', ...SPEAKER_COUNTS.map((count) => `${count} 只`)]
-const DISTANCE_TICKS = [1, 2, 4, 8, 12, 16, 20]
-const SOUND_SCENES = {
-  较安静: '低于日常交谈',
-  清晰语音: '会议发言或演讲',
-  明显偏响: '较响的演讲或背景音乐',
-  很响: '大音量音乐播放',
-  高声压: '接近现场演出',
-  很高声压: '现场演出扩声',
-}
+const { buildSplChart } = require('./spl-chart')
 const DEFAULT_SPL_PREFERENCES = {
   speakerModel: DEFAULT_SPEAKER_MODEL,
   distanceText: '4',
@@ -140,27 +133,10 @@ function calculatePageResult(state) {
     }
   }
 
-  // 图示固定在 1–20 m。只投影位置，所有读数与导出共用原始距离表。
-  const plotPoints = result.distanceRows.filter(row => row.distanceMeters <= 20).map(row => {
-    const d = row.distanceMeters
-    const standard = DISTANCE_TICKS.includes(d)
-    // 自定义刻度与相邻文字太近时只画点，精确距离仍显示在主读数旁。
-    const showTick = standard || (d >= 4 && d < 17.8 && String(d).length <= 4
-      && DISTANCE_TICKS.every(tick => Math.abs(d - tick) >= (d >= 10 ? 1.9 : 1.5)))
-    return {
-      ...row,
-      standard,
-      showTick,
-      x: (d - 1) / 19 * 100,
-      y: Math.log(d) / Math.log(20) * 100,
-    }
-  })
   return {
     result: {
       ...result,
-      plotPoints,
-      hasCustomPoint: plotPoints.length > DISTANCE_TICKS.length,
-      soundScene: SOUND_SCENES[result.humanReference.level],
+      ...buildSplChart(result),
       summationModeLabel: summationMode.label,
       summationModeShortLabel: summationMode.shortLabel,
       summationModeDescription: summationMode.description,
@@ -362,6 +338,7 @@ Page({
   onReady() { measure(this) },
 
   onHide() {
+    this._reportPreparation = null
     this.hideResultActions()
     const returningFromImagePreview = nativeImagePreview.onHide(this)
     this._pageVisible = false
@@ -780,21 +757,12 @@ Page({
       || this.data.selectorVisible || this.data.isGeneratingResultReport
       || this.data.shareSheetClosing || this.data.isCheckingResultReportCache) return false
     vibrate('light')
-    const inputRevision = this._inputRevision || 0
-    const shareSessionRevision = this._shareCloseRevision || 0
-    this.setData({
-      shareSheetVisible: true,
-      shareSheetClosing: false,
-      resultReportError: '',
-    }, () => {
-      if (!this._isUnloaded && this.data.shareSheetVisible
-        && !this.data.shareSheetClosing && this._inputRevision === inputRevision
-        && (this._shareCloseRevision || 0) === shareSessionRevision) this.generateResultReportImage()
-    })
+    openReportSheet(this, { shareSheetVisible: true, resultReportError: '', shareSheetClosing: false })
     return true
   },
 
   closeSharePreview({ silent = false } = {}) {
+    this._reportPreparation = null
     if (!this.data.shareSheetVisible && !this.data.isGeneratingResultReport
       && !this.data.isCheckingResultReportCache) return false
     nativeImagePreview.cancel(this)
@@ -809,7 +777,7 @@ Page({
         if (this.data.isGeneratingResultReport && typeof wx.hideLoading === 'function') wx.hideLoading()
       }
       this._reportCacheCheckRevision = 0
-      this.resultReportSignature = ''
+      if (!this.data.resultReportImagePath) this.resultReportSignature = ''
     }
     const closeRevision = (this._shareCloseRevision || 0) + 1
     this._shareCloseRevision = closeRevision
@@ -868,16 +836,18 @@ Page({
     return true
   },
 
-  generateResultReportImage() {
+  prepareResultReport,
+
+  generateResultReportImage({ prepare = false, opening = false } = {}) {
     if (this.data.shareSheetClosing) return false
     const theme = getResultImageTheme()
     const record = this.getRecordPayload()
     const payload = buildSplReportPayload(this.data)
     if (!payload || !this.data.canUseResultActions || this.data.isCalculationPending) {
-      if (this.data.shareSheetVisible) this.setData({ resultReportError: '当前参数尚无有效结果，请检查输入后重试。' })
+      if (this.data.shareSheetVisible) this.setData({ isGeneratingResultReport: false, resultReportError: '当前参数尚无有效结果，请检查输入后重试。' })
       return false
     }
-    if (this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache) return false
+    if (!prepare && !opening && (this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache)) return false
     const signature = this.getResultReportSignature(record)
     const inputRevision = this._inputRevision || 0
     const shareSessionRevision = this._shareCloseRevision || 0
@@ -889,14 +859,14 @@ Page({
       && this.resultReportRevision === revision
       && this.getResultReportSignature() === signature
 
-    if (this.data.resultReportImagePath && this.resultReportSignature === signature
+    if (!prepare && this.data.resultReportImagePath && this.resultReportSignature === signature
       && this._resultReportImageTheme === theme) {
       const path = this.data.resultReportImagePath
       const revision = (this.resultReportRevision || 0) + 1
       this.resultReportRevision = revision
       this._reportCacheCheckRevision = revision
       this.setData({
-        isCheckingResultReportCache: true,
+        isCheckingResultReportCache: true, isGeneratingResultReport: false,
         resultReportPreviewVisible: false,
         resultReportError: '',
       }, () => {
@@ -927,7 +897,7 @@ Page({
 
     if (typeof wx.createCanvasContext !== 'function'
       || typeof wx.canvasToTempFilePath !== 'function') {
-      this.setData({ resultReportError: '当前微信版本暂不支持生成图片。' })
+      if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '当前微信版本暂不支持生成图片。' })
       return false
     }
     let resultReportCanvasHeight
@@ -935,9 +905,18 @@ Page({
       const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
       resultReportCanvasHeight = calculateSplReportHeight(payload, measureContext)
     } catch (error) {
-      this.setData({ resultReportError: '图片排版失败，请重试。' })
+      if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '图片排版失败，请重试。' })
       return false
     }
+    const drawing = {
+      canvasId: REPORT_CANVAS_ID,
+      width: REPORT_WIDTH,
+      height: resultReportCanvasHeight,
+      draw: (context) => drawSplReport(context, payload, resultReportCanvasHeight, theme),
+      getExportOptions: () => getExportDimensions(resultReportCanvasHeight),
+      startExportMeasurement: (dimensions) => startMeasurement('声压级/结果图导出', dimensions),
+    }
+    if (prepare) return drawing
     const revision = (this.resultReportRevision || 0) + 1
     this.resultReportRevision = revision
     this._reportCacheCheckRevision = 0
@@ -960,13 +939,8 @@ Page({
       }
       try {
         drawAndExportReport(this, {
-          canvasId: REPORT_CANVAS_ID,
+          ...drawing,
           isCurrent: () => isCurrent(revision) && this.resultReportPendingSignature === signature,
-          width: REPORT_WIDTH,
-          height: resultReportCanvasHeight,
-          draw: (context) => drawSplReport(context, payload, resultReportCanvasHeight, theme),
-          getExportOptions: () => getExportDimensions(resultReportCanvasHeight),
-          startExportMeasurement: (dimensions) => startMeasurement('声压级/结果图导出', dimensions),
           onSuccess: (imagePath) => {
             if (!imagePath) return finish({ resultReportError: '图片生成失败，请重试。' })
             const finished = finish({

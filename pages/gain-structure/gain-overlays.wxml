@@ -28,9 +28,9 @@
     <button class="sheet-close panel-close-control" aria-label="取消并关闭结果图片预览" bindtap="closeSharePreview"><view class="panel-close-icon" aria-hidden="true"></view></button>
   </view>
   <view wx:if="{{isGeneratingResultReport || isCheckingResultReportCache}}" class="share-state result-copy" role="status"><view class="loading-dot"></view><text>{{isCheckingResultReportCache ? '正在检查图片缓存…' : '正在生成结果图片…'}}</text></view>
-  <block wx:elif="{{resultReportImagePath}}">
+  <block wx:elif="{{resultReportPreviewVisible && resultReportImagePath}}">
     <scroll-view class="share-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-      <image class="share-image" src="{{resultReportImagePath}}" mode="widthFix" aria-label="增益结构结果图片" bindtap="previewResultReportImage"></image>
+      <image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" aria-label="增益结构结果图片" bindtap="previewResultReportImage"></image>
     </scroll-view>
     <view class="share-actions result-footer">
       <button class="share-action share-action-primary" disabled="{{isGeneratingResultReport || isCheckingResultReportCache}}" bindtap="shareResultReportImage">分享图片</button>

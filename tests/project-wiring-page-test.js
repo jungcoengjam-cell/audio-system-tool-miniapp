@@ -160,6 +160,9 @@ function createRuntime() {
         wiringSchedule: clone(schedule),
       }))
     },
+    getWorkspaceSnapshot() {
+      return { ok: true, projects: [...runtime.projectStores.values()].map(store => store.project) }
+    },
     createProject(name) {
       runtime.createProjectCalls.push(name)
       if (runtime.failCreateProject) return null
@@ -602,6 +605,17 @@ function testNoProjectCancelDirtyGuardAndCreateFailure() {
   assert.equal(failedCreatePage.data.projectPickerError, '创建项目失败，请重试。')
   assert.equal(failedCreatePage.projectId, '')
 
+  const readFailure = createRuntime()
+  readFailure.records.getWorkspaceSnapshot = () => ({ ok: false, error: '项目读取失败' })
+  const blocked = installPage(readFailure, {})
+  blocked.requestNewProject()
+  clock.advanceBy(240)
+  blocked.onProjectNameInput({ detail: { value: '新现场' } })
+  blocked.createAndOpenProject()
+  assert.equal(blocked.data.projectPickerError, '项目读取失败')
+  assert.equal(blocked.data.projectCreating, false)
+  assert.deepEqual(readFailure.createProjectCalls, [])
+
   const listFailureRuntime = createRuntime()
   listFailureRuntime.records.getProjects = () => { throw new Error('read failed') }
   const listFailurePage = installPage(listFailureRuntime)
@@ -620,6 +634,12 @@ function testCreateProjectEntersCreatedProject() {
   const page = installPage(runtime, {})
   page.requestNewProject()
   clock.advanceBy(240)
+  page.onProjectNameInput({ detail: { value: '  一号录音棚 ' } })
+  page.createAndOpenProject()
+  assert.equal(runtime.modals.at(-1).cancelText, '返回改名')
+  runtime.modals.at(-1).success({ confirm: false })
+  assert.equal(page.data.projectPickerName, '  一号录音棚 ')
+  assert.deepEqual(runtime.createProjectCalls, [])
   page.onProjectNameInput({ detail: { value: '新录音棚' } })
   page.createAndOpenProject()
   assert.deepEqual(runtime.createProjectCalls, ['新录音棚'])

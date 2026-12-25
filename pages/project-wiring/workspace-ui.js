@@ -1,5 +1,6 @@
 const { DEVICE_OPTIONS, CONNECTOR_OPTIONS, STATUS_OPTIONS } = require('../../utils/project-wiring')
-const { createProject, getProjectWiring, getProjects, saveProjectWiring } = require('../../utils/records')
+const { askExistingProject } = require('../common/project-duplicate')
+const { getWorkspaceSnapshot, createProject, getProjectWiring, getProjects, saveProjectWiring } = require('../../utils/records')
 const { buildWorkspace, circleLabel } = require('./workspace-model')
 const { isPerformanceMeasurementEnabled, startMeasurement, measureJsonPayloadBytes } = require('../../utils/performance')
 const { vibrate } = require('../../utils/haptics')
@@ -910,17 +911,28 @@ function createWorkspaceUI(base) {
       if (!name) { this.setData({ projectPickerError: "请输入项目名称。" }); return }
       const projectOverlayEpoch = this._workspaceOverlayEpochs && this._workspaceOverlayEpochs.newProject || 0
       this.setData({ projectCreating: true, projectPickerError: '' })
-      const finish = (project) => {
+      const finish = (project, existing = false) => {
         if (this._destroyed || (this._workspaceOverlayEpochs && this._workspaceOverlayEpochs.newProject || 0) !== projectOverlayEpoch) return
         if (!project || !project.id) {
           this.setData({ projectCreating: false, projectPickerError: "创建项目失败，请重试。" })
           return
         }
-        if (!this._hidden) vibrate('medium')
+        if (!existing && !this._hidden) vibrate('medium')
         this.endWorkspaceOverlay('newProject', () => this.cleanupWorkspaceOverlayContents(['newProject']), {
           projectCreating: false, newProjectVisible: false,
         })
         this.enterProject(text(project.id), true)
+      }
+      const snapshot = getWorkspaceSnapshot({ forceRefresh: true })
+      if (!snapshot.ok) {
+        this.setData({ projectCreating: false, projectPickerError: snapshot.error })
+        return
+      }
+      const existing = snapshot.projects.find(project => project.name === name)
+      if (existing) {
+        this.setData({ projectCreating: false })
+        askExistingProject(existing, () => finish(existing, true))
+        return
       }
       try {
         const result = createProject(name)

@@ -11,12 +11,10 @@ const root = path.resolve(__dirname, '..')
 const currentPagePath = path.join(root, 'pages/dmx-address/dmx-address.js')
 const beforePagePath = path.join(root, 'tmp/architecture-continuation-2026-10-25/before/pages/dmx-address/dmx-address.js')
 const frozenTracePath = path.join(root, 'tmp/architecture-continuation-2026-10-25/phase4-dmx/before-event-trace.json')
-// The prior hash remains as history; this trace now includes the approved 230ms floating-card close lifecycle.
-// Previous pre-animation trace: 5645869d4b3ef2e8f8a38e8dfd577fae0332c27ff96b880f81b12bdecd47c262
+// The card gesture contract changed to selection. Keep exact traces for the unaffected flows.
+const SHEET_TRACE_SHA256 = '05eac8012cd6259b09e4af30d1d710ca220c9a4fe472a0bacaee1b586d6730fe'
+const FLOATING_TRACE_SHA256 = '0c2f996dadaadc21e0e6ebdff3e0f767c967d9830639c2fe3da5c7866362b83d'
 const PRE_ANIMATION_BASELINE_SHA256 = '5645869d4b3ef2e8f8a38e8dfd577fae0332c27ff96b880f81b12bdecd47c262'
-// The card now transforms from its measured origin, then clears the add-scroll target on close.
-// Only floatingStyle, final style and the groupScrollIntoView reset changed from the prior trace.
-const FROZEN_BASELINE_SHA256 = '9d337683844118c60d28e51478b1f3867581cf79bf2d26237d606575b2af0f07'
 
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
@@ -164,30 +162,6 @@ function makePage(definition, name) {
   return page
 }
 
-function touch(point) {
-  return { clientX: point.x, clientY: point.y }
-}
-
-function touchEvent(index, points, changed = points) {
-  return {
-    currentTarget: { dataset: { index } },
-    touches: points.map(touch),
-    changedTouches: changed.map(touch),
-  }
-}
-
-function summarizeGroup(page) {
-  return {
-    activeGesture: Boolean(page._groupTouchStart),
-    token: page._touchGestureToken,
-    suppressUntil: page._suppressFloatingOpenUntil || 0,
-    swipedGroupIndex: page.data.swipedGroupIndex,
-    swipeDragIndex: page.data.swipeDragIndex,
-    swipeDragOffset: page.data.swipeDragOffset,
-    swipeDragging: page.data.swipeDragging,
-  }
-}
-
 function runSheetScenario(page, runtime) {
   const finalized = []
   const steps = []
@@ -262,52 +236,26 @@ function runSheetScenario(page, runtime) {
   }
 }
 
-function runGroupScenario(page, runtime) {
+function runGroupScenario(page) {
   page._pageAlive = true
   page._pageVisible = true
-  page._contextId = 'context-A'
-  page._workspaceRevision = 1
-  page._touchGestureToken = 0
-  page.data.groups = [{ _lightingGroupId: 'group-A' }]
-  page.data.groupCards = [{ _lightingGroupId: 'group-A' }]
-  page.data.swipedGroupIndex = -1
-  const phases = []
-
-  page.onGroupTouchStart({
-    currentTarget: { dataset: { index: 0 } },
-    target: { tagName: 'INPUT' },
-    touches: [{ clientX: 100, clientY: 100 }],
-    changedTouches: [],
-  })
-  phases.push({ phase: 'ignored-input', state: summarizeGroup(page), patches: page._qaPatches.slice() })
-
-  page.onGroupTouchStart(touchEvent(0, [{ x: 100, y: 100 }]))
-  page.onGroupTouchMove(touchEvent(0, [{ x: 48, y: 101 }]))
-  page.onGroupTouchEnd(touchEvent(0, [], [{ x: 48, y: 101 }]))
-  phases.push({ phase: 'horizontal', state: summarizeGroup(page), patches: page._qaPatches.slice() })
-
-  page.data.swipedGroupIndex = -1
-  page.onGroupTouchStart(touchEvent(0, [{ x: 100, y: 100 }]))
-  page.onGroupTouchMove(touchEvent(0, [{ x: 102, y: 140 }]))
-  page.onGroupTouchEnd(touchEvent(0, [], [{ x: 102, y: 140 }]))
-  phases.push({ phase: 'vertical', state: summarizeGroup(page), patches: page._qaPatches.slice() })
-
-  runtime.clock.now = 777
-  page.onGroupTouchStart(touchEvent(0, [{ x: 100, y: 100 }]))
-  page.onGroupTouchMove(touchEvent(0, [{ x: 70, y: 101 }, { x: 70, y: 101 }]))
-  phases.push({ phase: 'multi-touch-cancel', state: summarizeGroup(page), patches: page._qaPatches.slice() })
-
-  page.onGroupTouchStart(touchEvent(0, [{ x: 100, y: 100 }]))
-  page._workspaceRevision += 1
-  page.onGroupTouchMove(touchEvent(0, [{ x: 40, y: 100 }]))
-  phases.push({ phase: 'revision-change', state: summarizeGroup(page), patches: page._qaPatches.slice() })
-
-  assert.equal(phases[1].state.swipedGroupIndex, 0)
-  assert.equal(phases[2].state.swipeDragging, false)
-  assert.equal(phases[3].state.activeGesture, false)
-  assert.equal(phases[3].state.suppressUntil, runtime.clock.now + 550)
-  assert.equal(phases[4].state.activeGesture, false)
-  return { phases, patches: page._qaPatches }
+  page.data.groups = [{ _lightingGroupId: 'group-A' }, { _lightingGroupId: 'group-B' }]
+  for (const method of ['onGroupLongPress', 'onGroupTouchStart', 'onGroupTouchMove', 'onGroupTouchEnd', 'onGroupTouchCancel']) {
+    assert.equal(page[method], undefined)
+  }
+  for (const key of ['swipedGroupIndex', 'swipeDragIndex', 'swipeDragOffset', 'swipeDragging']) {
+    assert.equal(key in page.data, false)
+  }
+  page.toggleGroupSelectionMode()
+  page.toggleGroupSelection({ currentTarget: { dataset: { index: 1 } } })
+  assert.deepEqual(page.data.pickedGroups, { 'group-B': true })
+  page.toggleAllGroups()
+  assert.equal(page.data.pickedCount, 2)
+  page.toggleAllGroups()
+  assert.equal(page.data.pickedCount, 0)
+  page.toggleGroupSelectionMode()
+  assert.equal(page.data.selecting, false)
+  return { patches: page._qaPatches }
 }
 
 function runFloatingScenario(page, runtime, verifyAnimationLifecycle) {
@@ -345,6 +293,11 @@ function runFloatingScenario(page, runtime, verifyAnimationLifecycle) {
   }
   page.flushCallbacks()
   const openingTimer = page._floatingTransitionTimer
+  if (verifyAnimationLifecycle) {
+    assert.equal(openingTimer, null, 'Opening uses the committed card state without a second timer')
+    assert.equal(page._qaPatches.filter(patch => patch.floatingVisible === true).length, 1, 'Only the latest measured card opens')
+    assert.equal(page.data.floatingChipLimit, 0, 'An empty card has no chips to load')
+  }
   page.closeFloatingCard()
   page.flushCallbacks()
   const closingTimer = page._floatingTransitionTimer
@@ -354,7 +307,7 @@ function runFloatingScenario(page, runtime, verifyAnimationLifecycle) {
     page.openFloatingCard({ currentTarget: { dataset: { index: 0 } } })
     assert.equal(page._floatingClosing, true)
     assert.equal(runtime.selectorQueries.length, 0, 'opening is ignored during the floating-card close animation')
-    runtime.timerB.run(openingTimer, true)
+    if (openingTimer) runtime.timerB.run(openingTimer, true)
     assert.equal(page._floatingTransitionTimer, closingTimer, 'a stale opening callback cannot clear the active close timer')
     runtime.timerB.run(closingTimer, true)
     assert.equal(page.data.floatingVisible, false)
@@ -374,7 +327,8 @@ function runFloatingScenario(page, runtime, verifyAnimationLifecycle) {
   }
   page.flushCallbacks()
   const finalOpeningTimer = page._floatingTransitionTimer
-  runtime.timerB.run(finalOpeningTimer)
+  if (verifyAnimationLifecycle) assert.equal(finalOpeningTimer, null, 'Reopening needs no follow-up timer')
+  else runtime.timerB.run(finalOpeningTimer)
 
   assert.equal(page.data.floatingGroup._lightingGroupId, 'group-A')
   assert.equal(page.data.floatingVisible, true)
@@ -429,12 +383,12 @@ if (process.argv.includes('--capture-before')) {
   fs.writeFileSync(frozenTracePath, `${JSON.stringify(trace, null, 2)}\n`, 'utf8')
   console.log(JSON.stringify({ captured: frozenTracePath, sha256: actualDigest }, null, 2))
 } else {
-  assert.equal(actualDigest, FROZEN_BASELINE_SHA256, 'DMX controller event trace changed from the approved animation lifecycle')
+  assert.equal(digest(trace.sheet), SHEET_TRACE_SHA256, 'sheet lifecycle trace changed')
+  assert.equal(digest(trace.floating), FLOATING_TRACE_SHA256, 'floating-card lifecycle trace changed')
   if (process.argv.includes('--compare-before')) {
     const beforeTrace = runScenario(beforePagePath)
     assert.equal(digest(beforeTrace), PRE_ANIMATION_BASELINE_SHA256, 'historical pre-animation trace changed')
     assert.deepEqual(trace.sheet, beforeTrace.sheet, 'unrelated sheet lifecycle behavior changed')
-    assert.deepEqual(trace.group, beforeTrace.group, 'unrelated group gesture behavior changed')
     assert.deepEqual(trace.floating.selectors, beforeTrace.floating.selectors, 'floating-card selector queries changed')
     assert.deepEqual(trace.floating.wxEvents, beforeTrace.floating.wxEvents, 'floating-card platform calls changed')
     assert.deepEqual(trace.floating.state, { ...beforeTrace.floating.state, style: 'left:16px;top:324px;width:358px;height:196px;' },

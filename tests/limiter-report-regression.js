@@ -29,6 +29,7 @@ function makeCanvasContext() {
     font: '400 16px sans-serif',
     align: 'left',
     fillStyle: '',
+    save() {}, restore() {}, setShadow() {}, setLineDash() {}, arc() {}, drawImage() {}, clip() {},
     strokeStyle: '',
     lineWidth: 1,
     pathPoints: [],
@@ -338,13 +339,8 @@ function assertLimiterMatchesGain(report, gainReference) {
   ), 'module capsule')
   assert(matchingStroke(report, badge, '#d6e5f4'))
   const badgeText = report.context.drawnText.find((item) => item.text === '限幅器')
-  const gainBadgeText = gainReference.context.drawnText.find((item) => (
-    item.text === '增益结构' && item.x === 60 && item.size === 24
-  ))
-  assert(badgeText && gainBadgeText, 'Limiter and Gain module capsules must both be visible')
-  assert.equal(badgeText.x, gainBadgeText.x)
-  assert.equal(badgeText.size, gainBadgeText.size)
-  assert.equal(badgeText.weight, gainBadgeText.weight)
+  assert(badgeText && badgeText.x === 60 && badgeText.size === 24)
+  assert(gainReference.context.drawnText.some(item => item.text === '增益结构参数' && item.x === 44))
   assert.equal(badgeText.color, '#087f70')
   assert.equal(badgeText.weight, 650)
 
@@ -352,26 +348,12 @@ function assertLimiterMatchesGain(report, gainReference) {
     card.width === 662 && card.fill === '#eaf7f5'
   ), 'mint hero')
   assert(matchingStroke(report, hero, '#c5e5de'))
-  const gainHero = findCard(gainReference, (card) => (
-    card.width === 662 && card.fill === '#eaf7f5'
-  ), 'Gain mint hero')
+  const gainHero = findCard(gainReference, card => card.width === 686 && card.fill === '#ffffff', 'Gain result')
+  const gainMain = itemsInCard(gainReference, gainHero).find(item => item.size === 86)
+  assert(gainMain && gainMain.color === '#005eb8' && gainMain.text === '−10.19')
   const heroItems = itemsInCard(report, hero)
-  const gainHeroItems = itemsInCard(gainReference, gainHero)
-  const limiterHeroLabel = heroItems.find((item) => item.size === 23)
-  const gainHeroLabel = gainHeroItems.find((item) => item.size === 23)
-  const limiterHeroValue = heroItems.find((item) => item.size === 72)
-  const gainHeroValue = gainHeroItems.find((item) => item.size === 72)
-  assert(limiterHeroLabel && gainHeroLabel && limiterHeroValue && gainHeroValue)
-  for (const item of [limiterHeroLabel, gainHeroLabel]) {
-    assert.equal(item.size, 23)
-    assert.equal(item.weight, 650)
-    assert.equal(item.color, '#087f70')
-  }
-  for (const item of [limiterHeroValue, gainHeroValue]) {
-    assert.equal(item.size, 72)
-    assert.equal(item.weight, 720)
-    assert.equal(item.color, '#1d1d1f')
-  }
+  assert(heroItems.some(item => item.size === 23 && item.weight === 650 && item.color === '#087f70'))
+  assert(heroItems.some(item => item.size === 72 && item.weight === 720 && item.color === '#1d1d1f'))
 
   const limiterTiles = report.context.cardRects.filter((card) => (
     card.width === 325 && card.fill === '#eef6ff'

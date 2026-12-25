@@ -1,4 +1,5 @@
 @import "../../styles/theme-page-shared.wxss";
+@import "../common/report-sheet.wxss";
 @import "../../styles/tool-ui-tokens.wxss";
 
 .wiring-page {
@@ -560,20 +561,6 @@
 .wiring-page .result-report-preview-overlay {
   z-index: 1000;
   padding: 32rpx 0 0;
-  background: rgba(18, 20, 27, .52);
-  opacity: 1;
-  animation: cable-overlay-in 180ms ease-out both;
-}
-
-.wiring-page.result-report-preview-closing .result-report-preview-overlay {
-  opacity: 1;
-  animation: cable-overlay-out 320ms ease-in both;
-}
-
-.wiring-page.result-report-preview-closing .result-report-preview-sheet {
-  animation-name: cable-report-sheet-out;
-  animation-timing-function: ease-in;
-  pointer-events: none;
 }
 
 .wiring-page .result-report-preview-sheet {
@@ -584,8 +571,6 @@
   border: 1px solid var(--theme-divider);
   border-radius: 28px 28px 0 0; border-bottom: 0;
   background: var(--theme-surface);
-  box-shadow: 0 20px 65px rgba(0, 0, 0, .22);
-  animation: cable-report-sheet-in 320ms cubic-bezier(.2, .72, .25, 1) both;
 }
 
 .wiring-page .result-report-preview-header {
@@ -774,8 +759,6 @@
 
 @keyframes cable-overlay-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes cable-overlay-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes cable-report-sheet-in { from { transform: translateY(calc(100% + 16rpx + env(safe-area-inset-bottom))); } to { transform: translateY(0); } }
-@keyframes cable-report-sheet-out { from { transform: translateY(0); } to { transform: translateY(calc(100% + 16rpx + env(safe-area-inset-bottom))); } }
 @keyframes cable-project-sheet-in { from { transform: translateY(calc(100% + env(safe-area-inset-bottom))); } to { transform: translateY(0); } }
 @keyframes cable-project-sheet-out { from { transform: translateY(0); } to { transform: translateY(calc(100% + env(safe-area-inset-bottom))); } }
 

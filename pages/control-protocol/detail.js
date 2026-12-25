@@ -17,7 +17,6 @@ const {
   searchGallery,
   searchReferenceManuals,
 } = require('./model')
-const { CATEGORIES } = require('./catalog')
 const viewerState = require('./viewer-state')
 const { vibrate } = require('../../utils/haptics')
 
@@ -97,12 +96,35 @@ function manualTransportTabs(manual) {
     })
 }
 
-function manualTransportForDisplay(transport) {
-  if (!transport) return null
-  return {
-    ...transport,
-    requiresDeviceMac: transport.commands.some((command) => command && command.requiresDeviceMac === true),
+// 摘要只用于折起状态；详情沿用手册完整参数。
+function transportView(transport, referenceId) {
+  const { commands, ...details } = transport
+  let parameterSummary = details.parameters
+  if (referenceId === 'reference-six-channel-power-cabinet-01') {
+    parameterSummary = details.id === 'rs485'
+      ? '默认 9600 baud · 8N1 · 示例地址 1'
+      : '现场 IP · 端口 502 · 示例地址 1'
+  } else {
+    parameterSummary = parameterSummary.replace('8 数据位 · 1 停止位 · 无校验', '8N1')
+      .replace(/^站号 50 · (.+)$/, '$1 · 站号 50')
   }
+  return {
+    parameterSummary,
+    manualTransport: { ...details, requiresDeviceMac: commands.some((command) => command.requiresDeviceMac === true) },
+  }
+}
+
+function visibleRows(manual, transport, group, index, mac) {
+  const writes = transport.commands.filter((command) => command.category === 'write')
+  const count = manual.quickCommandCount || 4
+  let rows = writes.slice(0, count)
+  if (group === 'loop') {
+    const loops = writes.slice(count)
+    const actions = manual.loopActions || ['启动', '关闭']
+    rows = actions.map((action) => loops.find((command) => command.label === '第' + (index + 1) + '路' + action))
+    if (!rows.every(Boolean)) return []
+  }
+  return decorateManualCommands(rows, transport, mac)
 }
 
 function sameDevice(left, right) {
@@ -111,13 +133,9 @@ function sameDevice(left, right) {
 
 function scopeSummary(reference, group, manual, protocol) {
   if (reference) {
-    if (reference.deviceModel && reference.deviceModel !== '未知') {
-      const model = String(reference.deviceModel).split('（')[0]
-      return `仅限 ${model} 现场样本`
-    }
-    if (reference.controllerModel && reference.controllerModel !== '未知') {
-      return `仅限照片中 ${reference.controllerModel} 控制卡`
-    }
+    if (reference.id === 'reference-smartplc-f300-01') return '仅限照片中 itC KZX 机柜内的 SmartPLC-F300 现场样本。同型号控制卡或其他机柜需单独核对。'
+    if (reference.id === 'reference-kylin-k100r-01') return '仅限照片中的麒麟 K100R 现场样本。请核对现场控制卡及设备配置。'
+    if (reference.id === 'reference-six-channel-power-cabinet-01') return '仅限照片中的六路智能配电箱现场样本。柜体与控制卡品牌型号未知，协议回路与面板标记的对应关系尚未确认。'
   }
   return (protocol && protocol.applicabilityNote)
     || (manual && manual.applicabilityNote)
@@ -125,11 +143,8 @@ function scopeSummary(reference, group, manual, protocol) {
     || ''
 }
 
-function categoryOptions(selectedKey) {
-  return CATEGORIES.map((item) => ({ ...item, selected: item.key === selectedKey }))
-}
-
 function displayModel(reference, group, protocol) {
+  if (reference && reference.id === 'reference-kylin-k100r-01') return '麒麟 K100R'
   if (reference) return reference.controllerModel && reference.controllerModel !== '未知'
     ? reference.controllerModel
     : reference.title
@@ -160,10 +175,11 @@ Page({
     loopOptions: [],
     selectedLoopIndex: 0,
     selectedLoopLabel: '第1路',
-    selectedLoopCommands: [],
-    commonManualCommands: [],
-    manualWriteCommands: [],
-    showManualWrites: false,
+    commandGroup: 'loop',
+    visibleCommands: [],
+    loopHint: '',
+    parameterSummary: '',
+    deviceMacInvalid: false,
     deviceMacInput: '',
     deviceMacValid: false,
     deviceMacFormatted: '',
@@ -171,8 +187,6 @@ Page({
     readerScrollTop: 0,
     activeOverlay: '',
     sheetOpen: false,
-    categoryKey: 'all',
-    categories: categoryOptions('all'),
     keyword: '',
     directoryItems: [],
     directoryIsEmpty: true,
@@ -185,6 +199,7 @@ Page({
     this._pageUnloaded = false
     this._pageHidden = false
     this._viewerState = viewerState.readViewerState(catalog)
+    this._commandGroups = new Map()
     this._currentScrollTop = 0
     this._readerScrollRequest = 0
     this._copyContextToken = 0
@@ -303,7 +318,7 @@ Page({
       reading: {
         scrollTop: this._currentScrollTop,
         loopIndex: this.data.selectedLoopIndex,
-        showManualWrites: this.data.showManualWrites,
+        showManualWrites: this._legacyWrites,
       },
     }
   },
@@ -358,48 +373,50 @@ Page({
     const manualTransportIndex = resolved.manual
       ? resolved.manual.transports.findIndex((transport) => transport.id === modeId)
       : 0
-    const manualTransport = manualTransportIndex >= 0 && resolved.manual
-      ? manualTransportForDisplay(resolved.manual.transports[manualTransportIndex])
-      : null
+    const manual = resolved.manual
+    this._transports = manual ? manual.transports : []
+    const transport = this._transports[manualTransportIndex]
     const reading = modeId
       ? viewerState.getReading(this._viewerState, safeRef, modeId, catalog)
       : { scrollTop: 0, loopIndex: 0, showManualWrites: false }
-    const allManualWriteCommands = manualTransport
-      ? manualTransport.commands.filter((command) => command.category === 'write')
-      : []
-    const quickCommandCount = resolved.manual ? resolved.manual.quickCommandCount || 4 : 4
-    const manualWriteCommands = allManualWriteCommands.slice(quickCommandCount)
-    const loopCount = resolved.manual ? resolved.manual.loopCount || 40 : 40
-    const loopIndex = Math.max(0, Math.min(loopCount - 1, reading.loopIndex || 0))
-    const loopOptions = Array.from({ length: loopCount }, (_, index) => `第${index + 1}路`)
+    this._legacyWrites = reading.showManualWrites
+    const loopCount = manual ? manual.loopCount || 40 : 0
+    const loopIndex = reading.loopIndex
+    const loopOptions = Array.from({ length: loopCount }, (_, index) => String(index + 1).padStart(2, '0'))
+    const commandGroup = this._commandGroups.get(safeRef.type + ':' + safeRef.id) || 'loop'
+    // 原始指令只留在逻辑层，避免通过手册和设备对象重复传输。
+    const { transports, ...manualInfo } = manual || {}
+    const { manual: sourceManual, ...referenceInfo } = resolved.reference || {}
+    const { developmentManual, ...group } = resolved.group
     const photoList = resolved.photos.map((photo) => ({ ...photo, imageFailed: false }))
     const mainPhoto = photoList[0] || null
     const nextData = {
       invalidGroup: false,
-      group: resolved.group,
-      reference: resolved.reference || null,
+      group,
+      reference: resolved.reference ? referenceInfo : null,
       currentDeviceRef: safeRef,
       deviceTitle: displayModel(resolved.reference, resolved.group, resolved.protocol),
       scopeSummary: scopeSummary(resolved.reference, resolved.group, resolved.manual, resolved.protocol),
       photos: photoList,
       mainPhoto,
       protocol: resolved.protocol || null,
-      manual: resolved.manual || null,
+      manual: manual ? manualInfo : null,
       manualTransportTabs: tabs,
-      manualTransport,
+      ...(transport ? transportView(transport, safeRef.id) : { manualTransport: null, parameterSummary: '' }),
       manualTransportIndex: manualTransportIndex >= 0 ? manualTransportIndex : 0,
+      loopHint: safeRef.id === 'reference-six-channel-power-cabinet-01'
+        ? '协议编号，需核对面板标记' : manual ? '01 – ' + loopOptions[loopCount - 1] : '',
       loopOptions,
       selectedLoopIndex: loopIndex,
-      selectedLoopLabel: `第${loopIndex + 1}路`,
-      commonManualCommands: decorateManualCommands(allManualWriteCommands.slice(0, quickCommandCount), manualTransport, ''),
-      manualWriteCommands: decorateManualCommands(manualWriteCommands, manualTransport, ''),
-      selectedLoopCommands: decorateManualCommands(this.getLoopCommands(manualWriteCommands, loopIndex + 1, resolved.manual), manualTransport, ''),
-      showManualWrites: reading.showManualWrites === true,
+      selectedLoopLabel: '第' + (loopIndex + 1) + '路',
+      commandGroup,
+      visibleCommands: transport ? visibleRows(manual, transport, commandGroup, loopIndex, '') : [],
+      deviceMacInvalid: false,
       deviceMacInput: '',
       deviceMacValid: false,
       deviceMacFormatted: '',
       statusMessage: resolved.statusMessage || '',
-      readerScrollTop: reading.scrollTop,
+      readerScrollTop: manual ? 0 : reading.scrollTop,
     }
     this.applyReaderView(nextData)
     if (modeId) {
@@ -414,6 +431,7 @@ Page({
   },
 
   invalidateDetail(statusMessage) {
+    this._transports = []
     this.invalidateCopyContext()
     this.invalidatePhotoContext()
     this.applyReaderView({
@@ -433,10 +451,11 @@ Page({
       loopOptions: [],
       selectedLoopIndex: 0,
       selectedLoopLabel: '第1路',
-      selectedLoopCommands: [],
-      commonManualCommands: [],
-      manualWriteCommands: [],
-      showManualWrites: false,
+      commandGroup: 'loop',
+      visibleCommands: [],
+      loopHint: '',
+      parameterSummary: '',
+      deviceMacInvalid: false,
       deviceMacInput: '',
       deviceMacValid: false,
       deviceMacFormatted: '',
@@ -496,8 +515,8 @@ Page({
     this._currentScrollTop = nextScrollTop
   },
 
-  refreshDirectory() {
-    const filters = { category: this.data.categoryKey || 'all', keyword: this.data.keyword || '' }
+  refreshDirectory(keyword = this.data.keyword) {
+    const filters = { keyword }
     const groupItems = searchGallery(catalog, filters).map((item) => ({
       key: `appearance:${item.groupId}`,
       type: 'appearance',
@@ -513,10 +532,8 @@ Page({
         key: `reference:${item.referenceId}`,
         type: 'reference',
         id: item.referenceId,
-        title: item.title,
-        subtitle: reference && reference.controllerModel !== '未知'
-          ? [reference.controllerBrand, reference.controllerModel].filter(Boolean).join(' · ')
-          : '人工协议参考',
+        title: displayModel(reference),
+        subtitle: (reference.manual.loopCount || 40) + ' 路 · ' + manualTransportTabs(reference.manual).map((tab) => tab.displayLabel).join(' / '),
         photoPath: item.photo && item.photo.path || '',
         imageFailed: false,
       }
@@ -538,7 +555,7 @@ Page({
     }
     const directoryListHeight = Math.max(112, Math.min(directoryItems.length * 138 || 150, maxListHeight))
     this.setData({
-      categories: categoryOptions(filters.category),
+      keyword,
       directoryItems,
       directoryIsEmpty: directoryItems.length === 0,
       directoryListHeight,
@@ -547,11 +564,15 @@ Page({
   },
 
   openDeviceSelector() {
-    this.refreshDirectory()
+    this.refreshDirectory('')
     this.openOverlay()
   },
 
-  openOverlay() {
+  openParameters() {
+    this.openOverlay('parameters')
+  },
+
+  openOverlay(activeOverlay = 'device') {
     if (this._sheetOpenTimer) clearTimeout(this._sheetOpenTimer)
     if (this._sheetCloseTimer) clearTimeout(this._sheetCloseTimer)
     this._sheetOpenTimer = null
@@ -560,19 +581,19 @@ Page({
     this._sheetTransitionEpoch = transitionEpoch
     this._sheetCloseReady = false
     if (this._sheetDuration === 0) {
-      this.setData({ activeOverlay: 'device', sheetOpen: true })
+      this.setData({ activeOverlay, sheetOpen: true })
       return
     }
-    this.setData({ activeOverlay: 'device', sheetOpen: false }, () => {
+    this.setData({ activeOverlay, sheetOpen: false }, () => {
       if (this._pageUnloaded
         || this._sheetTransitionEpoch !== transitionEpoch
-        || this.data.activeOverlay !== 'device'
+        || this.data.activeOverlay !== activeOverlay
         || this.data.sheetOpen) return
       const timer = setTimeout(() => {
         if (this._sheetOpenTimer === timer) this._sheetOpenTimer = null
         if (this._pageUnloaded
           || this._sheetTransitionEpoch !== transitionEpoch
-          || this.data.activeOverlay !== 'device'
+          || this.data.activeOverlay !== activeOverlay
           || this.data.sheetOpen) return
         this.setData({ sheetOpen: true })
       }, 16)
@@ -581,7 +602,8 @@ Page({
   },
 
   closeOverlay() {
-    if (!this.data.activeOverlay) return
+    const activeOverlay = this.data.activeOverlay
+    if (!activeOverlay) return
     if (this._sheetOpenTimer) clearTimeout(this._sheetOpenTimer)
     if (this._sheetCloseTimer) clearTimeout(this._sheetCloseTimer)
     this._sheetOpenTimer = null
@@ -596,14 +618,14 @@ Page({
     this.setData({ sheetOpen: false }, () => {
       if (this._pageUnloaded
         || this._sheetTransitionEpoch !== transitionEpoch
-        || this.data.activeOverlay !== 'device'
+        || this.data.activeOverlay !== activeOverlay
         || this.data.sheetOpen) return
       this._sheetCloseReady = true
       const timer = setTimeout(() => {
         if (this._sheetCloseTimer === timer) this._sheetCloseTimer = null
         if (!this._pageUnloaded
           && this._sheetTransitionEpoch === transitionEpoch
-          && this.data.activeOverlay === 'device'
+          && this.data.activeOverlay === activeOverlay
           && !this.data.sheetOpen) {
           this._sheetCloseReady = false
           this.setData({ activeOverlay: '', sheetOpen: false })
@@ -638,26 +660,12 @@ Page({
 
   stopOverlayTap() {},
 
-  onCategoryTap(event) {
-    const categoryKey = String(event.currentTarget.dataset.key || 'all')
-    const safeKey = CATEGORIES.some((item) => item.key === categoryKey) ? categoryKey : 'all'
-    const changed = safeKey !== this.data.categoryKey
-    this.setData({ categoryKey: safeKey }, () => this.refreshDirectory())
-    if (changed) vibrate('light')
-  },
-
   onSearchInput(event) {
-    this.setData({ keyword: String(event.detail.value || '') }, () => this.refreshDirectory())
+    this.refreshDirectory(String(event.detail.value || ''))
   },
 
   clearSearch() {
-    this.setData({ keyword: '' }, () => this.refreshDirectory())
-  },
-
-  clearFilters() {
-    const categoryChanged = this.data.categoryKey !== 'all'
-    this.setData({ categoryKey: 'all', keyword: '' }, () => this.refreshDirectory())
-    if (categoryChanged) vibrate('light')
+    this.refreshDirectory('')
   },
 
   selectDevice(event) {
@@ -819,87 +827,64 @@ Page({
 
   selectManualTransport(event) {
     const index = Number(event.currentTarget.dataset.index)
-    const manual = this.data.manual
-    if (!manual || !Number.isInteger(index) || !manual.transports[index]) return
-    const transport = manual.transports[index]
-    if (this.data.manualTransport && this.data.manualTransport.id === transport.id) return
+    const transport = this._transports[index]
+    if (!Number.isInteger(index) || !transport || index === this.data.manualTransportIndex) return
     this.rememberCurrentView()
     this.invalidateCopyContext()
-    const reading = viewerState.getReading(this._viewerState, this.data.currentDeviceRef, transport.id, catalog)
-    const allManualWriteCommands = transport.commands.filter((command) => command.category === 'write')
-    const quickCommandCount = manual.quickCommandCount || 4
-    const manualWriteCommands = allManualWriteCommands.slice(quickCommandCount)
-    const loopCount = manual.loopCount || 40
-    const loopIndex = Math.max(0, Math.min(loopCount - 1, this.data.selectedLoopIndex || 0))
-    reading.loopIndex = loopIndex
+    const { currentDeviceRef, manual, commandGroup, selectedLoopIndex, deviceMacInput } = this.data
+    const reading = viewerState.getReading(this._viewerState, currentDeviceRef, transport.id, catalog)
+    this._legacyWrites = reading.showManualWrites
     this.applyReaderView({
-      manualTransport: manualTransportForDisplay(transport),
+      ...transportView(transport, currentDeviceRef.id),
       manualTransportIndex: index,
-      commonManualCommands: decorateManualCommands(allManualWriteCommands.slice(0, quickCommandCount), transport, this.data.deviceMacInput),
-      manualWriteCommands: decorateManualCommands(manualWriteCommands, transport, this.data.deviceMacInput),
-      selectedLoopIndex: loopIndex,
-      selectedLoopLabel: `第${loopIndex + 1}路`,
-      showManualWrites: reading.showManualWrites,
-      selectedLoopCommands: decorateManualCommands(this.getLoopCommands(manualWriteCommands, loopIndex + 1, manual), transport, this.data.deviceMacInput),
-      readerScrollTop: reading.scrollTop,
+      visibleCommands: visibleRows(manual, transport, commandGroup, selectedLoopIndex, deviceMacInput),
+      readerScrollTop: 0,
     })
     vibrate('light')
-    this._viewerState = viewerState.updateDevice(this._viewerState, this.data.currentDeviceRef, transport.id, reading, catalog)
-    viewerState.saveViewerState(this._viewerState, catalog)
+    this.persistViewerState()
   },
 
-  getLoopCommands(commands, loopNumber, manual = this.data.manual) {
-    const prefix = `第${loopNumber}路`
-    const actions = manual && manual.loopActions || ['启动', '关闭']
-    const matches = actions.map((suffix) => commands.find((command) => command.label === `${prefix}${suffix}`))
-    return matches.every(Boolean) ? matches : []
+  updateRows(changes) {
+    const { manual, manualTransportIndex, commandGroup, selectedLoopIndex, deviceMacInput } = { ...this.data, ...changes }
+    this.invalidateCopyContext()
+    this.setData({
+      ...changes,
+      visibleCommands: visibleRows(manual, this._transports[manualTransportIndex], commandGroup, selectedLoopIndex, deviceMacInput),
+    })
+  },
+
+  selectCommandGroup(event) {
+    const commandGroup = event.currentTarget.dataset.group
+    const { currentDeviceRef, manual } = this.data
+    if (!manual || !['loop', 'common'].includes(commandGroup) || commandGroup === this.data.commandGroup) return
+    this._commandGroups.set(currentDeviceRef.type + ':' + currentDeviceRef.id, commandGroup)
+    this.updateRows({ commandGroup })
+    vibrate('light')
   },
 
   selectManualLoop(event) {
-    const index = Number(event.detail.value)
-    const loopCount = this.data.manual && this.data.manual.loopCount || 40
-    if (!Number.isInteger(index) || index < 0 || index >= loopCount) return
-    const changed = index !== this.data.selectedLoopIndex
-    const selectedLoopCommands = decorateManualCommands(
-      this.getLoopCommands(this.data.manualWriteCommands, index + 1, this.data.manual),
-      this.data.manualTransport,
-      this.data.deviceMacInput,
-    )
-    this.setData({ selectedLoopIndex: index, selectedLoopLabel: `第${index + 1}路`, selectedLoopCommands })
-    if (changed) vibrate('light')
-    this.rememberCurrentView()
-    viewerState.saveViewerState(this._viewerState, catalog)
+    const index = Number(event.currentTarget.dataset.index)
+    if (!Number.isInteger(index) || index < 0 || index >= this.data.loopOptions.length
+      || index === this.data.selectedLoopIndex || this.data.commandGroup !== 'loop') return
+    this.updateRows({ selectedLoopIndex: index, selectedLoopLabel: '第' + (index + 1) + '路' })
+    vibrate('light')
+    this.persistViewerState()
   },
 
   onDeviceMacInput(event) {
+    if (!this.data.manualTransport || !this.data.manualTransport.requiresDeviceMac) return
     const input = String(event.detail.value || '')
     const formatted = normalizeDeviceMac(input)
-    const transport = this.data.manualTransport
-    const manual = this.data.manual
-    if (!transport || !manual) return
-    const commands = transport.commands.filter((command) => command.category === 'write')
-    const quickCommandCount = manual.quickCommandCount || 4
-    const remainingCommands = commands.slice(quickCommandCount)
-    this.setData({
+    this.updateRows({
       deviceMacInput: input,
       deviceMacValid: Boolean(formatted),
+      deviceMacInvalid: input.length > 12 || /[^0-9a-fA-F]/.test(input),
       deviceMacFormatted: formatted,
-      commonManualCommands: decorateManualCommands(commands.slice(0, quickCommandCount), transport, input),
-      manualWriteCommands: decorateManualCommands(remainingCommands, transport, input),
-      selectedLoopCommands: decorateManualCommands(this.getLoopCommands(remainingCommands, this.data.selectedLoopIndex + 1), transport, input),
     })
   },
 
   clearDeviceMac() {
     this.onDeviceMacInput({ detail: { value: '' } })
-  },
-
-  toggleManualWrites() {
-    const showManualWrites = !this.data.showManualWrites
-    this.setData({ showManualWrites })
-    vibrate('light')
-    this.rememberCurrentView()
-    viewerState.saveViewerState(this._viewerState, catalog)
   },
 
   showCopyFeedback(message, contextToken) {
@@ -952,12 +937,7 @@ Page({
     const manual = this.data.manual
     const commandId = String(event.currentTarget.dataset.commandId || '')
     if (!manual || !this.data.manualTransport || !commandId) return
-    const visibleCommands = [
-      ...this.data.commonManualCommands,
-      ...this.data.selectedLoopCommands,
-      ...(this.data.showManualWrites ? this.data.manualWriteCommands : []),
-    ]
-    const command = visibleCommands.find((item) => item.id === commandId && item.id.startsWith(`${this.data.manualTransport.id}-`)) || null
+    const command = this.data.visibleCommands.find((item) => item.id === commandId && item.id.startsWith(this.data.manualTransport.id + '-'))
     if (!command || command.category !== 'write' || !command.frame) return
     if (command.requiresDeviceMac === true && !normalizeDeviceMac(this.data.deviceMacInput)) return
     if (command.copyable !== true && command.requiresDeviceMac !== true) return

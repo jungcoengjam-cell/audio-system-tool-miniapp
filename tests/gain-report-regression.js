@@ -99,7 +99,7 @@ function makeMeasureContext() {
         fill: this.fillStyle,
       })
     },
-    fillRect() {},
+    fillRect() {}, save() {}, restore() {}, setShadow() {}, setLineDash() {}, arc() {}, drawImage() {},
     fillText(value, x, y) {
       this.drawnText.push({
         text: String(value), x, y, align: this.align,
@@ -175,23 +175,8 @@ function findReportCard(report, predicate, label) {
 }
 
 function assertGainReportLayout(report) {
-  const badge = findReportCard(report, (card) => card.width === 260 && card.fill === '#eef6ff', 'module badge')
-  assert.strictEqual(badge.x, 44, 'module badge must align with the report left edge')
-  const badgeItems = itemsWithinCard(report, badge)
-  assert(badgeItems.length > 0, 'module badge must include its title')
-  badgeItems.forEach((item) => {
-    const bounds = getItemBounds(item)
-    assert.strictEqual(item.align, 'left', 'module title must be left aligned')
-    assert.strictEqual(item.x, badge.x + 16, 'module title must use the badge left inset')
-    assert(bounds.left >= badge.x + 15 && bounds.right <= badge.x + badge.width - 15,
-      'module title must fit the badge text column')
-    assert(bounds.top >= badge.y - 1 && bounds.top + 32 <= badge.y + badge.height + 1,
-      'module title line box must fit the badge')
-  })
-  const badgeFirstTop = Math.min(...badgeItems.map((item) => getItemBounds(item).top))
-  const badgeLastBottom = Math.max(...badgeItems.map((item) => getItemBounds(item).top + 32))
-  assert(Math.abs((badgeFirstTop - badge.y) - (badge.y + badge.height - badgeLastBottom)) <= 1, 'module title block must be vertically centered')
-
+  const title = report.drawnItems.find(item => item.size === 32 && item.x === 44)
+  assert(title && title.align === 'left' && title.text.includes('增益结构'), 'parameter heading follows the result')
   const metricCards = report.cardRects.filter((card) => card.width === 325 && card.fill === '#eef6ff').sort((a, b) => a.x - b.x)
   assert.strictEqual(metricCards.length, 2, 'both metric cards must remain distinct')
   const metricCenters = metricCards.map((card) => card.x + (card.width / 2))
@@ -206,11 +191,12 @@ function assertGainReportLayout(report) {
     assert(Math.abs((firstTop - card.y) - (card.y + card.height - lastBottom)) <= 1, 'metric content must be vertically centered')
   })
 
-  const wideCards = report.cardRects.filter((card) => card.width === 662).sort((a, b) => a.y - b.y)
-  assert(wideCards.length >= 2, 'hero and execution cards must be present')
-  const heroItems = itemsWithinCard(report, wideCards[0])
-  assert(heroItems.length > 0, 'hero card must include its adjustment')
-  heroItems.forEach((item) => assertTextInsideCard(item, wideCards[0], item.size === 23 ? 32 : 84, 26, 'hero text'))
+  const hero = findReportCard(report, card => card.width === 686 && card.fill === '#ffffff', 'result')
+  const heroItems = itemsWithinCard(report, hero)
+  const primary = heroItems.find(item => item.size === 86)
+  assert(primary && primary.x === 66 && primary.align === 'left', 'primary value uses the page inset')
+  assert(heroItems.some(item => item.text === 'DSP 调整前') && heroItems.some(item => item.text === '功放额定输入'))
+  assert(heroItems.some(item => item.text === '目标峰值') && heroItems.some(item => item.text === '功放衰减'))
 
   const execution = findReportCard(report, (card) => card.width === 662 && card.fill === '#ffffff', 'execution')
   const executionItems = itemsWithinCard(report, execution)
@@ -272,7 +258,7 @@ function assertGainReportLayout(report) {
   const lastRowBottom = getItemBounds(lastRow.labels[0]).top + (lastRowLineCount * 36)
   assert(Math.abs(execution.y + execution.height - lastRowBottom - 14) <= 1, 'execution rows must keep 14px bottom padding')
 
-  const sectionTitles = report.drawnItems.filter((item) => item.size === 32)
+  const sectionTitles = report.drawnItems.filter((item) => item.text === '衰减执行位置与设备设置')
   assert(sectionTitles.length > 0, 'execution section title must remain visible')
   sectionTitles.forEach((item) => {
     const bounds = getItemBounds(item)
@@ -321,8 +307,8 @@ const attenuation = renderPageReport(makePage({
 }))
 assertGainReportLayout(attenuation)
 for (const expected of [
-  '系统对齐衰减',
-  '10.19 dB',
+  '−10.19 dB',
+  '调低 10.19 dB',
   'DSP 目标峰值',
   '-6 dBFS = 12.4 dBu',
   '功放额定输入点',
@@ -371,7 +357,8 @@ assert(!attenuation.text.replace(/\s/g, '').includes(attenuation.payload.summary
   'the card should not repeat the summary when its numbers are already in the hero and metrics')
 assert(!attenuation.text.includes('设备、模式与校准条件'),
   'the share report must omit the condition section heading')
-const conditionSourceLabels = ['功放', '输入级档位', '工作条件', 'DSP 标定']
+const conditionSourceLabels = ['功放', '工作条件', 'DSP 标定']
+assert(attenuation.drawnLines.includes('输入灵敏度') && attenuation.drawnLines.includes('1 V'))
 for (const label of conditionSourceLabels) {
   const sourceLine = attenuation.payload.lines.find((line) => line.startsWith(`${label}：`))
   assert(sourceLine, `the canonical payload must retain ${label}`)
@@ -411,8 +398,10 @@ const drive = renderPageReport(makePage({
 }))
 assertGainReportLayout(drive)
 for (const expected of [
-  '驱动差额',
-  '1.17 dB',
+  '驱动不足',
+  '还差 1.17 dB',
+  '电压增益',
+  '33 dB',
   'DSP 目标峰值',
   '-3 dBFS = 15.4 dBu',
   '5.222 V = 16.57 dBu',
@@ -446,8 +435,8 @@ assert(longReportHeight > 0 && longReportHeight < 4096, 'long wrapped layout mus
 drawResultReport(longReportContext, longLayoutPayload, longReportHeight)
 const longLayoutReport = { ...attenuation, height: longReportHeight, drawnItems: longReportContext.drawnText.map((item) => ({ ...item })), drawnLines: longReportContext.drawnText.map((item) => item.text), cardRects: longReportContext.cardRects.map((rect) => ({ ...rect })), strokedLines: longReportContext.strokedLines.map((line) => line.map((point) => ({ ...point }))) }
 assertGainReportLayout(longLayoutReport)
-const longBadge = findReportCard(longLayoutReport, (card) => card.width === 260 && card.fill === '#eef6ff', 'wrapped module badge')
-assert(itemsWithinCard(longLayoutReport, longBadge).length > 1, 'module title must wrap inside its badge')
+assert(longLayoutReport.drawnItems.filter(item => item.size === 32 && item.x === 44).length > 2,
+  'long parameter heading wraps above the metric grid')
 const longExecution = findReportCard(longLayoutReport, (card) => card.width === 662 && card.fill === '#ffffff', 'long execution')
 const longWarning = longLayoutReport.cardRects.find((card) => card.width === 662 && card.fill === '#fff4e5' && card.y > longExecution.y + longExecution.height)
 assert(longWarning && itemsWithinCard(longLayoutReport, longWarning).length > 1, 'long warning text must wrap inside its card')
@@ -467,7 +456,7 @@ direct.data.targetPeakIndex = 0
 direct.commitCalculatedState({}, 'calculate')
 assert.strictEqual(direct.data.result.alignmentMode, 'direct', 'edge fixture must be an actual zero-difference result')
 const zeroEdge = renderPageReport(direct)
-assertIncludesIgnoringWhitespace(zeroEdge.text, '系统对齐衰减', 'canonical zero adjustment label')
+assertIncludesIgnoringWhitespace(zeroEdge.text, '已对齐，DSP 和功放都保持 0 dB', 'direct connection instruction')
 assertIncludesIgnoringWhitespace(zeroEdge.text, '0 dB', 'zero adjustment value')
 assertGainReportLayout(zeroEdge)
 

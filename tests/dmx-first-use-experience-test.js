@@ -169,9 +169,12 @@ function testActualMainCapabilitiesRemainReachable() {
     const navigation = new URL(r.navigation.at(-1).url, 'https://qa.invalid')
     assert.equal(navigation.pathname, '/pages/dmx-layout/dmx-layout')
     assert.equal(navigation.searchParams.get('openExport'), '1')
+    r.state.deferExports = true
     const layout = r.make('portrait', Object.fromEntries(navigation.searchParams))
-    assert.equal(layout.data.previewVisible, true, 'Header export did not reach the combined exporter')
     assert.equal(layout._exportSnapshot.fixtures.length, main._calculationResult.fixtures.length)
+    r.exports.at(-1).success({ tempFilePath: 'combined.png' })
+    assert.equal(layout.data.previewVisible, true, 'Header export did not reach the combined exporter')
+    assert.equal(layout._exportSnapshot, null)
   } finally { r.dispose() }
 }
 

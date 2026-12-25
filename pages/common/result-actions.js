@@ -3,8 +3,12 @@ module.exports = {
   toggleResultActions() {
     if (this._resultActionsTimer || this.data.resultActionsVisible) return this.hideResultActions()
     this._resultActionsTimer = setTimeout(() => this.hideResultActions(), 3000)
+    const afterShow = this.prepareResultReport && (() => {
+      const defer = wx.nextTick || setTimeout
+      defer(() => this.prepareResultReport())
+    })
     if (!this._resultCanvas || this._resultFrame) {
-      this.setData({ resultActionsVisible: true, resultActionsPreview: this._resultFrame || '' })
+      this.setData({ resultActionsVisible: true, resultActionsPreview: this._resultFrame || '' }, afterShow)
       return
     }
     // 原生画布会挡住普通按钮。只在第一次唤出时截取当前帧，重绘后再更新。
@@ -13,7 +17,7 @@ module.exports = {
       complete: ({ tempFilePath }) => {
         if (!this._resultActionsTimer) return
         this._resultFrame = tempFilePath
-        this.setData({ resultActionsVisible: true, resultActionsPreview: tempFilePath || '' })
+        this.setData({ resultActionsVisible: true, resultActionsPreview: tempFilePath || '' }, afterShow)
       },
     }, this)
   },

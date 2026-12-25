@@ -8,105 +8,72 @@
     </view>
 
     <block wx:if="{{currentDeviceRef}}">
-      <view class="device-header">
-        <view class="device-photo-touch" wx:if="{{mainPhoto && !mainPhoto.imageFailed}}" data-path="{{mainPhoto.path}}" bindtap="previewPhoto">
-          <image class="device-photo" src="{{mainPhoto.path}}" mode="aspectFit" data-path="{{mainPhoto.path}}" binderror="onPhotoError" />
-          <view class="photo-zoom-mark" data-path="{{mainPhoto.path}}" catchtap="previewPhoto" aria-label="放大预览图">⌕</view>
-        </view>
-        <view wx:elif="{{mainPhoto}}" class="device-photo-failed" data-path="{{mainPhoto.path}}" catchtap="retryPhoto">
-          <view class="photo-missing-mark">▧</view>
-          <view>照片加载失败</view>
-          <view class="photo-retry">点此重试</view>
-        </view>
-        <view wx:else class="device-photo-failed">
-          <view class="photo-missing-mark">▧</view>
-          <view>暂无可查看照片</view>
+      <view class="device-card">
+        <view class="device-header">
+          <view class="device-photo-touch" wx:if="{{mainPhoto && !mainPhoto.imageFailed}}" data-path="{{mainPhoto.path}}" bindtap="previewPhoto" aria-role="button" aria-label="放大现场照片">
+            <image class="device-photo" src="{{mainPhoto.path}}" mode="aspectFill" data-path="{{mainPhoto.path}}" binderror="onPhotoError" />
+            <view class="photo-zoom-mark" aria-hidden="true"></view>
+          </view>
+          <view wx:elif="{{mainPhoto}}" class="device-photo-failed" data-path="{{mainPhoto.path}}" catchtap="retryPhoto" aria-role="button">加载失败<text>点此重试</text></view>
+          <view wx:else class="device-photo-failed">暂无照片</view>
+          <view class="device-identity">
+            <view class="device-title">{{deviceTitle}}</view>
+            <view wx:if="{{!manual && scopeSummary}}" class="scope-line">{{scopeSummary}}</view>
+          </view>
+          <button class="device-select-button" bindtap="openDeviceSelector">换设备<view class="device-chevron" aria-hidden="true"></view></button>
         </view>
 
-        <view class="device-identity">
-          <button class="device-select-button" bindtap="openDeviceSelector" aria-label="选择设备：{{deviceTitle}}">
-            <text class="device-title">{{deviceTitle}}</text><view class="device-chevron" aria-hidden="true"></view>
-          </button>
+        <view wx:if="{{manualTransportTabs.length > 1}}" class="transport-segment">
+          <button wx:for="{{manualTransportTabs}}" wx:for-item="tab" wx:key="id"
+            class="transport-tab {{tab.id == manualTransport.id ? 'transport-tab-active' : ''}}"
+            aria-pressed="{{tab.id == manualTransport.id}}" data-index="{{tab.sourceIndex}}" bindtap="selectManualTransport">{{tab.displayLabel}}</button>
         </view>
-      </view>
+        <view wx:elif="{{manualTransportTabs.length == 1}}" class="single-transport">{{manualTransportTabs[0].label}}</view>
+        <button wx:if="{{manualTransport}}" class="parameter-summary" bindtap="openParameters">
+          <text>{{parameterSummary}}</text><view>参数<view class="directory-arrow" aria-hidden="true"></view></view>
+        </button>
+        <view wx:elif="{{protocol}}" class="scope-line">{{protocol.transportSummary}}</view>
+        <view wx:if="{{!manual && !protocol && group}}" class="resolution-note">{{statusMessage}}</view>
 
-      <view wx:if="{{scopeSummary}}" class="scope-line">适用：{{scopeSummary}}</view>
-
-      <view wx:if="{{manualTransportTabs.length > 1}}" class="transport-segment">
-        <button wx:for="{{manualTransportTabs}}" wx:for-item="tab" wx:key="id"
-          class="transport-tab {{tab.id == manualTransport.id ? 'transport-tab-active' : ''}}"
-          data-index="{{tab.sourceIndex}}" bindtap="selectManualTransport">{{tab.displayLabel}}</button>
-      </view>
-      <view wx:elif="{{manualTransportTabs.length == 1}}" class="single-transport">
-        {{manualTransportTabs[0].displayLabel}} · {{manualTransportTabs[0].label}}
-      </view>
-
-      <view wx:if="{{manualTransport}}" class="parameter-summary">{{manualTransport.parameters}}</view>
-      <view wx:elif="{{protocol}}" class="parameter-summary">{{protocol.transportSummary}}</view>
-      <view wx:if="{{!manual && !protocol && group}}" class="resolution-note">{{statusMessage}}</view>
-
-      <view wx:if="{{manualTransport && manualTransport.id == 'udp' && manualTransport.requiresDeviceMac}}" class="mac-input-card">
-        <view class="mac-input-label">现场控制器 MAC 地址</view>
-        <view class="mac-input-row">
-          <input class="mac-input" aria-label="现场控制器 MAC 地址，12 位十六进制" value="{{deviceMacInput}}" maxlength="12" placeholder="输入12位十六进制字符" confirm-type="done" bindinput="onDeviceMacInput" />
-          <button class="mac-clear" bindtap="clearDeviceMac">清空</button>
-        </view>
-        <view wx:if="{{deviceMacValid}}" class="mac-input-hint">{{deviceMacFormatted}}</view>
-        <view wx:elif="{{deviceMacInput.length === 12}}" class="mac-input-hint mac-error" role="alert">请检查字符。仅限 0–9 和 A–F，不含分隔符。</view>
-        <view wx:else class="mac-input-hint">
-          <text>输入 12 位 0–9 或 A–F 后可复制指令</text>
-          <text class="mac-progress">{{deviceMacInput.length}} / 12</text>
+        <view wx:if="{{manualTransport && manualTransport.id == 'udp' && manualTransport.requiresDeviceMac}}" class="mac-input-card">
+          <view class="mac-input-label">现场控制器 MAC 地址</view>
+          <view class="mac-input-row">
+            <input class="mac-input" aria-label="现场控制器 MAC 地址，连续 12 位十六进制" value="{{deviceMacInput}}" maxlength="-1" placeholder="连续 12 位十六进制字符" confirm-type="done" bindinput="onDeviceMacInput" />
+            <button class="mac-clear" bindtap="clearDeviceMac" aria-label="清空 MAC 地址">清空</button>
+          </view>
+          <view wx:if="{{deviceMacValid}}" class="mac-input-hint">{{deviceMacFormatted}}</view>
+          <view wx:elif="{{deviceMacInvalid}}" class="mac-input-hint mac-error" role="alert">仅限连续 12 位 0–9 或 A–F，不含空格或分隔符。</view>
+          <view wx:else class="mac-input-hint">
+            <text>填满后可复制，__ 表示待填字节</text><text class="mac-progress">{{deviceMacInput.length}} / 12</text>
+          </view>
         </view>
       </view>
 
-      <view wx:if="{{manual}}" class="commands-section">
-        <view class="section-heading">
-          <view class="section-title">常用操作</view>
-          <view class="section-count">{{commonManualCommands.length}} 条</view>
+      <block wx:if="{{manual}}">
+        <view class="command-card">
+          <view class="command-tabs">
+            <button class="command-tab {{commandGroup == 'loop' ? 'command-tab-active' : ''}}" data-group="loop" aria-pressed="{{commandGroup == 'loop'}}" bindtap="selectCommandGroup">分路指令</button>
+            <button class="command-tab {{commandGroup == 'common' ? 'command-tab-active' : ''}}" data-group="common" aria-pressed="{{commandGroup == 'common'}}" bindtap="selectCommandGroup">总控指令</button>
+          </view>
+          <block wx:if="{{commandGroup == 'loop'}}">
+            <view class="loop-heading">选择回路<text>{{loopHint}}</text></view>
+            <view class="loop-grid loop-grid-{{loopOptions.length}}">
+              <button wx:for="{{loopOptions}}" wx:key="*this" class="loop-button {{selectedLoopIndex == index ? 'loop-button-active' : ''}}"
+                data-index="{{index}}" aria-label="第{{index + 1}}路" aria-pressed="{{selectedLoopIndex == index}}" bindtap="selectManualLoop"><text class="loop-number">{{item}}</text></button>
+            </view>
+          </block>
         </view>
         <view class="command-list">
-          <view wx:for="{{commonManualCommands}}" wx:for-item="command" wx:key="id" class="command-row">
+          <view wx:for="{{visibleCommands}}" wx:for-item="command" wx:key="id" class="command-row">
             <view class="command-copy">
               <view class="command-label">{{command.label}}</view>
               <view class="command-frame">{{command.displayFrame}}</view>
             </view>
-            <button class="copy-glyph" aria-label="复制{{command.label}}" data-command-id="{{command.id}}" disabled="{{!command.copyEnabled}}" catchtap="copyManualCommand"><view class="copy-icon" aria-hidden="true"></view></button>
+            <button class="copy-glyph" aria-label="复制{{command.label}}" data-command-id="{{command.id}}" disabled="{{!command.copyEnabled}}" catchtap="copyManualCommand"><view class="copy-icon" aria-hidden="true"></view>复制</button>
           </view>
         </view>
-
-        <view class="loop-heading">
-          <view class="section-title">选择回路</view>
-          <picker class="loop-picker" mode="selector" range="{{loopOptions}}" value="{{selectedLoopIndex}}" bindchange="selectManualLoop">
-            <view class="loop-picker-value">{{selectedLoopLabel}}<view class="loop-picker-arrow" aria-hidden="true"></view></view>
-          </picker>
-        </view>
-        <view wx:if="{{selectedLoopCommands.length}}" class="command-list">
-          <view wx:for="{{selectedLoopCommands}}" wx:for-item="command" wx:key="id" class="command-row">
-            <view class="command-copy">
-              <view class="command-label">{{command.label}}</view>
-              <view class="command-frame">{{command.displayFrame}}</view>
-            </view>
-            <button class="copy-glyph" aria-label="复制{{command.label}}" data-command-id="{{command.id}}" disabled="{{!command.copyEnabled}}" catchtap="copyManualCommand"><view class="copy-icon" aria-hidden="true"></view></button>
-          </view>
-        </view>
-
-        <button class="expand-commands" bindtap="toggleManualWrites" aria-expanded="{{showManualWrites}}" aria-controls="control-protocol-manual-write-content">
-          {{showManualWrites ? '收起指令' : '其他指令'}}（{{manualWriteCommands.length}}）<view class="expand-chevron {{showManualWrites ? 'expand-chevron-open' : ''}}" aria-hidden="true"></view>
-        </button>
-        <view id="control-protocol-manual-write-content" class="disclosure-motion {{showManualWrites ? 'disclosure-motion-open' : ''}}" aria-hidden="{{!showManualWrites}}">
-          <view class="disclosure-motion-inner">
-            <view class="command-list expanded-command-list">
-              <view wx:for="{{manualWriteCommands}}" wx:for-item="command" wx:key="id" class="command-row">
-                <view class="command-copy">
-                  <view class="command-label">{{command.label}}</view>
-                  <view class="command-frame">{{command.displayFrame}}</view>
-                </view>
-                <button class="copy-glyph" aria-label="复制{{command.label}}" data-command-id="{{command.id}}" disabled="{{!command.copyEnabled}}" catchtap="copyManualCommand"><view class="copy-icon" aria-hidden="true"></view></button>
-              </view>
-            </view>
-          </view>
-        </view>
-      </view>
+        <view class="lookup-note">仅供查阅和复制，不发送设备指令</view>
+      </block>
 
       <view wx:if="{{protocol}}" class="commands-section">
         <view class="section-heading">
@@ -141,22 +108,17 @@
       <input class="directory-search-input device-picker-search-input" value="{{keyword}}" placeholder="搜索设备名称、品牌或型号" confirm-type="search" bindinput="onSearchInput" />
       <button wx:if="{{keyword}}" class="search-clear" aria-label="清除搜索" catchtap="clearSearch"><view class="search-clear-icon" aria-hidden="true"></view></button>
     </view>
-    <scroll-view class="category-scroll device-picker-category-scroll" scroll-x enhanced show-scrollbar="{{false}}">
-      <view class="category-row">
-        <view wx:for="{{categories}}" wx:key="key" class="category-chip device-picker-category {{item.selected ? 'category-chip-active device-picker-category-active' : ''}}" data-key="{{item.key}}" bindtap="onCategoryTap">{{item.label}}</view>
-      </view>
-    </scroll-view>
     <scroll-view class="directory-list device-picker-list" style="height:{{directoryListHeight}}rpx" scroll-y enhanced show-scrollbar="{{false}}">
       <view wx:if="{{directoryIsEmpty}}" class="directory-empty device-picker-empty">
-        <view class="directory-empty-title">{{keyword || categoryKey != 'all' ? '没有找到匹配资料' : '暂无可查看设备'}}</view>
-        <button wx:if="{{keyword || categoryKey != 'all'}}" class="clear-filters-button" catchtap="clearFilters">清除筛选</button>
+        <view class="directory-empty-title">{{keyword ? '没有找到匹配资料' : '暂无可查看设备'}}</view>
+        <button wx:if="{{keyword}}" class="clear-filters-button" catchtap="clearSearch">清除搜索</button>
       </view>
       <view wx:for="{{directoryItems}}" wx:for-item="item" wx:key="key" class="directory-row device-picker-row {{item.selected ? 'directory-row-selected device-picker-row-selected' : ''}}">
-        <view class="directory-photo-wrap" data-path="{{item.photoPath}}" bindtap="previewDirectoryPhoto">
+        <view class="directory-photo-wrap" data-path="{{item.photoPath}}" bindtap="previewDirectoryPhoto" aria-role="button" aria-label="放大现场照片">
           <image wx:if="{{item.photoPath && !item.imageFailed}}" class="directory-photo" src="{{item.photoPath}}" mode="aspectFit" lazy-load data-key="{{item.key}}" binderror="onDirectoryPhotoError" />
           <view wx:elif="{{item.photoPath}}" class="directory-photo-failed" data-key="{{item.key}}" catchtap="retryDirectoryPhoto">照片加载失败<text>点此重试</text></view>
           <view wx:else class="directory-photo-failed">暂无照片</view>
-          <view wx:if="{{item.photoPath && !item.imageFailed}}" class="directory-zoom-mark" data-path="{{item.photoPath}}" catchtap="previewDirectoryPhoto" aria-label="放大预览图">⌕</view>
+          <view wx:if="{{item.photoPath && !item.imageFailed}}" class="directory-zoom-mark" aria-hidden="true"></view>
         </view>
         <view class="directory-copy" data-type="{{item.type}}" data-id="{{item.id}}" bindtap="selectDevice">
           <view class="directory-title device-picker-item-title">{{item.title}}</view>
@@ -173,4 +135,13 @@
     <button class="sheet-cancel device-picker-cancel" bindtap="closeOverlay">取消</button>
   </view>
 
+  <view wx:if="{{activeOverlay == 'parameters'}}" class="bottom-sheet parameter-sheet {{sheetOpen ? 'bottom-sheet-open' : ''}}" catchtap="stopOverlayTap" bindtransitionend="onSheetTransitionEnd">
+    <view class="sheet-grabber"></view>
+    <view class="sheet-heading sheet-title">通信参数 · {{manualTransport.name}}</view>
+    <scroll-view class="parameter-content" scroll-y enhanced show-scrollbar="{{false}}">
+      <view>{{manualTransport.parameters}}</view>
+      <view wx:if="{{manualTransport.note}}">{{manualTransport.note}}</view>
+    </scroll-view>
+    <button class="sheet-cancel" bindtap="closeOverlay">关闭</button>
+  </view>
 </view>

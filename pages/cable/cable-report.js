@@ -1,4 +1,6 @@
 const { vibrate } = require('../../utils/haptics')
+const { buildCableChart, buildSpeakerSpec } = require('./cable-chart')
+const { strokePlot, circle, plotColors, resultCard } = require('../common/report-plot')
 const { startMeasurement } = require('../../utils/performance')
 const { drawAndExportReport } = require('../../utils/report-canvas')
 const {
@@ -7,7 +9,10 @@ const {
   strokeRoundedRect,
   wrapMeasuredText,
   drawLines,
+  drawText,
+  fontString,
 } = require('../../utils/report-drawing')
+const { openReportSheet, prepareResultReport } = require('../common/report-sheet')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 const {
@@ -23,43 +28,15 @@ const SIDE_MARGIN = 44
 const CARD_WIDTH = REPORT_WIDTH - (SIDE_MARGIN * 2)
 const CARD_PADDING = 28
 const CONTENT_WIDTH = CARD_WIDTH - (CARD_PADDING * 2)
-const COLORS = {
-  background: '#f5f7f6',
-  mint: '#eaf7f5',
-  blue: '#eef6ff',
-  warning: '#fff5e8',
-  text: '#1d1d1f',
-  accent: '#087f70',
-  secondary: '#5f6869',
-  tertiary: '#778181',
-  line: '#d8e5e2',
-  warningText: '#80530f',
-  mintBorder: '#c5e5de',
-  blueBorder: '#d6e5f4',
-  card: '#ffffff',
-  parameterLine: '#e4e8e8',
-  warningBorder: '#f0d4ad',
-}
-const DARK_COLORS = {
-  background: '#000000',
-  mint: '#123a34',
-  blue: '#14283a',
-  warning: '#302616',
-  text: '#f5f5f7',
-  accent: '#54d6bb',
-  secondary: '#c5c5cb',
-  tertiary: '#aeaeb2',
-  line: '#38383a',
-  warningText: '#ffd18a',
-  mintBorder: '#2d6257',
-  blueBorder: '#33465c',
-  card: '#1c1c1e',
-  parameterLine: '#38383a',
-  warningBorder: '#684c24',
-}
-
-function getAreaText(result) {
-  return result.selectedArea ? `${result.selectedArea} mm²` : '— mm²'
+const WARNING = {
+  light: {
+    warning: '#fff8ea', warningText: '#80530f', warningBorder: '#f0d7aa',
+    chip: '#fff3df', chipBorder: 'rgba(154,91,0,.2)', chipText: '#9a5b00',
+  },
+  dark: {
+    warning: 'rgba(255,179,64,.16)', warningText: '#ffb340', warningBorder: '#ffb340',
+    chip: 'rgba(255,179,64,.16)', chipBorder: '#ffb340', chipText: '#ffb340',
+  },
 }
 
 function buildCableReportPayload(state = {}) {
@@ -76,26 +53,35 @@ function buildCableReportPayload(state = {}) {
     ['最远单程距离', `${result.distanceMeters} m`],
     ...(isConstant ? [['敷设环境', environment]] : []),
     ['设计带载功率', `${result.designPowerW} W`],
-    ['采用档位', isConstant
-      ? `${result.distanceBracket} / ${result.powerBracket || '表外'}`
-      : `按设计带载功率 ${result.designPowerW} W 对照公司表格选档`],
   ]
-  const secondary = isConstant
-    ? [
-      { label: '单芯截面积', value: getAreaText(result) },
-      { label: '公司公式校核下限', value: `${result.formulaMinimumArea} mm²` },
-    ]
-    : [
-      { label: '单芯截面积', value: getAreaText(result) },
-      { label: '对应线材载流量', value: result.currentA ? `${result.currentA} A` : '— A' },
-    ]
+  const chart = buildCableChart(state, result)
+  if (!chart && isConstant) parameters.push(['采用档位', `${result.distanceBracket} / ${result.powerBracket || '表外'}`])
+  const outdoor = isConstant && state.environmentIndex === 1
+  const speaker = buildSpeakerSpec(result)
+  const caption = chart && (chart.marker.length > 10 ? chart.marker + ' · ' : '')
+    + '按 ' + (isConstant ? result.distanceBracket + ' / ' + result.powerBracket : chart.bracket + ' W')
+    + ' 档选型' + (outdoor ? '，室外加粗' : '')
 
   return {
     title: '线材选型',
+    chart, caption, outdoor,
+    primary: chart && isConstant ? 'RVV 2×' + result.selectedArea : speaker ? speaker.conductor : result.spec,
+    unit: chart && isConstant ? 'mm²' : speaker ? speaker.name : '',
+    facts: [
+      isConstant ? ['公式校核下限', result.formulaMinimumArea, 'mm²'] : ['线材载流量', result.currentA || '—', 'A'],
+      ['设计带载', result.designPowerW, 'W'],
+      isConstant ? ['环境', environment, ''] : ['单程距离', result.distanceMeters, 'm'],
+    ],
+    area: result.selectedArea,
+    distance: result.distanceMeters + ' m',
+    distanceBracket: result.distanceBracket,
+    axisLabel: isConstant ? '单程距离 (m)' : '设计带载功率 (W)',
+    status: result.status,
     primaryLabel: result.isWithinStandard ? '推荐线材' : '工程复核用选型参考',
     spec: result.spec,
-    description: result.description,
-    secondary,
+    description: !result.isWithinStandard && result.indoorArea
+      ? `按 ${result.distanceBracket} / ${result.powerBracket} 档查表，所示为室内规格，室外加粗后超出常用规格范围。`
+      : result.description,
     parameters,
     warnings: [...(result.warnings || [])],
   }
@@ -104,53 +90,62 @@ function buildCableReportPayload(state = {}) {
 
 function buildCableReportLayout(context, payload) {
   const layout = { sections: [], height: 0 }
-  let y = 42
-
-  const titleLines = wrapMeasuredText(context, payload.title, CARD_WIDTH, 30, 650)
-  layout.sections.push({ type: 'title', y, lines: titleLines, lineHeight: 38 })
-  y += (titleLines.length * 38) + 24
-
-  const mainLabelLines = wrapMeasuredText(context, payload.primaryLabel, CONTENT_WIDTH - 48, 23, 650)
-  const specLines = wrapMeasuredText(context, payload.spec, CONTENT_WIDTH - 48, 72, 700)
-  const descriptionLines = wrapMeasuredText(context, payload.description, CONTENT_WIDTH - 48, 22, 400)
-  const mainHeight = 26 + (mainLabelLines.length * 32) + 10
-    + (specLines.length * 84) + 12 + (descriptionLines.length * 32) + 26
+  let y = 16
+  const { chart, primary, unit, facts } = payload
+  const size = unit ? 78 : 60
+  const specLines = wrapMeasuredText(context, primary, 618, size, 'bold')
+  const unitX = (unit === 'mm²' ? 70 : 80) + context.measureText(specLines[0]).width
+  const unitSize = unit === 'mm²' ? 34 : 30
+  context.font = fontString(unitSize, 500)
+  const wrapUnit = unit && unitX + context.measureText(unit).width > 684
+  const plotTop = y + 302 + (wrapUnit ? 46 : 0)
+  const caption = chart ? wrapMeasuredText(context, payload.caption, 618, 28, 400) : []
+  const description = chart ? [] : wrapMeasuredText(context, payload.description, 618, 26, 400)
+  if (!chart && payload.distanceBracket) {
+    description.push(...wrapMeasuredText(context,
+      '最远单程距离 ' + payload.distance + ' · 距离档 ' + payload.distanceBracket, 618, 26, 400))
+  }
+  const factsY = chart
+    ? plotTop + 336 + (chart.truncated ? 44 : 0) + caption.length * 40
+    : y + (unit ? 112 : 98) + (wrapUnit ? 46 : 0) + specLines.length * 76 + description.length * 38 + 34
+  const columns = facts.map(([label, value, suffix], i) => {
+    const width = [234, 188, 140][i]
+    context.font = fontString(26, 500)
+    const gap = suffix ? context.measureText(suffix).width + 8 : 0
+    const lines = wrapMeasuredText(context, value, width - gap, 34, 'bold')
+    return { label, lines, suffix, x: [66, 328, 538][i], offset: context.measureText(lines[lines.length - 1]).width + 4 }
+  })
+  const factsBottom = factsY + 100 + Math.max(...columns.map(col => col.lines.length)) * 48
+    + (!chart && payload.area ? 48 : 0)
+  const warningLines = payload.warnings.map(warning => wrapMeasuredText(context, '• ' + warning, 558, 24, 400))
+  const warningHeight = warningLines.length
+    ? 86 + warningLines.reduce((sum, lines) => sum + 14 + lines.length * 36, 0) : 0
+  const height = factsBottom - y + warningHeight + (warningHeight ? 20 : 0)
   layout.sections.push({
-    type: 'main', y, height: mainHeight, labelLines: mainLabelLines,
-    specLines, descriptionLines,
+    type: 'chart', y, height, factsBottom, warningLines, warningHeight, size, specLines, unitX, unitSize, wrapUnit, plotTop, caption, description, factsY, columns,
   })
-  y += mainHeight + 18
-
-  const metricGap = 12
-  const metricWidth = (CONTENT_WIDTH - metricGap) / 2
-  const metrics = payload.secondary.map((metric, index) => {
-    const innerWidth = metricWidth - 36
-    const labelLines = wrapMeasuredText(context, metric.label, innerWidth, 24, 600)
-    const valueLines = wrapMeasuredText(context, metric.value, innerWidth, 30, 650)
-    const contentHeight = (labelLines.length * 32) + 10 + (valueLines.length * 40)
-    return {
-      ...metric,
-      x: SIDE_MARGIN + (index * (metricWidth + metricGap)),
-      width: metricWidth,
-      labelLines,
-      valueLines,
-      contentHeight,
+  y += height + 28
+  if (chart) {
+    const lines = [payload.status + ' · 单芯截面积 ' + payload.area + ' mm²']
+    if (payload.distanceBracket) {
+      lines.push(payload.outdoor ? '室外线芯截面积比室内增加约 1 mm²。' : '线材规格只能选大，不能选小。')
+    } else {
+      lines.push('设计带载功率为音箱总功率的 1.5 倍。', '该规格最长适用于 100 m。')
     }
-  })
-  const metricsHeight = Math.max(144, ...metrics.map((metric) => metric.contentHeight + 44))
-  layout.sections.push({ type: 'metrics', y, height: metricsHeight, metrics })
-  y += metricsHeight + 26
+    layout.sections.push({ type: 'notes', y, lines })
+    y += lines.length * 38 + 26
+  }
 
   const labelWidth = 228
   const columnGap = 16
   const valueWidth = CONTENT_WIDTH - 48 - labelWidth - columnGap
   const parameterRows = payload.parameters.map(([label, value]) => {
-    const labelLines = wrapMeasuredText(context, label, labelWidth, 26, 650)
+    const labelLines = wrapMeasuredText(context, label, labelWidth, 26, 'bold')
     const valueLines = wrapMeasuredText(context, value, valueWidth, 26, 500)
     const lineCount = Math.max(labelLines.length, valueLines.length)
     return { labelLines, valueLines, lineHeight: 36, height: (lineCount * 36) + 28 }
   })
-  const parameterTitleLines = wrapMeasuredText(context, '输入参数', CONTENT_WIDTH, 32, 650)
+  const parameterTitleLines = wrapMeasuredText(context, '输入参数', CONTENT_WIDTH, 32, 'bold')
   const parameterTitleHeight = (parameterTitleLines.length * 40) + 10
   const parameterCardHeight = parameterRows.reduce((total, row) => total + row.height, 0)
   layout.sections.push({
@@ -164,69 +159,100 @@ function buildCableReportLayout(context, payload) {
   })
   y += parameterTitleHeight + parameterCardHeight + 18
 
-  if (payload.warnings.length) {
-    const warningLines = payload.warnings.map((warning) => wrapMeasuredText(
-      context, '注意：' + warning, CONTENT_WIDTH - 48, 21, 500,
-    ))
-    const warningHeight = 24 + 24
-      + warningLines.reduce((total, lines) => total + (lines.length * 30) + 12, 0)
-      + 24
-    layout.sections.push({
-      type: 'warnings', y, height: warningHeight,
-      title: '工程复核条件', warningLines,
-    })
-    y += warningHeight + 18
-  }
-
   layout.height = Math.ceil(y + 28)
   return layout
 }
 
 function drawCableReport(context, payload, layout, theme = 'light') {
-  const colors = theme === 'dark' ? DARK_COLORS : COLORS
+  const colors = { ...plotColors(theme), ...WARNING[theme] }
   context.setFillStyle(colors.background)
   context.fillRect(0, 0, REPORT_WIDTH, layout.height)
 
   layout.sections.forEach((section) => {
-    if (section.type === 'title') {
-      drawLines(context, section.lines, SIDE_MARGIN, section.y + 30, section.lineHeight, 30, colors.text, 650)
-      return
-    }
-
-    if (section.type === 'main') {
-      roundedRect(context, SIDE_MARGIN, section.y, CARD_WIDTH, section.height, 22, colors.mint)
-      strokeRoundedRect(context, SIDE_MARGIN, section.y, CARD_WIDTH, section.height, 22, colors.mintBorder)
-      const center = REPORT_WIDTH / 2
-      let lineY = section.y + 26
-      drawLines(context, section.labelLines, center, lineY + 23, 32, 23, colors.accent, 650, 'center')
-      lineY += (section.labelLines.length * 32) + 10
-      drawLines(context, section.specLines, center, lineY + 72, 84, 72, colors.text, 700, 'center')
-      lineY += (section.specLines.length * 84) + 12
-      drawLines(context, section.descriptionLines, center, lineY + 22, 32, 22, colors.secondary, 400, 'center')
-      return
-    }
-
-    if (section.type === 'metrics') {
-      section.metrics.forEach((metric) => {
-        roundedRect(context, metric.x, section.y, metric.width, section.height, 22, colors.blue)
-        strokeRoundedRect(context, metric.x, section.y, metric.width, section.height, 22, colors.blueBorder)
-        const center = metric.x + (metric.width / 2)
-        let metricY = section.y + ((section.height - metric.contentHeight) / 2)
-        drawLines(context, metric.labelLines, center, metricY + 24, 32, 24, colors.secondary, 600, 'center')
-        metricY += (metric.labelLines.length * 32) + 10
-        drawLines(context, metric.valueLines, center, metricY + 30, 40, 30, colors.text, 650, 'center')
+    if (section.type === 'chart') {
+      const { chart, unit } = payload
+      const { y, height, size, unitSize, unitX, wrapUnit, plotTop, caption, factsY, columns } = section
+      resultCard(context, y, height, colors)
+      drawText(context, payload.primaryLabel, 66, y + 68, 32, colors.text, 'bold')
+      const specY = y + (unit ? 178 : 164)
+      drawLines(context, section.specLines, 66, specY, 76, size, colors.accent, 'bold')
+      if (unit) drawText(context, unit, wrapUnit ? 66 : unitX, specY + (wrapUnit ? 46 : 0), unitSize, colors.secondary, 500)
+      if (chart) {
+        const bottom = plotTop + 216
+        const px = percent => 142 + percent * 5.26
+        const py = percent => bottom - percent * 2.16
+        drawText(context, '单芯截面积 (mm²)', 66, plotTop - 56, 24, colors.secondary, 400)
+        chart.ticks.forEach(tick => {
+          strokePlot(context, [[142, py(tick.position)], [668, py(tick.position)]], colors.divider, 2)
+          drawText(context, tick.area, 126, py(tick.position) + 8, 22,
+            tick.active ? colors.accent : colors.secondary, tick.active ? 'bold' : 400, 'right')
+        })
+        const points = []
+        context.setFillStyle(colors.soft)
+        chart.steps.forEach(step => {
+          const left = px(step.left)
+          const right = px(step.left + step.width)
+          const top = py(step.height)
+          context.fillRect(left, top, right - left, bottom - top)
+          points.push([left, top - 2], [right, top - 2])
+        })
+        strokePlot(context, points, colors.accent, 4)
+        strokePlot(context, [[142, bottom], [668, bottom]], colors.tertiary, 2)
+        context.setLineDash([6, 4], 0)
+        strokePlot(context, [[px(chart.x), bottom], [px(chart.x), py(chart.y)]], colors.accent, 3)
+        context.setLineDash([], 0)
+        circle(context, px(chart.x), py(chart.y) - 2, 12, colors.accent)
+        if (chart.marker.length <= 10) drawText(context, chart.marker,
+          chart.labelAtStart ? 142 : px(chart.x) - 4, py(chart.labelY) - 26,
+          28, colors.accent, 'bold', chart.labelAtStart ? 'left' : 'right')
+        chart.axis.forEach(tick => drawText(context, tick.limit, px(tick.position), bottom + 34,
+          22, colors.secondary, 400, tick.position === 100 ? 'right' : 'center'))
+        drawText(context, payload.axisLabel, 684, bottom + 72, 24, colors.secondary, 400, 'right')
+        if (chart.truncated) drawText(context, '超过 ' + chart.steps[chart.steps.length - 1].limit + ' m 的室外规格需工程复核。',
+          66, bottom + 120, 26, colors.secondary, 400)
+        drawLines(context, caption, 66, bottom + 128 + (chart.truncated ? 44 : 0), 40, 28, colors.text, 400)
+      } else {
+        context.font = fontString(26, 'bold')
+        const chipWidth = context.measureText(payload.status).width + 34
+        roundedRect(context, 684 - chipWidth, y + 34, chipWidth, 48, 24, colors.chip)
+        strokeRoundedRect(context, 684 - chipWidth, y + 34, chipWidth, 48, 24, colors.chipBorder)
+        drawText(context, payload.status, 667, y + 68, 26, colors.chipText, 'bold', 'right')
+        drawLines(context, section.description, 66, specY + 56 + (wrapUnit ? 46 : 0) + (section.specLines.length - 1) * 76, 38, 26, colors.secondary, 400)
+        if (payload.area) drawText(context, '单芯截面积 ' + payload.area + ' mm²', 66, section.factsBottom - 38, 26, colors.secondary, 400)
+      }
+      strokePlot(context, [[66, factsY], [684, factsY]], colors.divider, 2)
+      columns.forEach(({ label, lines, suffix, x, offset }) => {
+        drawText(context, label, x, factsY + 54, 26, colors.secondary, 400)
+        drawLines(context, lines, x, factsY + 108, 48, 34, colors.text, 'bold')
+        if (suffix) drawText(context, suffix, x + offset, factsY + 108 + (lines.length - 1) * 48, 26, colors.secondary, 500)
       })
+      if (section.warningHeight) {
+        const cardY = section.factsBottom - 12
+        roundedRect(context, 66, cardY, 618, section.warningHeight, 32, colors.warning)
+        strokeRoundedRect(context, 66, cardY, 618, section.warningHeight, 32, colors.warningBorder)
+        drawText(context, '工程复核条件', 96, cardY + 54, 28, colors.warningText, 'bold')
+        let baseline = cardY + 102
+        section.warningLines.forEach(lines => {
+          drawLines(context, lines, 96, baseline, 36, 24, colors.warningText, 400)
+          baseline += lines.length * 36 + 14
+        })
+      }
+      return
+    }
+
+    if (section.type === 'notes') {
+      drawLines(context, section.lines, 66, section.y + 26, 38, 26, colors.secondary, 400)
       return
     }
 
     if (section.type === 'parameters') {
-      drawLines(context, section.titleLines, SIDE_MARGIN, section.y + 32, 40, 32, colors.text, 650)
-      roundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.card)
-      strokeRoundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.line)
+      drawLines(context, section.titleLines, SIDE_MARGIN, section.y + 32, 40, 32, colors.text, 'bold')
+      roundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.surface)
+      strokeRoundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.divider)
       let rowY = section.cardY
       section.parameterRows.forEach((row, index) => {
         drawLines(context, row.labelLines, section.labelX, rowY + 14 + 26,
-          row.lineHeight, 26, colors.secondary, 650)
+          row.lineHeight, 26, colors.secondary, 'bold')
         drawLines(context, row.valueLines, section.valueX, rowY + 14 + 26,
           row.lineHeight, 26, colors.text, 500)
         rowY += row.height
@@ -234,7 +260,7 @@ function drawCableReport(context, payload, layout, theme = 'light') {
           context.beginPath()
           context.moveTo(SIDE_MARGIN + 18, rowY)
           context.lineTo(SIDE_MARGIN + CARD_WIDTH - 18, rowY)
-          context.setStrokeStyle(colors.parameterLine)
+          context.setStrokeStyle(colors.divider)
           context.setLineWidth(1)
           context.stroke()
         }
@@ -242,20 +268,6 @@ function drawCableReport(context, payload, layout, theme = 'light') {
       return
     }
 
-    if (section.type === 'warnings') {
-      roundedRect(context, SIDE_MARGIN, section.y, CARD_WIDTH, section.height, 22, colors.warning)
-      strokeRoundedRect(context, SIDE_MARGIN, section.y, CARD_WIDTH, section.height, 22, colors.warningBorder)
-      const x = SIDE_MARGIN + CARD_PADDING
-      let lineY = section.y + 24
-      if (section.warningLines.length) {
-        drawLines(context, [section.title], x, lineY + 18, 22, 18, colors.warningText, 650)
-        lineY += 22 + 8
-        section.warningLines.forEach((lines) => {
-          drawLines(context, lines, x, lineY + 18, 30, 21, colors.warningText, 400)
-          lineY += (lines.length * 30) + 12
-        })
-      }
-    }
   })
 }
 
@@ -276,9 +288,10 @@ function createCableReportMethods() {
 
     finishResultReportGeneration(revision, changes = {}) {
       if (this.resultReportRevision !== revision) return
-      if (typeof wx.hideLoading === 'function') wx.hideLoading()
+      if (!this.data.cablePreviewState && typeof wx.hideLoading === 'function') wx.hideLoading()
       this.resultReportPendingSignature = ''
       const updates = { isGeneratingResultReport: false, ...changes }
+      if (this.data.cablePreviewState) updates.cablePreviewState = changes.resultReportPreviewVisible ? '' : 'error'
       if (changes.resultReportPreviewVisible) {
         cancelReportPreviewClose(this)
         updates.resultReportPreviewClosing = false
@@ -288,12 +301,33 @@ function createCableReportMethods() {
       })
     },
 
-    generateResultReportImage() {
-      if (typeof this.flushInputCalculation === 'function') this.flushInputCalculation()
+    prepareResultReport,
+
+    generateResultReportImage(event) {
+      const prepare = event?.prepare
+      if (event?.type === 'tap') {
+        if (!this.data.canUseResultActions || this.data.resultReportPreviewClosing) return
+        if (this.data.resultReportPreviewVisible) {
+          if (this.data.cablePreviewState !== 'error') return
+          this.setData({ cablePreviewState: 'loading' }, () => {
+            if (this.data.resultReportPreviewVisible && !this.data.resultReportPreviewClosing) this.generateResultReportImage()
+          })
+          return
+        }
+        vibrate('light')
+        openReportSheet(this, {
+          resultReportPreviewVisible: true, resultReportPreviewClosing: false, cablePreviewState: 'loading',
+        })
+        return
+      }
+      const inSheet = Boolean(this.data.cablePreviewState)
+      if (!prepare && typeof this.flushInputCalculation === 'function') this.flushInputCalculation()
       const record = this.getRecordPayload()
       const payload = buildCableReportPayload(this.data)
-      if (!payload || !record || this.data.inputPending || this.data.isGeneratingResultReport
-        || this.data.isCheckingResultReportCache) {
+      if (!payload || !record || this.data.inputPending
+        || (!prepare && (this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache))) {
+        if (prepare) return
+        if (inSheet) this.setData({ cablePreviewState: 'error' })
         if (!payload || !record) wx.showToast({ title: '暂无可生成的选型结果', icon: 'none' })
         return
       }
@@ -305,7 +339,7 @@ function createCableReportMethods() {
       const wasPreviewVisible = Boolean(this.data.resultReportPreviewVisible)
       cancelReportPreviewClose(this)
       this._reportPreviewLayoutRevision = (this._reportPreviewLayoutRevision || 0) + 1
-      if (this.data.resultReportImagePath && this.resultReportSignature === signature
+      if (!prepare && this.data.resultReportImagePath && this.resultReportSignature === signature
         && this._resultReportImageTheme === theme) {
         const cachedPath = this.data.resultReportImagePath
         const revision = (this.resultReportRevision || 0) + 1
@@ -313,7 +347,7 @@ function createCableReportMethods() {
         this._reportCacheCheckRevision = revision
         this.setData({
           isCheckingResultReportCache: true,
-          resultReportPreviewVisible: reopeningPreview,
+          resultReportPreviewVisible: inSheet || reopeningPreview,
           resultReportPreviewClosing: false,
         }, () => {
           const cacheCheckCurrent = () => !this._isUnloaded
@@ -337,7 +371,7 @@ function createCableReportMethods() {
             if (getResultImageTheme() !== theme) return retryWithCurrentTheme()
             this._reportCacheCheckRevision = 0
             cancelReportPreviewClose(this)
-            this.setData({ isCheckingResultReportCache: false, resultReportPreviewVisible: true, resultReportPreviewClosing: false }, () => {
+            this.setData({ isCheckingResultReportCache: false, cablePreviewState: '', resultReportPreviewVisible: true, resultReportPreviewClosing: false }, () => {
               if (!wasPreviewVisible && this.resultReportRevision === revision
                 && (this._inputRevision || 0) === inputRevision
                 && this.getResultReportSignature(this.getRecordPayload()) === signature
@@ -352,7 +386,7 @@ function createCableReportMethods() {
             this.setData({
               isCheckingResultReportCache: false,
               resultReportImagePath: '',
-              resultReportPreviewVisible: false,
+              resultReportPreviewVisible: inSheet,
               resultReportPreviewClosing: false,
             }, () => {
               if (!this._isUnloaded && this.resultReportRevision === revision
@@ -374,6 +408,8 @@ function createCableReportMethods() {
       }
       if (typeof wx.createCanvasContext !== 'function'
         || typeof wx.canvasToTempFilePath !== 'function') {
+        if (prepare) return
+        if (inSheet) this.setData({ cablePreviewState: 'error' })
         wx.showToast({ title: '当前微信版本暂不支持生成图片', icon: 'none' })
         return
       }
@@ -384,10 +420,25 @@ function createCableReportMethods() {
         measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
         layout = buildCableReportLayout(measureContext, payload)
       } catch (error) {
+        if (prepare) return
+        if (inSheet) this.setData({ cablePreviewState: 'error' })
         wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
         return
       }
 
+      const drawing = {
+        canvasId: REPORT_CANVAS_ID,
+        width: REPORT_WIDTH,
+        height: layout.height,
+        draw: (context) => {
+          const finishDrawing = startMeasurement('线材选型/结果图绘制')
+          drawCableReport(context, payload, layout, theme)
+          finishDrawing({ height: layout.height })
+        },
+        getExportOptions: () => getExportDimensions(layout.height),
+        startExportMeasurement: (dimensions) => startMeasurement('线材选型/结果图导出', dimensions),
+      }
+      if (prepare) return drawing
       const revision = (this.resultReportRevision || 0) + 1
       this.resultReportRevision = revision
       this.resultReportPendingSignature = signature
@@ -396,7 +447,7 @@ function createCableReportMethods() {
         resultReportCanvasWidth: REPORT_WIDTH,
         resultReportCanvasHeight: layout.height,
         isGeneratingResultReport: true,
-        resultReportPreviewVisible: false,
+        resultReportPreviewVisible: inSheet,
         resultReportPreviewClosing: false,
       }, () => {
         if (this.resultReportRevision !== revision) return
@@ -410,20 +461,11 @@ function createCableReportMethods() {
           this.finishResultReportGeneration(revision)
           return false
         }
-        if (typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
+        if (!inSheet && typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
         try {
           drawAndExportReport(this, {
-            canvasId: REPORT_CANVAS_ID,
+            ...drawing,
             isCurrent,
-            width: REPORT_WIDTH,
-            height: layout.height,
-            draw: (context) => {
-              const finishDrawing = startMeasurement('线材选型/结果图绘制')
-              drawCableReport(context, payload, layout, theme)
-              finishDrawing({ height: layout.height })
-            },
-            getExportOptions: () => getExportDimensions(layout.height),
-            startExportMeasurement: (dimensions) => startMeasurement('线材选型/结果图导出', dimensions),
             onSuccess: (tempFilePath) => {
               if (!isCurrent()) return
               this.resultReportSignature = signature
@@ -450,6 +492,7 @@ function createCableReportMethods() {
     },
 
     hideResultReportPreview() {
+      this._reportPreparation = null
       nativeImagePreview.cancel(this)
       cancelReportPreviewClose(this)
       this._reportPreviewLayoutRevision = (this._reportPreviewLayoutRevision || 0) + 1
@@ -458,6 +501,8 @@ function createCableReportMethods() {
         resultReportPreviewVisible: false,
         resultReportPreviewClosing: false,
         resultReportPreviewStyle: '',
+        cablePreviewState: '',
+        isGeneratingResultReport: false,
         isCheckingResultReportCache: false,
       }
     },
@@ -484,6 +529,11 @@ function createCableReportMethods() {
       if (!this.data.resultReportPreviewVisible
         || (this.data.resultReportPreviewClosing && immediate !== true)) return false
       nativeImagePreview.cancel(this)
+      this._reportPreparation = null
+      if (this.data.cablePreviewState) {
+        this.resultReportRevision = (this.resultReportRevision || 0) + 1
+        this.resultReportPendingSignature = ''
+      }
       if (immediate !== true && this._pageVisible && !this._isUnloaded && isPageContextCurrent(this)) vibrate('light')
       if (immediate === true || !this._pageVisible || this._isUnloaded) {
         this.setData(this.hideResultReportPreview())

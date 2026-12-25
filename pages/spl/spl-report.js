@@ -2,36 +2,33 @@ const {
   getExportDimensions,
   roundedRect,
   strokeRoundedRect,
+  drawText,
   fontString,
   wrapMeasuredText,
   drawLines,
 } = require('../../utils/report-drawing')
 
-const SPL_REPORT_DESIGN_VERSION = 'spl-report-v3'
+const { buildSplChart } = require('./spl-chart')
+const { plotColors, resultCard, strokePlot, circle } = require('../common/report-plot')
+const SPL_REPORT_DESIGN_VERSION = 'spl-report-v5'
 const REPORT_CANVAS_ID = 'resultReportCanvas'
 const REPORT_WIDTH = 750
 const SIDE_MARGIN = 44
 const CARD_WIDTH = REPORT_WIDTH - (SIDE_MARGIN * 2)
 const CARD_PADDING = 28
 const CONTENT_WIDTH = CARD_WIDTH - (CARD_PADDING * 2)
-const COLORS = {
-  background: '#f5f7f6',
-  mint: '#eaf7f5',
-  mintLine: '#c5e5de',
-  blue: '#eef6ff',
-  blueLine: '#d6e5f4',
-  white: '#ffffff',
-  text: '#1d1d1f',
-  accent: '#087f70',
-  secondary: '#5f6869',
-  line: '#d8e5e2',
-}
-const DARK_COLORS = {
-  background: '#111214', mint: '#18332f', mintLine: '#2c6257',
-  blue: '#1b2d3e', blueLine: '#38536d', white: '#1c1d20',
-  text: '#f2f3f5', accent: '#5bd0b9', secondary: '#c4c7cc',
-  line: '#3b3e42', rowLine: '#3b3e42',
-}
+// spl.wxss 中 .plot-area 的 380 × 84 SVG 控制点。
+const SPL_CURVE = [
+  [3.33, 3.67, 6.67, 6.49, 10, 8.93],
+  [13.33, 11.38, 16.67, 13.44, 20, 15.27],
+  [26.67, 18.94, 33.33, 21.76, 40, 24.2],
+  [46.67, 26.65, 53.33, 28.71, 60, 30.54],
+  [73.33, 34.21, 86.67, 37.03, 100, 39.47],
+  [113.33, 41.92, 126.67, 43.98, 140, 45.81],
+  [166.67, 49.48, 193.33, 52.3, 220, 54.75],
+  [246.67, 57.19, 273.33, 59.25, 300, 61.08],
+  [326.67, 62.92, 353.33, 64.53, 380, 66],
+]
 
 function buildSplReportPayload(state = {}) {
   const result = state.result
@@ -39,20 +36,7 @@ function buildSplReportPayload(state = {}) {
 
   return {
     title: '声压级估算',
-    primaryLabel: '当前距离理论声压级 · 自由场理论估算',
-    primaryValue: String(result.selectedSpl),
-    primaryUnit: 'dB SPL',
-    description: [
-      `${result.model} × ${result.speakerCount} 只`,
-      `${result.distanceMeters} m`,
-      result.summationModeShortLabel || result.summationMode,
-    ].filter(Boolean).join(' · '),
-    metrics: [
-      { label: '1 m 理论声压级', value: `${result.oneMeterSpl} dB SPL` },
-      { label: '总额定功率', value: `${result.totalRatedPower} W` },
-      { label: '灵敏度 @ 1W/1m', value: `${result.sensitivityDb} dB` },
-      { label: '本次叠加增益', value: `+${result.summationGainDb} dB` },
-    ],
+    result: { ...result, ...buildSplChart(result) },
     parameters: [
       ['音箱型号', result.model],
       ['音箱数量', `${result.speakerCount} 只`],
@@ -70,76 +54,33 @@ function buildSplReportSignature(record) {
 
 function buildSplReportLayout(context, payload) {
   const sections = []
-  let y = 42
+  let y = 16
 
-  const titleLines = wrapMeasuredText(context, payload.title, CARD_WIDTH, 30, 650)
-  sections.push({ type: 'title', y, lines: titleLines, lineHeight: 38 })
-  y += (titleLines.length * 38) + 24
-
-  const mainLabelLines = wrapMeasuredText(context, payload.primaryLabel, CONTENT_WIDTH - 48, 23, 650)
-  const descriptionLines = wrapMeasuredText(context, payload.description, CONTENT_WIDTH - 48, 22, 400)
-  const primaryValueSize = 72
-  const primaryLineHeight = 84
-  const primaryValueFont = `700 ${primaryValueSize}px Arial`
-  context.font = primaryValueFont
-  const primaryValueWidth = context.measureText(payload.primaryValue).width
-  context.font = fontString(24, 650)
-  const primaryUnitWidth = context.measureText(payload.primaryUnit).width
-  const mainHeight = 26 + (mainLabelLines.length * 32) + 10 + primaryLineHeight + 12
-    + (descriptionLines.length * 32) + 26
-  sections.push({
-    type: 'main',
-    y,
-    height: mainHeight,
-    labelLines: mainLabelLines,
-    descriptionLines,
-    primaryValueSize,
-    primaryLineHeight,
-    primaryValueFont,
-    primaryValueWidth,
-    primaryUnitWidth,
-  })
-  y += mainHeight + 18
-
-  const metricGap = 12
-  const metricWidth = (CONTENT_WIDTH - metricGap) / 2
-  const metrics = payload.metrics.map((metric, index) => {
-    const innerWidth = metricWidth - 36
-    const labelLines = wrapMeasuredText(context, metric.label, innerWidth, 24, 600)
-    const valueLines = wrapMeasuredText(context, metric.value, innerWidth, 30, 650)
-    const contentHeight = (labelLines.length * 32) + 10 + (valueLines.length * 40)
-    return {
-      ...metric,
-      x: SIDE_MARGIN + CARD_PADDING + ((index % 2) * (metricWidth + metricGap)),
-      row: Math.floor(index / 2),
-      width: metricWidth,
-      labelLines,
-      valueLines,
-      height: Math.max(144, contentHeight + 44),
-      contentHeight,
-    }
-  })
-  const metricRowHeights = [0, 1].map((row) => Math.max(
-    ...metrics.filter((metric) => metric.row === row).map((metric) => metric.height),
-  ))
-  let metricY = y
-  metrics.forEach((metric) => {
-    metric.y = metricY + metricRowHeights.slice(0, metric.row).reduce((total, height) => total + height + metricGap, 0)
-  })
-  const metricsHeight = metricRowHeights.reduce((total, height) => total + height, 0) + metricGap
-  sections.push({ type: 'metrics', metrics })
-  y += metricsHeight + 26
+  const { result } = payload
+  context.font = fontString(82, 'bold')
+  const unitX = 73 + context.measureText(String(result.selectedSpl)).width
+  context.font = fontString(30)
+  const available = 684 - unitX - context.measureText('dB SPL').width - 52
+  context.font = fontString(34, 'bold')
+  const distance = result.distanceMeters + ' m'
+  const width = context.measureText(distance).width
+  const lines = wrapMeasuredText(context, distance, 586, 34, 'bold')
+  const distanceY = y + 178 + (width > available ? 44 : 0)
+  const top = distanceY + 88 + (lines.length - 1) * 44 + (result.distanceMeters > 20 ? 46 : 0)
+  const height = top - y + 836 + (result.speakerCount > 1 ? 52 : 0)
+  sections.push({ type: 'curve', y, height, top, unitX, lines, width, distanceY })
+  y += height + 26
 
   const labelWidth = 228
   const columnGap = 16
   const valueWidth = CONTENT_WIDTH - 48 - labelWidth - columnGap
   const parameterRows = payload.parameters.map(([label, value]) => {
-    const labelLines = wrapMeasuredText(context, label, labelWidth, 26, 650)
+    const labelLines = wrapMeasuredText(context, label, labelWidth, 26, 'bold')
     const valueLines = wrapMeasuredText(context, value, valueWidth, 26, 500)
     const lineCount = Math.max(labelLines.length, valueLines.length)
     return { labelLines, valueLines, lineHeight: 36, height: (lineCount * 36) + 28 }
   })
-  const parameterTitleLines = wrapMeasuredText(context, '估算条件', CONTENT_WIDTH, 32, 650)
+  const parameterTitleLines = wrapMeasuredText(context, '估算条件 · 自由场理论估算', CONTENT_WIDTH, 32, 'bold')
   const parameterTitleHeight = (parameterTitleLines.length * 40) + 10
   const parameterCardHeight = parameterRows.reduce((total, row) => total + row.height, 0)
   sections.push({
@@ -155,10 +96,11 @@ function buildSplReportLayout(context, payload) {
   })
   y += parameterTitleHeight + parameterCardHeight + 18
 
-  const distanceTitleLines = wrapMeasuredText(context, '不同距离声压级', CONTENT_WIDTH, 32, 650)
+  const distanceTitleLines = wrapMeasuredText(context, '不同距离声压级', CONTENT_WIDTH, 32, 'bold')
   const distanceCellGap = 12
   const distanceCellWidth = (CONTENT_WIDTH - distanceCellGap) / 2
-  const distanceCellHeight = 84
+  const distanceCellHeight = 84 + (payload.distanceRows.some(row =>
+    wrapMeasuredText(context, `${row.distanceMeters} m`, distanceCellWidth - 36, 24, 'bold').length > 1) ? 32 : 0)
   const distanceRows = payload.distanceRows.map((row, index) => ({
     ...row,
     x: SIDE_MARGIN + CARD_PADDING + ((index % 2) * (distanceCellWidth + distanceCellGap)),
@@ -166,8 +108,8 @@ function buildSplReportLayout(context, payload) {
       + (distanceTitleLines.length * 40) + 10,
     width: distanceCellWidth,
     height: distanceCellHeight,
-    labelLines: wrapMeasuredText(context, `${row.distanceMeters} m`, distanceCellWidth - 36, 24, 600),
-    valueLines: wrapMeasuredText(context, `${row.spl} dB SPL`, distanceCellWidth - 36, 30, 650),
+    labelLines: wrapMeasuredText(context, `${row.distanceMeters} m`, distanceCellWidth - 36, 24, 'bold'),
+    valueLines: wrapMeasuredText(context, `${row.spl} dB SPL`, distanceCellWidth - 36, 30, 'bold'),
   }))
   const distanceGridHeight = Math.max(0,
     Math.ceil(distanceRows.length / 2) * (distanceCellHeight + 8) - 8)
@@ -190,61 +132,125 @@ function calculateSplReportHeight(payload, context) {
 
 function drawSplReport(context, payload, height, theme = 'light') {
   const layout = buildSplReportLayout(context, payload)
-  const colors = theme === 'dark' ? DARK_COLORS : COLORS
+  const colors = plotColors(theme)
   context.setFillStyle(colors.background)
   context.fillRect(0, 0, REPORT_WIDTH, height || layout.height)
 
   layout.sections.forEach((section) => {
-    if (section.type === 'title') {
-      drawLines(context, section.lines, SIDE_MARGIN, section.y + 30,
-        section.lineHeight, 30, colors.text, 650)
-      return
-    }
+    if (section.type === 'curve') {
+      const r = payload.result
+      const { top, unitX, lines, width, distanceY } = section
+      const dark = theme === 'dark'
+      const ink = dark ? '#70baff' : '#1176e0'
+      resultCard(context, section.y, top - section.y + 500, colors)
+      resultCard(context, top + 524, section.height - (top - section.y + 524), colors)
+      drawText(context, '理论声压级', 66, section.y + 68, 32, colors.text, 'bold')
+      drawText(context, r.selectedSpl, 66, section.y + 171, 82, colors.accent, 'bold')
+      drawText(context, 'dB SPL', unitX, section.y + 171, 30, colors.secondary, 400)
+      drawLines(context, lines, 684, distanceY, 44, 34, colors.accent, 'bold', 'right')
+      if (r.distanceMeters > 20) {
+        drawText(context, '当前距离超出图示范围（1–20 m）', 66, top - 62, 26, colors.secondary, 400)
+      } else {
+        const dot = 659 - Math.min(width, 586)
+        circle(context, dot, distanceY - 12, 13, 'rgba(0,122,255,.12)')
+        circle(context, dot, distanceY - 12, 7, colors.accent)
+      }
 
-    if (section.type === 'main') {
-      roundedRect(context, SIDE_MARGIN, section.y, CARD_WIDTH, section.height, 22, colors.mint)
-      strokeRoundedRect(context, SIDE_MARGIN, section.y, CARD_WIDTH, section.height, 22, colors.mintLine)
-      const center = REPORT_WIDTH / 2
-      let lineY = section.y + 26
-      drawLines(context, section.labelLines, center, lineY + 23, 32, 23, colors.accent, 650, 'center')
-      lineY += (section.labelLines.length * 32) + 10
+      const bottom = top + 158
+      const x = value => 102 + value * 546 / 380
+      const y = value => top + value * 127 / 66
+      const gradient = context.createLinearGradient(0, top, 0, bottom)
+      gradient.addColorStop(0, dark ? 'rgba(57,156,255,.32)' : 'rgba(0,122,255,.2)')
+      gradient.addColorStop(1, dark ? 'rgba(57,156,255,.025)' : 'rgba(0,122,255,.025)')
+      for (const fill of [true, false]) {
+        context.beginPath()
+        context.moveTo(x(0), top)
+        for (const [a, b, c, d, e, f] of SPL_CURVE) {
+          context.bezierCurveTo(x(a), y(b), x(c), y(d), x(e), y(f))
+        }
+        if (fill) {
+          context.lineTo(x(380), bottom)
+          context.lineTo(x(0), bottom)
+          context.closePath()
+          context.setFillStyle(gradient)
+          context.fill()
+        } else {
+          context.setStrokeStyle(ink)
+          context.setLineWidth(4.8)
+          context.stroke()
+        }
+      }
+      strokePlot(context, [[102, bottom], [648, bottom]], colors.divider, 2)
+      // 当前测点与页面一样压在普通点的上层。
+      for (const point of [...r.plotPoints].sort((a, b) => Number(a.isSelected) - Number(b.isSelected))) {
+        const { distanceMeters: d, standard, isSelected: active } = point
+        const px = 102 + point.x * 5.46
+        const py = y(point.y * 0.66)
+        const stemX = d === 1 ? px - 6 : px
+        if ((standard || d >= 4.5) && (d !== 1 || active)) {
+          const start = py + (d === 1 ? 110 : d === 2 ? 72 : 4)
+          if (active) context.setLineDash([6, 6], 0)
+          strokePlot(context, [[stemX, start], [stemX, bottom]], active ? colors.accent : colors.divider, 2)
+          if (active) context.setLineDash([], 0)
+        }
+        if (d === 2) strokePlot(context, [[px, py + 14], [px, py + 32]], active ? colors.accent : colors.divider, 2)
+        if (active) {
+          const radius = r.hasCustomPoint ? 13 : 12
+          circle(context, px, py, radius + 8, dark ? 'rgba(113,186,255,.24)' : 'rgba(0,122,255,.16)')
+          circle(context, px, py, radius, colors.surface)
+          circle(context, px, py, radius - 4, colors.accent)
+        } else {
+          circle(context, px, py, 7, ink)
+          circle(context, px, py, 3.4, colors.surface)
+        }
+        if (standard) {
+          const offset = d === 2 ? 64 : d === 4 ? -24 : r.hasCustomPoint && d >= 8 ? -28 : -20
+          drawText(context, point.spl, px + (d === 4 ? 12 : 0), py + offset,
+            active ? 28 : 26, active ? colors.accent : colors.text, active ? 'bold' : 500, 'center')
+        }
+        if (point.showTick) drawText(context, d + (d === 20 ? ' m' : ''), px - (d === 1 || d === 20 ? 4 : 0),
+          bottom + 38, active ? 28 : 26, active ? colors.accent : colors.secondary, active ? 'bold' : 400, 'center')
+      }
 
-      const valueX = center - ((section.primaryValueWidth + section.primaryUnitWidth + 12) / 2)
-      context.font = section.primaryValueFont
-      context.setFillStyle(colors.text)
-      context.setTextAlign('left')
-      context.fillText(payload.primaryValue, valueX, lineY + section.primaryValueSize)
-      drawLines(context, [payload.primaryUnit], valueX + section.primaryValueWidth + 12, lineY + section.primaryValueSize,
-        32, 24, colors.secondary, 650)
-      lineY += section.primaryLineHeight + 12
-      drawLines(context, section.descriptionLines, center, lineY + 22, 32, 22,
-        colors.secondary, 400, 'center')
-      return
-    }
-
-    if (section.type === 'metrics') {
-      section.metrics.forEach((metric) => {
-        roundedRect(context, metric.x, metric.y, metric.width, metric.height, 22, colors.blue)
-        strokeRoundedRect(context, metric.x, metric.y, metric.width, metric.height, 22, colors.blueLine)
-        const center = metric.x + (metric.width / 2)
-        let metricY = metric.y + ((metric.height - metric.contentHeight) / 2)
-        drawLines(context, metric.labelLines, center, metricY + 24, 32, 24,
-          colors.secondary, 600, 'center')
-        metricY += (metric.labelLines.length * 32) + 10
-        drawLines(context, metric.valueLines, center, metricY + 30, 40, 30,
-          colors.text, 650, 'center')
+      const facts = bottom + 72
+      for (const y of [facts, facts + 134, facts + 516]) strokePlot(context, [[66, y], [684, y]], colors.divider, 2)
+      const columns = [
+        ['总额定功率', r.totalRatedPower + ' W', '听感', r.humanReference.level, '约 60 dB', '日常交谈'],
+        ['灵敏度 (1 W/1 m)', r.sensitivityDb + ' dB', '会议参考', r.meetingReference.level, '约 80 dB', '明显偏响'],
+        ['叠加增益', '+' + r.summationGainDb + ' dB', '', '', '约 100 dB', '高声压扩声'],
+      ]
+      columns.forEach(([label, value, caption, reference, level, scene], index) => {
+        const left = [66, 375, 684][index]
+        const align = ['left', 'center', 'right'][index]
+        drawText(context, label, left, facts + 52, 26, colors.secondary, 400, align)
+        drawText(context, value, left, facts + 98, 32, colors.text, 'bold', align)
+        if (caption) {
+          drawText(context, caption, left, facts + 186, 26, colors.secondary, 400, align)
+          drawText(context, reference, left, facts + 232, 32, colors.text, 'bold', align)
+        }
+        drawText(context, level, left, facts + 438, 28, colors.text, 'bold', align)
+        drawText(context, scene, left, facts + 480, 26, colors.secondary, 400, align)
       })
+      drawText(context, '听感类比', 66, facts + 382, 28, colors.secondary, 400)
+      drawText(context, r.soundScene, 684, facts + 382, 28, colors.text, 400, 'right')
+      drawText(context, '会议门槛', 66, facts + 566, 28, colors.secondary, 400)
+      drawText(context, '一级 ≥ 98 dB · 二级 ≥ 95 dB', 684, facts + 566, 28, colors.text, 400, 'right')
+      if (r.speakerCount > 1) {
+        drawText(context, '单只 ' + r.singleSelectedSpl + ' dB SPL', 66, facts + 618, 28, colors.secondary, 400)
+        drawText(context, '数量翻倍约增 ' + (r.summationMode === 'coherent' ? 6 : 3) + ' dB',
+          684, facts + 618, 28, colors.text, 400, 'right')
+      }
       return
     }
 
     if (section.type === 'parameters') {
-      drawLines(context, section.titleLines, SIDE_MARGIN, section.y + 32, 40, 32, colors.text, 650)
-      roundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.white)
-      strokeRoundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.line)
+      drawLines(context, section.titleLines, SIDE_MARGIN, section.y + 32, 40, 32, colors.text, 'bold')
+      roundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.surface)
+      strokeRoundedRect(context, SIDE_MARGIN, section.cardY, CARD_WIDTH, section.cardHeight, 22, colors.divider)
       let rowY = section.cardY
       section.parameterRows.forEach((row, index) => {
         drawLines(context, row.labelLines, section.labelX, rowY + 14 + 26,
-          row.lineHeight, 26, colors.secondary, 650)
+          row.lineHeight, 26, colors.secondary, 'bold')
         drawLines(context, row.valueLines, section.valueX, rowY + 14 + 26,
           row.lineHeight, 26, colors.text, 500)
         rowY += row.height
@@ -252,7 +258,7 @@ function drawSplReport(context, payload, height, theme = 'light') {
           context.beginPath()
           context.moveTo(SIDE_MARGIN + 18, rowY)
           context.lineTo(SIDE_MARGIN + CARD_WIDTH - 18, rowY)
-          context.setStrokeStyle(theme === 'dark' ? colors.rowLine : '#e4e8e8')
+          context.setStrokeStyle(colors.divider)
           context.setLineWidth(1)
           context.stroke()
         }
@@ -261,17 +267,17 @@ function drawSplReport(context, payload, height, theme = 'light') {
     }
 
     if (section.type === 'distances') {
-      drawLines(context, section.titleLines, SIDE_MARGIN, section.y + 32, 40, 32, colors.text, 650)
+      drawLines(context, section.titleLines, SIDE_MARGIN, section.y + 32, 40, 32, colors.text, 'bold')
       section.rows.forEach((row) => {
-        const fill = row.isSelected ? colors.mint : colors.white
-        const stroke = row.isSelected ? colors.mintLine : colors.line
+        const fill = row.isSelected ? colors.soft : colors.surface
+        const stroke = row.isSelected ? colors.accent : colors.divider
         roundedRect(context, row.x, row.y, row.width, row.height, 22, fill)
         strokeRoundedRect(context, row.x, row.y, row.width, row.height, 22, stroke)
         const center = row.x + (row.width / 2)
         drawLines(context, row.labelLines, center, row.y + 30, 32, 24,
-          colors.secondary, 600, 'center')
-        drawLines(context, row.valueLines, center, row.y + 66, 40, 30,
-          row.isSelected ? colors.accent : colors.text, 650, 'center')
+          colors.secondary, 'bold', 'center')
+        drawLines(context, row.valueLines, center, row.y + row.height - 18, 40, 30,
+          row.isSelected ? colors.accent : colors.text, 'bold', 'center')
       })
     }
   })

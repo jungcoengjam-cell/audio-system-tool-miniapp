@@ -195,23 +195,23 @@ function getReportLightingOverviewMetrics(width, height) {
   }
 }
 
-function reportLightingTextRect(text, x, y, fontSize, align = 'left') {
+function reportLightingTextRect(text, x, y, fontSize, align = 'left', padding = 3) {
   const measuredWidth = estimateExportTextWidth(text, fontSize) + 4
   const left = align === 'right' ? x - measuredWidth : align === 'center' ? x - measuredWidth / 2 : x
   return {
     left: left - 3,
     right: left + measuredWidth + 3,
-    top: y - fontSize * .96 - 3,
-    bottom: y + fontSize * .32 + 3,
+    top: y - fontSize * .96 - padding,
+    bottom: y + fontSize * .32 + padding,
   }
 }
 
-function reportLightingRectsOverlap(a, b) {
-  return a.left < b.right + 3 && a.right + 3 > b.left
-    && a.top < b.bottom + 3 && a.bottom + 3 > b.top
+function reportLightingRectsOverlap(a, b, gap = 3) {
+  return a.left < b.right + gap && a.right + gap > b.left
+    && a.top < b.bottom + gap && a.bottom + gap > b.top
 }
 
-function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, height) {
+function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, height, detailLabels) {
   const decorations = []
   const fixedObstacles = []
   const markers = collectReportLightingClusters(snapshot, geometry, view).map((cluster) => ({
@@ -223,12 +223,16 @@ function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, hei
   const addText = (text, candidates, fontSize, color, avoidMarkers = true) => {
     const choices = candidates.map((candidate) => ({
       ...candidate,
-      rect: reportLightingTextRect(text, candidate.x, candidate.y, fontSize, candidate.align || 'left'),
+      rect: reportLightingTextRect(text, candidate.x, candidate.y, fontSize, candidate.align, candidate.padding),
     }))
-    const score = (choice) => fixedObstacles.filter((rect) => reportLightingRectsOverlap(choice.rect, rect)).length
-      + (avoidMarkers ? markers.filter((rect) => reportLightingRectsOverlap(choice.rect, rect)).length : 0)
-    const selected = choices.find((choice) => score(choice) === 0)
-      || choices.sort((a, b) => score(a) - score(b))[0]
+    const score = ({ rect, labelGap }) => {
+      if (detailLabels && avoidMarkers && (rect.left < 0 || rect.right > plotWidth || rect.top < 0 || rect.bottom > height)) return Infinity
+      return fixedObstacles.filter(other => reportLightingRectsOverlap(rect, other)).length
+        + (avoidMarkers ? markers.filter(other => reportLightingRectsOverlap(rect, other)).length : 0)
+        + (detailLabels && avoidMarkers ? detailLabels.filter(label => reportLightingRectsOverlap(label, rect, labelGap)).length : 0)
+    }
+    const selected = choices.find(choice => score(choice) === 0)
+      || ((!detailLabels || !snapshot.detailIndex) && choices.sort((a, b) => score(a) - score(b))[0])
     if (!selected) return null
     const item = { text, x: selected.x, y: selected.y, align: selected.align || 'left', fontSize, color }
     decorations.push(item)
@@ -236,7 +240,8 @@ function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, hei
     return item
   }
 
-  addText(`舞台俯视图 · ${geometry.apronLabel.text}朝观众区`, [{ x: 0, y: 36, align: 'left' }], 13, '#283a56', false)
+  const headingY = detailLabels && geometry.apronDirection === 'top' ? 18 : 36
+  addText(`舞台俯视图 · ${geometry.apronLabel.text}朝观众区`, [{ x: 0, y: headingY, align: 'left' }], 13, '#283a56', false)
 
   const stage = geometry.stage
   const scale = Number.isFinite(view.s) && view.s > 0 ? view.s : 1
@@ -249,30 +254,33 @@ function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, hei
   const depthLabelX = Math.max(28, Math.min(plotWidth - 12,
     stageScreenPoint({ x: stage.left - 36, y: stage.top + stage.height / 2 }, view).x))
   const depthLabelPoint = stageScreenPoint({ x: stage.left - 36, y: stage.top + stage.height / 2 }, view)
-  const depthTextX = Math.max(depthLabelX, depthLabelPoint.x)
+  const depthTextX = detailLabels && geometry.apronDirection === 'left'
+    ? origin.x - 28 * scale + estimateExportTextWidth(`${geometry.depthMeters} m`, 16) / 2
+    : Math.max(depthLabelX, depthLabelPoint.x)
   fixedObstacles.push(reportLightingTextRect(`${geometry.depthMeters} m`,
     depthTextX, depthLabelPoint.y, 16, 'right'))
 
   const frontRods = (geometry.rods || []).filter((rod) => rod.type === 'front')
   frontRods.forEach((rod) => {
     const horizontal = Math.abs(rod.x2 - rod.x1) >= Math.abs(rod.y2 - rod.y1)
+    const { x: startX, y: startY } = stageScreenPoint({ x: rod.x1, y: rod.y1 }, detailLabels ? view : {})
     if (horizontal) {
-      const labelX = Math.max(8, rod.x1 - 4)
-      const labelName = addText(rod.label, [{ x: labelX, y: rod.y1 - 38, align: 'right' }], 10, '#7b35df')
-      const labelDistance = addText(`${rod.distance} m`, [{ x: labelX, y: rod.y1 - 20, align: 'right' }], 9, '#7b35df')
+      const labelX = Math.max(8, startX - 4)
+      const labelName = addText(rod.label, [{ x: labelX, y: startY - 38, align: 'right' }], 10, '#7b35df')
+      const labelDistance = addText(`${rod.distance} m`, [{ x: labelX, y: startY - 20, align: 'right' }], 9, '#7b35df')
       if (labelName && labelDistance) {
         decorations.push({
           type: 'leader', color: '#8a2bff',
-          x1: rod.x1, y1: rod.y1 - 1, x2: rod.x1, y2: rod.y1 - 12,
-          x3: labelX, y3: rod.y1 - 12,
+          x1: startX, y1: startY - 1, x2: startX, y2: startY - 12,
+          x3: labelX, y3: startY - 12,
         })
       }
       return
     }
     const align = geometry.apronDirection === 'left' ? 'right' : 'left'
-    const x = geometry.apronDirection === 'left' ? rod.x1 - 4 : rod.x1 + 4
-    addText(rod.label, [{ x, y: stage.top + 16, align }], 10, '#7b35df')
-    addText(`${rod.distance} m`, [{ x, y: stage.top + 29, align }], 9, '#7b35df')
+    const x = geometry.apronDirection === 'left' ? startX - 4 : startX + 4
+    addText(rod.label, [{ x, y: startY + 16, align }], 10, '#7b35df')
+    addText(`${rod.distance} m`, [{ x, y: startY + 29, align }], 9, '#7b35df')
   })
 
   const rodCounts = snapshot.rodFixtureCounts || {}
@@ -281,7 +289,17 @@ function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, hei
     const horizontal = Math.abs(rod.x2 - rod.x1) >= Math.abs(rod.y2 - rod.y1)
     const point = stageScreenPoint({ x: horizontal ? rod.x1 + 8 : rod.x1 + 10,
       y: horizontal ? rod.y1 - 9 : rod.y1 + 13 }, view)
-    addText(`${rod.label} · ${count} 台`, [point], 10, '#6f8095')
+    const candidates = [point]
+    if (detailLabels) {
+      const start = stageScreenPoint({ x: rod.x1, y: rod.y1 }, view)
+      if (horizontal) {
+        candidates.unshift({ x: start.x + 8, y: start.y - 16 }, { x: start.x + 8, y: start.y + 26 })
+      } else {
+        candidates.unshift(...['center', 'left', 'right'].map(align => ({ x: start.x, y: start.y - 10, align })),
+          { x: start.x, y: start.y - 50, align: 'center' })
+      }
+    }
+    addText(`${rod.label} · ${count} 台`, candidates, 10, '#6f8095')
   })
 
   const apronCandidates = geometry.apronDirection === 'bottom'
@@ -294,9 +312,15 @@ function buildReportLightingDecorations(snapshot, geometry, view, plotWidth, hei
       : geometry.apronDirection === 'left'
         ? [.25, .5, .75].map((ratio) => ({ x: stage.left + 24, y: stage.top + stage.height * ratio, align: 'left' }))
         : [.25, .5, .75].map((ratio) => ({ x: stage.left + stage.width - 24, y: stage.top + stage.height * ratio, align: 'right' }))
-  addText('台口', apronCandidates, 11, '#3f6f9e')
+  const apronLabels = detailLabels
+    ? apronCandidates.map(p => ({ ...stageScreenPoint(p, view), align: p.align })) : apronCandidates
+  if (detailLabels && (geometry.apronDirection === 'left' || geometry.apronDirection === 'right')) {
+    apronLabels.unshift({ ...apronLabels[1], y: apronLabels[1].y + 3.5, padding: 0, labelGap: 2 })
+  }
+  addText('台口', apronLabels, 11, '#3f6f9e')
 
   const audience = stageScreenPoint(geometry.audience, view)
+  if (detailLabels && !snapshot.detailIndex) audience.x = Math.max(28, Math.min(plotWidth - 28, audience.x))
   addText('观众区', [
     { x: audience.x, y: audience.y, align: 'center' },
     { x: audience.x - 72, y: audience.y + 15, align: 'center' },
@@ -347,8 +371,14 @@ function planReportLightingOverview(snapshot = {}, options = {}) {
     decorations: decorationLayout.decorations, fixedObstacles: decorationLayout.fixedObstacles }
 }
 
-function reportOverviewText(ctx, text, x, y, width, fontSize, color, weight = 400) {
-  const lines = wrapExportText(text, width, fontSize).slice(0, 3)
+function reportOverviewText(ctx, text, x, y, width, fontSize, color) {
+  const lines = []
+  for (const segment of text.split(' · ')) {
+    const joined = lines.length ? lines[lines.length - 1] + ' · ' + segment : ''
+    if (joined && estimateExportTextWidth(joined, fontSize) <= width) lines[lines.length - 1] = joined
+    else lines.push(...wrapExportText(segment, width, fontSize))
+  }
+  lines.splice(3)
   ctx.setFillStyle(color)
   ctx.setFontSize(fontSize)
   lines.forEach((line, index) => ctx.fillText(line, x, y + index * (fontSize + 3)))
@@ -453,6 +483,8 @@ function renderReportLightingOverview(ctx, snapshot = {}, options = {}) {
   const geometry = createStageGeometry(layout, plotWidth, height)
   const view = options.view || snapshot.view || { s: 1, x: 0, y: 0 }
   const plan = planReportLightingOverview(snapshot, { width, height, plotWidth, geometry, view })
+  // Project decoration anchors after pagination so the indexed lamp labels stay fixed.
+  const decorationLayout = buildReportLightingDecorations(snapshot, geometry, view, plotWidth, height, plan.placements)
   const clusters = plan.clusters
   const representatives = clusters.map((cluster) => ({
     ...cluster.representative,
@@ -465,15 +497,7 @@ function renderReportLightingOverview(ctx, snapshot = {}, options = {}) {
     layout: { ...layout, positionsById },
     fixtures: representatives,
     geometry,
-    theme: {
-      ...getCanvasTheme('light'),
-      stage: '#f7f9fc',
-      border: '#c7d1df',
-      rail: '#8997a8',
-      secondary: '#728197',
-      accent: '#7188a4',
-      text: '#34445a',
-    },
+    theme: { ...getCanvasTheme('light'), text: '#34445a' },
   }
   ctx.save()
   try {
@@ -483,28 +507,25 @@ function renderReportLightingOverview(ctx, snapshot = {}, options = {}) {
     ctx.save()
     try {
       ctx.translate(metrics.chartX, 0)
+      ctx.beginPath()
+      ctx.rect(0, 0, plotWidth, height)
+      ctx.clip()
       renderStageDiagram(ctx, drawSnapshot, {
-      view,
-      background: '#ffffff',
-      backgroundWidth: plotWidth,
-      backgroundHeight: height,
-      gridViewport: { x: 0, y: 0, width: plotWidth, height },
-      frontRodColor: '#8a2bff',
-      emptyRodColor: '#8997a8',
-      emptyRodDash: [5, 4],
-      hideGrid: true,
-      hideApronLabel: true,
-      hideFrontDistance: true,
-      hideAudienceLabel: true,
-      hideRodLabels: true,
-      reportLabels: true,
-      forceAllAddresses: true,
-      addressLabelFontSize: 12,
-      fixedReportFixtureSize: true,
-      fixtureSizeScale: Number(options.fixtureSizeScale) > 0 ? Number(options.fixtureSizeScale) : 1,
-      exportMode: true,
+        view,
+        background: '#ffffff',
+        backgroundWidth: plotWidth,
+        backgroundHeight: height,
+        emptyRodDash: [5, 4],
+        hideGrid: true,
+        hideApronLabel: true,
+        hideFrontDistance: true,
+        hideAudienceLabel: true,
+        hideRodLabels: true,
+        reportLabels: true,
+        reportObstacles: [...decorationLayout.fixedObstacles, ...plan.placements],
+        exportMode: true,
       })
-      plan.decorations.forEach((item) => {
+      decorationLayout.decorations.forEach((item) => {
         if (item.type === 'leader') {
           ctx.beginPath()
           ctx.setStrokeStyle(item.color)
@@ -551,7 +572,6 @@ function renderReportLightingOverview(ctx, snapshot = {}, options = {}) {
     } finally {
       ctx.restore()
     }
-    ctx.restore()
     drawReportLightingOverviewSidebar(ctx, snapshot, metrics)
     ctx.setTextAlign('left')
   } finally {

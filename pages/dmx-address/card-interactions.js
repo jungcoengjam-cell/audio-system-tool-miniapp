@@ -11,7 +11,7 @@ function isGestureIgnored(event) {
     || ['input', 'picker', 'textarea', 'scroll-view'].includes(tagName)
 }
 
-function floatingFrameStyle({ targetLeft, targetTop, targetWidth, cardHeight }, origin, guideCenter) {
+function floatingFrameStyle({ targetLeft, targetTop, targetWidth, cardHeight }, origin, guideCenter, opening = false) {
   const frame = `left:${targetLeft}px;top:${targetTop}px;width:${targetWidth}px;height:${cardHeight}px;`
   if (!origin) return frame
   const dx = origin.left - targetLeft + (origin.width - targetWidth) / 2
@@ -21,143 +21,34 @@ function floatingFrameStyle({ targetLeft, targetTop, targetWidth, cardHeight }, 
     return frame + `--flight:translate(${dx}px,${dy}px) scale(${origin.width / targetWidth});`
   }
   const dy = origin.top - targetTop + (origin.height - cardHeight) / 2
-  return frame + `--flight:translate(${dx}px,${dy}px) scale(${origin.width / targetWidth},${origin.height / cardHeight});--content-opacity:0;`
+  const transform = `translate(${dx}px,${dy}px) scale(${origin.width / targetWidth},${origin.height / cardHeight})`
+  return opening ? frame + `--open-flight:${transform};` : frame + `--flight:${transform};--content-opacity:0;`
+}
+
+function initialFloatingChipLimit(cardHeight, chipCount) {
+  return Math.min(chipCount, (Math.ceil(cardHeight / 70) + 2) * 4)
 }
 
 function createDmxCardInteractionMethods(runtime) {
   const { Date, setTimeout, clearTimeout, wx } = runtime
   return {
-    onGroupTouchStart(event) {
-      if (event.touches?.length > 1) {
-        if (this._groupTouchStart) this.onGroupTouchCancel()
-        this._suppressFloatingOpenUntil = Date.now() + 550
-        return
-      }
-      if (!this._pageAlive || !this._pageVisible || isGestureIgnored(event)) {
-        this._groupTouchStart = null
-        return
-      }
-      const point = event.touches?.[0] || event.changedTouches?.[0] || {}
-      const index = Number(event.currentTarget?.dataset?.index)
-      const group = this.data.groupCards[index]
-      if (!Number.isInteger(index) || !group) return
-      const token = ++this._touchGestureToken
-      this._groupTouchStart = {
-        token,
-        index,
-        x: Number(point.clientX ?? point.pageX ?? 0),
-        y: Number(point.clientY ?? point.pageY ?? 0),
-        startOffset: this.data.swipedGroupIndex === index ? -76 : 0,
-        startOpenIndex: this.data.swipedGroupIndex,
-        axis: 'pending',
-        moved: false,
-        contextId: this._contextId,
-        revision: this._workspaceRevision,
-        groupId: group._lightingGroupId,
-      }
-    },
-    onGroupTouchMove(event) {
-      const gesture = this._groupTouchStart
-      if (event.touches?.length > 1) {
-        if (gesture) this.onGroupTouchCancel()
-        this._suppressFloatingOpenUntil = Date.now() + 550
-        return
-      }
-      if (!gesture || gesture.token !== this._touchGestureToken || !this._pageAlive || !this._pageVisible) return
-      const activeGroup = this.data.groups[gesture.index]
-      if (gesture.contextId !== this._contextId || gesture.revision !== this._workspaceRevision
-        || !activeGroup || activeGroup._lightingGroupId !== gesture.groupId) {
-        this.resetTouchGestures(true)
-        return
-      }
-      const point = event.touches?.[0] || event.changedTouches?.[0] || {}
-      const dx = Number(point.clientX ?? point.pageX ?? gesture.x) - gesture.x
-      const dy = Number(point.clientY ?? point.pageY ?? gesture.y) - gesture.y
-      const absX = Math.abs(dx)
-      const absY = Math.abs(dy)
-      if (gesture.axis === 'pending') {
-        if (Math.max(absX, absY) < 7) return
-        if (absY >= absX * 1.2) {
-          gesture.axis = 'vertical'
-          return
-        }
-        if (absX < absY * 1.2) return
-        gesture.axis = 'horizontal'
-      }
-      if (gesture.axis !== 'horizontal') return
-      gesture.moved = true
-      this._suppressFloatingOpenUntil = Date.now() + 550
-      const offset = Math.max(-76, Math.min(0, gesture.startOffset + dx))
-      this.setData({
-        swipeDragIndex: gesture.index,
-        swipeDragOffset: offset,
-        swipeDragging: true,
-        swipedGroupIndex: -1,
-      })
-    },
-    onGroupTouchEnd(event) {
-      if ((event.touches?.length || 0) > 0 || (event.changedTouches?.length || 0) > 1) {
-        if (this._groupTouchStart) this.onGroupTouchCancel()
-        this._suppressFloatingOpenUntil = Date.now() + 550
-        return
-      }
-      const start = this._groupTouchStart
-      this._groupTouchStart = null
-      this._touchGestureToken += 1
-      if (!start || !this._pageAlive || !this._pageVisible) return
-      const activeGroup = this.data.groups[start.index]
-      if (start.contextId !== this._contextId || start.revision !== this._workspaceRevision
-        || !activeGroup || activeGroup._lightingGroupId !== start.groupId) {
-        this.resetTouchGestures(true)
-        return
-      }
-      const point = event.changedTouches?.[0] || event.touches?.[0] || {}
-      const dx = Number(point.clientX ?? point.pageX ?? start.x) - start.x
-      const dy = Number(point.clientY ?? point.pageY ?? start.y) - start.y
-      if (start.axis === 'pending' && Math.max(Math.abs(dx), Math.abs(dy)) >= 7) {
-        start.axis = Math.abs(dx) >= Math.abs(dy) * 1.2 ? 'horizontal' : 'vertical'
-      }
-      if (start.axis !== 'horizontal') return
-      this._suppressFloatingOpenUntil = Date.now() + 550
-      const offset = Math.max(-76, Math.min(0, start.startOffset + dx))
-      this.setData({
-        swipedGroupIndex: offset <= -38 ? start.index : -1,
-        swipeDragIndex: -1,
-        swipeDragOffset: 0,
-        swipeDragging: false,
-      })
-    },
-    onGroupTouchCancel() {
-      const start = this._groupTouchStart
-      this._groupTouchStart = null
-      this._touchGestureToken += 1
-      if (!start) return
-      if (start.moved) this._suppressFloatingOpenUntil = Date.now() + 550
-      this.setData({
-        swipedGroupIndex: start.startOpenIndex,
-        swipeDragIndex: -1,
-        swipeDragOffset: 0,
-        swipeDragging: false,
-      })
-    },
-    resetTouchGestures(closeSwipeRows = false, options = {}) {
-      const activeGesture = this._groupTouchStart || this._floatingTouchStart
+    resetTouchGestures(options = {}) {
+      const activeGesture = this._floatingTouchStart
       this._touchGestureToken = (Number(this._touchGestureToken) || 0) + 1
-      this._groupTouchStart = null
       this._floatingTouchStart = null
       if (activeGesture?.moved) this._suppressFloatingOpenUntil = Date.now() + 550
       const patch = {
-        swipeDragIndex: -1,
-        swipeDragOffset: 0,
-        swipeDragging: false,
         floatingSwipeOffset: 0,
         floatingSwipeDragging: false,
-        ...(closeSwipeRows ? { swipedGroupIndex: -1 } : {}),
       }
       if (options.submit !== false) this.setData(patch)
       return patch
     },
     openFloatingCard(event) {
+      if (this.data.selecting) {
+        this.toggleGroupSelection(event)
+        return
+      }
       if (!this._pageAlive || !this._pageVisible || this._floatingClosing) return
       if (Date.now() < (Number(this._suppressFloatingOpenUntil) || 0)) return
       const index = Number(event.currentTarget.dataset.index)
@@ -186,16 +77,8 @@ function createDmxCardInteractionMethods(runtime) {
           floatingClosing: false,
           floatingSwipeOffset: 0,
           floatingSwipeDragging: false,
-          floatingStyle: floatingFrameStyle(frame, origin),
-        }, () => {
-          if (!this._pageAlive || !this._pageVisible || transitionId !== this._floatingTransitionId) return
-          const timer = setTimeout(() => {
-            if (this._floatingTransitionTimer !== timer) return
-            this._floatingTransitionTimer = null
-            if (!this._pageAlive || !this._pageVisible || transitionId !== this._floatingTransitionId) return
-            this.setData({ floatingStyle: floatingFrameStyle(frame) })
-          }, 20)
-          this._floatingTransitionTimer = timer
+          floatingChipLimit: initialFloatingChipLimit(cardHeight, group.fixtureChips.length),
+          floatingStyle: floatingFrameStyle(frame, origin, null, true),
         })
       }
       if (!query) return openAt()
@@ -224,10 +107,18 @@ function createDmxCardInteractionMethods(runtime) {
           width: Number(measured.width) || frame.targetWidth,
           height: Number(measured.height) || frame.cardHeight,
         }
-        this.setData({ floatingStyle: floatingFrameStyle(frame) })
+        const chipCount = this.data.floatingGroup.fixtureChips.length
+        this.setData({
+          floatingStyle: floatingFrameStyle(frame),
+          floatingChipLimit: Math.min(chipCount, Math.max(this.data.floatingChipLimit, initialFloatingChipLimit(frame.cardHeight, chipCount))),
+        })
       }
       if (!query || !Number.isInteger(index)) return reposition()
       query.select(`#fixture-card-${index}`).boundingClientRect(reposition).exec()
+    },
+    showAllFloatingChips() {
+      const chipCount = this.data.floatingGroup?.fixtureChips.length || 0
+      if (this.data.floatingChipLimit < chipCount) this.setData({ floatingChipLimit: chipCount })
     },
     closeFloatingCard(options = {}) {
       if (!this.data.floatingGroup || this._floatingClosing) return

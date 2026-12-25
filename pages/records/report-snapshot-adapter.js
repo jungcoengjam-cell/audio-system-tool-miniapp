@@ -97,6 +97,7 @@ function buildGenericTasks(record, measureContext) {
   if (renderer) {
     const canonical = getCanonicalResultLines(record, initialPayload.moduleLabel)
     const specializedPayload = { ...initialPayload, lines: canonical.lines }
+    if (record.module === 'limiter') specializedPayload.power = renderer.restorePower(record)
     const specializedHeight = renderer.calculateResultReportHeight(specializedPayload, measureContext)
     if (!Number.isFinite(specializedHeight) || specializedHeight < 1) {
       return fail(`${initialPayload.moduleLabel}原生图片无法计算安全排版高度。`)
@@ -758,6 +759,7 @@ function buildLightingOverviewSnapshot(lighting) {
     snapshot, overviewPlan.missingClusters, geometry, 654, 420, overviewMetrics.chartWidth,
   )
   snapshot.detailCount = snapshot.detailSnapshots.length
+  snapshot.unlabeledPointCount = overviewPlan.missingClusters.length
   snapshot.unlabeledFixtureIds = overviewPlan.missingClusters.flatMap((cluster) => cluster.fixtureIds)
   return {
     ok: true,
@@ -943,9 +945,8 @@ function buildLightingOverviewDetailSnapshots(snapshot, missingClusters, geometr
   }))
 }
 
-function buildLightingTask(item) {
+function buildLightingTask(item, result = buildLightingOverviewSnapshot(item?.lighting)) {
   const { renderReportLightingOverview } = require('./report-lighting-renderer')
-  const result = buildLightingOverviewSnapshot(item?.lighting)
   if (!result.ok) return result
   const snapshot = result.snapshot
   const width = 654
@@ -992,9 +993,9 @@ function buildLightingTask(item) {
   }
 }
 
-function buildReportImageTasks(item, projectName = '', measureContext = null) {
+function buildReportImageTasks(item, projectName = '', measureContext = null, lightingPlan) {
   if (!item) return fail('缺少报告快照。')
-  if (item.type === 'lighting') return buildLightingTask(item)
+  if (item.type === 'lighting') return buildLightingTask(item, lightingPlan)
   if (item.type === 'wiring') {
     if (!item.line || typeof item.line !== 'object' || !item.line.id) return fail('项目线路缺少完整冻结快照。')
     return { ok: true, inline: true }

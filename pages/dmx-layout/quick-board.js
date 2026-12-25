@@ -49,13 +49,13 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
       const group = groups.find(g => g.id === this.data.quickGroupId)
         || groups.find(g => g.fixtures.some(f => !f.placed)) || groups[0]
       if (!group) {
-        this._quickUndo = []
-        this._quickChoice = ''
+        this.clearQuickHistory()
         this.setData({ ...extra, hasPlan: false, errorText: '请先完成灯具编址。', quickSelected: null,
-          placementMode: '', quickCanUndo: false, quickPending: [], quickGroupId: '' })
+          placementMode: '', quickCanUndo: false, quickCanRestore: false, quickHasPlaced: false, quickUndoHint: '', quickPending: [], quickGroupId: '' })
         return
       }
       const pending = group.fixtures.filter(f => !f.placed)
+      if (!pending.length && this.data.placementMode && this._quickSession) this._quickSession.active = false
       const choice = pending.findIndex(f => f.id === this._quickChoice)
       if (choice > 0) pending.push(...pending.splice(0, choice))
       const placed = rows.reduce((n, row) => n + row.fixtures.length, 0)
@@ -69,6 +69,8 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
         quickGroups: groups.map(g => g.title + ' · ' + g.ch + ' CH'),
         quickColor: group.color, quickPending: pending.map(({ id, address }) => ({ id, address })),
         quickCanUndo: Boolean(this._quickUndo?.length),
+        quickCanRestore: Boolean(this._quickUndo?.[this._quickUndo.length - 1]?.restore),
+        quickHasPlaced: placed > 0,
         placedFixtureCount: placed, unplacedFixtureCount: this._fixtures.length - placed,
         quickChecked: groups.reduce((n, g) => n + g.fixtures.filter(f => f.checked).length, 0),
       })
@@ -98,14 +100,17 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
         this._quickChoice = ''
         this.setData({ quickGroupId: next.id })
       }
+      if (!this._quickSession?.active) this._quickSession = { active: true, ids: new Set() }
       this._quickMark = ''
-      this.setData({ placementMode: 'rod', quickSelected: null, selectedFixtureId: '', highlightFixtureId: '' })
+      this.setData({ placementMode: 'rod', quickSelected: null, selectedFixtureId: '', highlightFixtureId: '', quickUndoHint: '' })
       this.refreshQuickBoard()
       this.drawLayout()
     },
 
     onPlacementModeTap(event) {
-      this.setData({ placementMode: event.currentTarget.dataset.mode })
+      const mode = event.currentTarget.dataset.mode
+      if (mode === 'ground' && this._fineRodId) this.showFullLayout()
+      this.setData({ placementMode: mode })
       this.drawLayout()
     },
 
@@ -114,6 +119,7 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
     },
 
     selectQuick(id) {
+      if (this._quickSession) this._quickSession.active = false
       this._quickMark = ''
       this.setData({ placementMode: '', quickSelected: id ? { id } : null, selectedFixtureId: '', highlightFixtureId: '' })
       this.refreshQuickBoard()
@@ -137,21 +143,39 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
       const fixture = this.data.quickPending[0]
       this._quickChoice = this.data.quickPending[1]?.id || ''
       const position = targetId === 'ground' ? { kind: 'ground', x: t, y } : { rodId: targetId, t }
-      return this.commitQuick({ [fixture.id]: position })
+      const saved = this.commitQuick({ [fixture.id]: position })
+      if (saved) {
+        this._quickSession?.ids.add(fixture.id)
+        this._quickRodId = targetId === 'ground' ? '' : targetId
+      }
+      return saved
     },
 
-    applyQuickBatch(targetId, ids) {
+    applyQuickBatch(targetId, ids, reverse = false, panelPlacement = null) {
       const { groups, rows } = this.getQuickModel()
       const row = rows.find(r => r.id === targetId)
       const group = groups.find(g => g.fixtures.some(f => f.id === ids[0]))
-      if (!group || !row || row.fixtures.length || targetId === 'ground' || new Set(ids).size !== ids.length) return false
+      if (!group || !row || targetId === 'ground' || new Set(ids).size !== ids.length) return false
       const waiting = new Set(group.fixtures.filter(f => !f.placed).map(f => f.id))
       if (!ids.every(id => waiting.has(id))) return false
-      const edits = {}
-      ids.forEach((id, i) => { edits[id] = { rodId: targetId, t: row.start + (i + .5) / ids.length * row.span } })
+      if (this._fineRodId && this._fineRodId !== targetId) this.showFullLayout()
+      const edits = this.getAutomaticRodEdits(targetId, ids, reverse)
+      if (!ids.every(id => edits[id])) return false
+      const session = panelPlacement && this._quickSession?.active && this._quickSession.panelPlacement === panelPlacement
+        ? this._quickSession : { active: Boolean(panelPlacement), ids: new Set(), panelPlacement }
       this.setData({ quickGroupId: group.id })
       this._quickChoice = ''
-      return this.commitQuick(edits)
+      const saved = this.commitQuick(edits)
+      if (saved) {
+        this._quickSession = session
+        ids.forEach(id => session.ids.add(id))
+        const change = this._quickUndo[this._quickUndo.length - 1]
+        change.panelPlacement = panelPlacement
+        change.placedIds = ids.slice()
+        this._quickMark = ids[0]
+        this._quickRodId = targetId
+      }
+      return saved
     },
 
     removeQuick() {
@@ -162,9 +186,74 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
       return this.commitQuick({ [selected.id]: null })
     },
 
+    clearQuickHistory() {
+      this._quickUndo = []
+      this._quickSession = null
+      this._quickSavedLayout = null
+      this._quickRodId = ''
+      this._quickChoice = ''
+      this._quickMark = ''
+      this.setQuickUndoVisibility(false, true)
+    },
+
+    setQuickUndoVisibility(visible, clearHint = false) {
+      if (this._quickUndoTimer) clearTimeout(this._quickUndoTimer)
+      this._quickUndoTimer = null
+      if (!this._alive || !this._visible) {
+        if (this._alive && this.data) this.setData({ quickUndoVisible: false, quickUndoHint: '' })
+        return
+      }
+      this.setData({ quickUndoVisible: Boolean(visible), ...(clearHint ? { quickUndoHint: '' } : {}) })
+      if (!visible && (clearHint || !this.data.quickUndoHint)) return
+      const visibilityToken = this._visibilityToken
+      const timer = setTimeout(() => {
+        if (this._quickUndoTimer !== timer) return
+        this._quickUndoTimer = null
+        if (!this._alive || !this._visible || this._visibilityToken !== visibilityToken) return
+        this.setData({ quickUndoVisible: false, quickUndoHint: '' })
+      }, 7000)
+      this._quickUndoTimer = timer
+    },
+
+    showQuickUndoMenu() {
+      const { groups, rows } = this.getQuickModel()
+      const contextId = this._contextId
+      const fingerprint = this._persistedLayoutFingerprint
+      const positions = this._layout.positionsById
+      const group = groups.find(g => g.id === this.data.quickGroupId)
+      const rodId = this._fineRodId || this._quickRodId
+      const rod = rows.find(row => row.id === String(rodId) && row.id !== 'ground')
+      const scopes = [
+        { title: '撤销本次布灯', ids: [...(this._quickSession?.ids || [])].filter(id => positions[id]) },
+        { title: '撤出当前组' + (group ? ' · 第 ' + (groups.indexOf(group) + 1) + ' 组 ' + group.title : ''), ids: (group?.fixtures || []).filter(f => f.placed).map(f => f.id) },
+        { title: '撤出当前杆' + (rod ? ' · ' + rod.name : ''), ids: Object.keys(positions).filter(id => rod && String(positions[id].rodId) === String(rodId)) },
+        { title: '清空全图', ids: Object.keys(positions) },
+      ].filter(scope => scope.ids.length)
+      if (!scopes.length) return wx.showToast({ title: '没有可撤出的灯具', icon: 'none' })
+      const stillCurrent = () => this._contextId === contextId && this._persistedLayoutFingerprint === fingerprint
+      wx.showActionSheet({
+        itemList: scopes.map(scope => scope.title + ' · ' + scope.ids.length + ' 台'),
+        success: ({ tapIndex }) => {
+          const { title, ids } = scopes[tapIndex]
+          const apply = () => {
+            if (!stillCurrent()) return wx.showToast({ title: '灯位方案已变化，请重新选择', icon: 'none' })
+            const edits = Object.fromEntries(ids.map(id => [id, null]))
+            this.setData({ placementMode: '', quickSelected: null })
+            if (this._quickSession) this._quickSession.active = false
+            if (this.commitQuick(edits, false, true)) this.setData({ quickUndoHint: '已撤出 ' + ids.length + ' 台 · 可恢复' })
+          }
+          if (title === '清空全图') {
+            wx.showModal({ title, content: '撤出全图 ' + ids.length + ' 台灯具？灯杆和编址将保留，撤出后可恢复。',
+              confirmText: '清空', confirmColor: '#d93025', success: result => { if (result.confirm) apply() } })
+          } else apply()
+        },
+      })
+    },
+
     undoQuick() {
       if (this._quickSavedLayout !== this._persistedLayoutFingerprint) {
-        this._quickUndo = []
+        this.clearQuickHistory()
+        this.setData({ quickUndoHint: '' })
         this.refreshQuickBoard()
         return false
       }
@@ -172,10 +261,21 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
       if (!change) return false
       this.setData({ quickGroupId: change.groupId })
       this._quickChoice = Object.keys(change.edits)[0]
-      return this.commitQuick(change.edits, true)
+      const saved = this.commitQuick(change.edits, true)
+      if (saved && change.placedIds && this._quickSession?.panelPlacement === change.panelPlacement) {
+        change.placedIds.forEach(id => this._quickSession.ids.delete(id))
+      }
+      if (saved && change.removedSessionIds && this._quickSession?.panelPlacement === change.panelPlacement) {
+        change.removedSessionIds.forEach(id => this._quickSession.ids.add(id))
+      }
+      if (saved && change.restore) {
+        this.setData({ quickUndoHint: '已恢复 ' + Object.keys(change.edits).length + ' 台' })
+        this.setQuickUndoVisibility(Boolean(this._quickUndo?.length))
+      }
+      return saved
     },
 
-    commitQuick(edits, undo = false) {
+    commitQuick(edits, undo = false, restore = false) {
       const positionsById = { ...this._layout.positionsById }
       const previous = {}
       for (const id of Object.keys(edits)) {
@@ -184,15 +284,15 @@ function createQuickBoardMethods({ makeGroups, rodName, wx }) {
         else delete positionsById[id]
       }
       if (this._quickSavedLayout !== this._persistedLayoutFingerprint) this._quickUndo = []
-      if (!undo) this._quickUndo.push({ edits: previous, groupId: this.data.quickGroupId })
+      if (!undo) this._quickUndo.push({ edits: previous, groupId: this.data.quickGroupId, restore })
       this._quickMark = Object.keys(edits)[0]
-      this.setData({ quickSelected: null, selectedFixtureId: '', highlightFixtureId: '' })
+      this.setData({ quickSelected: null, selectedFixtureId: '', highlightFixtureId: '', quickUndoHint: '' })
       const saved = this.saveLayoutOnly({ ...this._layout, positionsById }, true)
       this._quickSavedLayout = this._persistedLayoutFingerprint
       if (!saved) {
-        this._quickUndo = []
+        this.clearQuickHistory()
         this.refreshQuickBoard()
-      }
+      } else this.setQuickUndoVisibility(Boolean(this._quickUndo?.length), true)
       return saved
     },
   }

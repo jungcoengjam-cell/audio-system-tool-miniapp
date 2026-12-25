@@ -18,6 +18,10 @@ function createCanvasSpy(widthFactor = NATIVE_MEASURE_FACTOR) {
   const canvas = {
     calls: [],
     font: '16px sans-serif',
+    createLinearGradient(...args) {
+      this.calls.push({ method: 'createLinearGradient', args })
+      return { addColorStop: (...stop) => this.calls.push({ method: 'addColorStop', args: stop }) }
+    },
     measureText(value) {
       const size = Number(this.font.match(/([\d.]+)px/)?.[1]) || 16
       const width = [...String(value)].reduce((total, character) => (
@@ -299,10 +303,10 @@ source.lighting.fixtures.forEach((fixture) => {
     `label ${displayedLabel} must track ${fixture.stableId}: drawn ${drawnLabelPoint.x},${drawnLabelPoint.y} expected ${expectedPoint.x},${expectedPoint.y}`)
   assert.ok(!lightingTextCalls.some((call) => String(call.args[0]).includes(fixture.rangeText)),
     'the project diagram leaves complete occupied ranges to the DMX appendix')
-  const fixtureMarkerDrawn = lightingCanvas.calls.some((call) => call.method === 'fillRect'
-    && Math.abs((overviewMetrics.chartX + call.args[0] + (call.args[2] / 2)) - expectedPoint.x) < 1
-    && call.args[1] >= expectedPoint.y && call.args[1] <= expectedPoint.y + 20)
-  assert.ok(fixtureMarkerDrawn, `native renderer must draw the fixture marker at the saved position (${fixture.stableId})`)
+  const lenses = lightingCanvas.calls.filter((call) => call.method === 'arc'
+    && Math.hypot(overviewMetrics.chartX + call.args[0] - expectedPoint.x, call.args[1] - expectedPoint.y) < 1)
+  assert.equal(new Set(lenses.map(call => call.args[2])).size, 4,
+    `PAR body, bezel, lens and centre must share the saved position (${fixture.stableId})`)
 })
 
 function lightingItemWithPosition(fixtureId, position) {
@@ -544,12 +548,20 @@ const sparseDefaultPayload = reportModel.buildReportPayload(sparseSource, [light
 assert.equal(sparseDefaultPayload.pages.flatMap((page) => page.lines).filter((line) => line.style === 'diagram').length, 1,
   'default body output keeps only the full-stage lighting overview')
 assert.deepEqual(sparseDefaultPayload.attachments, [], 'local collision details remain optional')
-const sparseDetailPayload = reportModel.buildReportPayload(sparseSource, [lightingItem.id], pagedLightingResult.tasks, {
-  includeDmxDetails: true,
-})
-assert.equal(sparseDetailPayload.attachments.find((attachment) => attachment.id === 'dmx-details').pages
-  .flatMap((page) => page.lines).filter((line) => line.style === 'diagram').length, sparseDetailTasks.length,
-  'the DMX appendix receives all local collision diagrams only when selected')
+assert.equal(sparseDetailTasks.length, 7, 'the 41-fixture layout requires seven local diagrams')
+for (const [includeLightingDetails, includeDmxDetails] of [[true, false], [false, true], [true, true]]) {
+  const report = reportModel.buildReportPayload(sparseSource, [lightingItem.id], pagedLightingResult.tasks,
+    { includeLightingDetails, includeDmxDetails })
+  assert.deepEqual(report.attachments.map(a => a.id),
+    [includeLightingDetails && 'lighting-details', includeDmxDetails && 'dmx-details'].filter(Boolean))
+  const diagrams = report.attachments.find(a => a.id === 'lighting-details')?.pages
+    .flatMap(page => page.lines).filter(line => line.style === 'diagram') || []
+  assert.equal(diagrams.length, includeLightingDetails ? sparseDetailTasks.length : 0)
+  diagrams.forEach((line, index) => assert.strictEqual(line.task, sparseDetailTasks[index]))
+  assert.equal(legendCells(report).length, includeDmxDetails ? manyIds.length : 0)
+  if (includeDmxDetails) assert.equal(report.attachments.find(a => a.id === 'dmx-details').pages
+    .flatMap(page => page.lines).some(line => line.style === 'diagram'), false)
+}
 
 const denseGroundFixtures = structuredClone(manyGroundFixtures)
 const denseIds = Array.from({ length: 51 }, (_, index) => `fixture-dense-${index + 1}`)

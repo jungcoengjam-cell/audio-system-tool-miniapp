@@ -1,5 +1,6 @@
 const REPORT_CANVAS_ID = 'wiringReportCanvas'
 const dataset = (event) => event && event.currentTarget && event.currentTarget.dataset || {}
+const { checkReportImages } = require('../common/report-sheet')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 
@@ -21,6 +22,7 @@ function createReportController({ exportTypes: EXPORT_TYPES, safeToast, vibrate,
       const wasPending = Boolean(this._reportPending)
       this._reportRevision = (this._reportRevision || 0) + 1
       this._reportPending = false
+      this._checkingReportImages = false
       if (wasPending && typeof wx !== 'undefined' && typeof wx.hideLoading === 'function') wx.hideLoading()
       const changes = {
         reportPreviewVisible: Boolean(preservePreview && this.data?.reportPreviewVisible),
@@ -58,6 +60,7 @@ function createReportController({ exportTypes: EXPORT_TYPES, safeToast, vibrate,
     },
 
     generateExport(typeOverride = '') {
+      if (this._reportPending || this._checkingReportImages) return
       if (!this.data.project || !this._schedule.lines.length || this.data.loading || this.data.saving) {
         safeToast(this.data.project ? '请先添加线路，再导出图片' : '请先选择项目')
         return
@@ -72,8 +75,18 @@ function createReportController({ exportTypes: EXPORT_TYPES, safeToast, vibrate,
       const signature = `${expectedProjectId}:${expectedScheduleRevision}:${type}`
       if (signature === this._reportSignature && this._reportImageTheme === theme
         && this.data.reportImages.length) {
-        this.syncReportSaveView()
-        this.showReportPage(0)
+        const revision = this._reportRevision
+        this._checkingReportImages = true
+        checkReportImages(this.data.reportImages.map(image => image.path), exists => {
+          if (revision !== this._reportRevision) return
+          this._checkingReportImages = false
+          if (this._destroyed || this._hidden || getResultImageTheme() !== theme) return
+          if (exists) this.showReportPage(0)
+          else {
+            this._reportSignature = ''
+            this.generateExport(type)
+          }
+        })
         return
       }
       let reportModule
@@ -166,7 +179,6 @@ function createReportController({ exportTypes: EXPORT_TYPES, safeToast, vibrate,
         }, () => {
           if (retiredImage) this.retireReportLongImageResource(retiredImage.release, retiredImage.path)
           if (!isCurrent()) return
-          this.syncReportSaveView()
           this.showReportPage(0)
         })
       }
@@ -203,7 +215,7 @@ function createReportController({ exportTypes: EXPORT_TYPES, safeToast, vibrate,
                     finish('图片生成失败，请重试')
                     return
                   }
-                  pageImages.push({ path: tempFilePath, title: page.title || report.title || '布线清单' })
+                  pageImages.push({ path: tempFilePath, width, height, title: page.title || report.title || '布线清单' })
                   exportPage(index + 1)
                 },
                 fail: () => {
@@ -241,7 +253,7 @@ function createReportController({ exportTypes: EXPORT_TYPES, safeToast, vibrate,
                 : null
               this._reportLongImageRelease = typeof release === 'function' ? release : null
               this._reportLongImageReleasePath = tempFilePath
-              pageImages.push({ path: tempFilePath, title: report.title || '项目线路清单' })
+              pageImages.push({ path: tempFilePath, width: report.page.width, height: report.page.height, title: report.title || '项目线路清单' })
               finish('', retiredImage)
             },
             fail: (error) => {

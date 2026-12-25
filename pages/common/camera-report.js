@@ -423,12 +423,12 @@ function createCameraReportMethods(baseMethods = {}) {
       return base.getResultReportSignature?.call(this, record) || ''
     },
 
-    generateResultReportImage() {
+    generateResultReportImage(warmup) {
       const result = this.data?.result
       const theme = this.data?.theme === 'dark' ? 'dark' : 'light'
       const payload = buildCameraReportPayload(result, { theme })
       if (!payload || this.data?.isGeneratingResultReport) {
-        if (!payload) showToast('当前没有可生成的安装建议')
+        if (!payload && !warmup) showToast('当前没有可生成的安装建议')
         return false
       }
 
@@ -436,10 +436,10 @@ function createCameraReportMethods(baseMethods = {}) {
         ? this.getResultReportSignature()
         : ''
       if (!signature) {
-        showToast('当前没有可生成的安装建议')
+        if (!warmup) showToast('当前没有可生成的安装建议')
         return false
       }
-      if (this.data.resultReportImagePath && this.resultReportSignature === signature
+      if (!warmup && this.data.resultReportImagePath && this.resultReportSignature === signature
         && this._resultReportImageTheme === theme) {
         const shouldNotifyOpen = !this.data.resultReportPreviewVisible
         const revision = this.resultReportRevision || 0
@@ -452,7 +452,7 @@ function createCameraReportMethods(baseMethods = {}) {
       }
       if (typeof wx === 'undefined' || typeof wx.createCanvasContext !== 'function'
         || typeof wx.canvasToTempFilePath !== 'function') {
-        showToast('当前微信版本暂不支持生成图片')
+        if (!warmup) showToast('当前微信版本暂不支持生成图片')
         return false
       }
 
@@ -461,32 +461,32 @@ function createCameraReportMethods(baseMethods = {}) {
         const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
         layout = buildCameraReportLayout(measureContext, payload)
       } catch (error) {
-        showToast('图片排版失败，请重试')
+        if (!warmup) showToast('图片排版失败，请重试')
         return false
       }
       if (!layout || !Number.isFinite(layout.height) || layout.height <= 0) {
-        showToast('图片排版失败，请重试')
+        if (!warmup) showToast('图片排版失败，请重试')
         return false
       }
 
       const revision = (this.resultReportRevision || 0) + 1
       this.resultReportRevision = revision
-      this.resultReportPendingSignature = signature
+      if (!warmup) this.resultReportPendingSignature = signature
       this.setData({
         resultReportCanvasWidth: REPORT_WIDTH,
         resultReportCanvasHeight: layout.height,
-        isGeneratingResultReport: true,
-        resultReportPreviewVisible: false,
+        ...(warmup ? { resultReportImagePath: '' } : { isGeneratingResultReport: true, resultReportPreviewVisible: false }),
       }, () => {
         if (this.resultReportRevision !== revision) return
-        if (typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
-        const isCurrent = () => this.resultReportRevision === revision
+        if (!warmup && typeof wx.showLoading === 'function') wx.showLoading({ title: '正在生成图片', mask: true })
+        const isCurrent = warmup ? warmup.current : () => this.resultReportRevision === revision
           && this.resultReportPendingSignature === signature
           && this.data?.result === result
           && !this.data?.resultUpdating
           && !this.data?.legacyCustomUnsupported
           && typeof this.getResultReportSignature === 'function'
           && this.getResultReportSignature() === signature
+        if (warmup && !isCurrent()) return
         try {
           drawAndExportReport(this, {
             canvasId: REPORT_CANVAS_ID,
@@ -503,6 +503,10 @@ function createCameraReportMethods(baseMethods = {}) {
             onSuccess: (tempFilePath) => {
               this.resultReportSignature = signature
               this._resultReportImageTheme = theme
+              if (warmup) {
+                this.setData({ resultReportImagePath: tempFilePath })
+                return warmup.finish(true)
+              }
               this.finishResultReportGeneration(revision, {
                 resultReportImagePath: tempFilePath,
                 resultReportPreviewVisible: true,
@@ -511,11 +515,13 @@ function createCameraReportMethods(baseMethods = {}) {
                 && isPageContextCurrent(this)) vibrate('medium')
             },
             onFailure: () => {
+              if (warmup) return warmup.finish(false)
               this.finishResultReportGeneration(revision)
               showToast('图片生成失败，请重试')
             },
           })
         } catch (error) {
+          if (warmup) return warmup.finish(false)
           this.finishResultReportGeneration(revision)
           showToast('图片生成失败，请重试')
         }

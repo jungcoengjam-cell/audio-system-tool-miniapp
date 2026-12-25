@@ -7,6 +7,7 @@ const { amplifiers, speakers } = require('../../data/equipment')
 const { calculateLimiter } = require('../../utils/limiter')
 const { readPreferences, writePreferencesDetailed, removePreferences } = require('../../utils/preferences')
 const { vibrate } = require('../../utils/haptics')
+const { openReportSheet, prepareResultReport } = require('../common/report-sheet')
 const nativeImagePreview = require('../native-image-preview')
 const { getResultImageTheme } = require('../result-image-theme')
 const {
@@ -389,6 +390,7 @@ Page({
   },
 
   onHide() {
+    this._reportPreparation = null
     this.hideResultActions()
     nativeImagePreview.onHide(this)
     this._pageVisible = false
@@ -493,7 +495,8 @@ Page({
     } else {
       cancelResultReportGeneration(this)
     }
-    this.resultReportSignature = ''
+    // Closing during file access cancels the check. Revalidate the same file on reopen.
+    if (!preservePreview || !this.data.resultReportImagePath) this.resultReportSignature = ''
     if (!preservePreview) this.setData({ resultReportImagePath: '', resultReportPreviewVisible: false })
   },
 
@@ -508,6 +511,7 @@ Page({
     const active = this._activePageContainerOverlay
     if (!active) return false
     if (this._pageContainerLeave) return this._pageContainerLeave.epoch === active.epoch
+    if (active.name === 'share') this._reportPreparation = null
     const supported = this.data.pageContainerSupported
     this._pageContainerLeave = { ...active, fallback: !supported }
     this.pauseReminderClock()
@@ -997,25 +1001,44 @@ Page({
     return resultReportMethods.saveResultReportImage.call(this)
   },
 
-  generateResultReportImage() {
-    if (!this.isShareSheetActionAvailable() || this.data.isGeneratingResultReport) return
+  prepareResultReport,
+
+  generateResultReportImage({ prepare = false, opening = false } = {}) {
+    if (!prepare && (!this.isShareSheetActionAvailable() || (!opening && this.data.isGeneratingResultReport))) return
+    const fail = title => {
+      if (prepare) return
+      if (opening) this.setData({ isGeneratingResultReport: false })
+      wx.showToast({ title, icon: 'none' })
+    }
     const record = this.buildResultReportRecord()
     const payload = buildResultReportPayload(record)
-    if (!payload) return wx.showToast({ title: '暂无可生成的计算结果', icon: 'none' })
+    if (!payload) return fail('暂无可生成的计算结果')
+    payload.power = this.data.result
     const signature = this.getResultReportSignature(record)
     const theme = getResultImageTheme()
     const path = this.data.resultReportImagePath
     const generate = () => {
       if (typeof wx.createCanvasContext !== 'function' || typeof wx.canvasToTempFilePath !== 'function') {
-        return wx.showToast({ title: '当前微信版本暂不支持生成图片', icon: 'none' })
+        return fail('当前微信版本暂不支持生成图片')
       }
       let height
       try {
         const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
         height = calculateResultReportHeight(payload, measureContext)
       } catch (error) {
-        return wx.showToast({ title: '图片生成失败，请重试', icon: 'none' })
+        return fail('图片生成失败，请重试')
       }
+      const drawing = {
+        canvasId: REPORT_CANVAS_ID, width: REPORT_WIDTH, height,
+        draw: (context) => {
+          const endDrawing = startMeasurement('限幅器/结果图绘制')
+          drawResultReport(context, payload, height, theme)
+          endDrawing({ height })
+        },
+        getExportOptions: () => getExportDimensions(height),
+        startExportMeasurement: (dimensions) => startMeasurement('限幅器/结果图导出', dimensions),
+      }
+      if (prepare) return drawing
       const revision = (this.resultReportRevision || 0) + 1
       this.resultReportRevision = revision
       this._reportCacheCheckRevision = 0
@@ -1042,14 +1065,8 @@ Page({
         if (!current()) return
         try {
           drawAndExportReport(this, {
-            canvasId: REPORT_CANVAS_ID, isCurrent: current, width: REPORT_WIDTH, height,
-            draw: (context) => {
-              const endDrawing = startMeasurement('限幅器/结果图绘制')
-              drawResultReport(context, payload, height, theme)
-              endDrawing({ height })
-            },
-            getExportOptions: () => getExportDimensions(height),
-            startExportMeasurement: (dimensions) => startMeasurement('限幅器/结果图导出', dimensions),
+            ...drawing,
+            isCurrent: current,
             onSuccess: (imagePath) => {
               if (!current()) return
               this.resultReportSignature = signature
@@ -1069,7 +1086,7 @@ Page({
         }
       })
     }
-    if (!path || this.resultReportSignature !== signature || this._resultReportImageTheme !== theme) return generate()
+    if (prepare || !path || this.resultReportSignature !== signature || this._resultReportImageTheme !== theme) return generate()
 
     const revision = (this.resultReportRevision || 0) + 1
     this.resultReportRevision = revision
@@ -1138,9 +1155,7 @@ Page({
     vibrate('light')
     this.openPageContainerOverlay('share')
     this.pauseReminderClock()
-    this.setData({ shareSheetVisible: true }, () => {
-      if (!this._isUnloaded && !this._pageContainerLeave) this.generateResultReportImage()
-    })
+    openReportSheet(this, { shareSheetVisible: true })
   },
 
   closeSharePreview() {
@@ -1149,9 +1164,6 @@ Page({
     const prepared = this.preparePageContainerLeave()
     if (!prepared) this.cancelPendingImageWork({ preservePreview: true })
     this._reportCacheCheckRevision = 0
-    if (this.data.isGeneratingResultReport) {
-      this.resultReportSignature = ''
-    }
     this.closePageContainerOverlay('share', {
       shareSheetVisible: false,
       isGeneratingResultReport: false,

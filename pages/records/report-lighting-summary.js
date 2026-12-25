@@ -28,7 +28,7 @@ function buildLightingOverviewLines(lighting, positionMarkByFixtureId = {}, over
     : placedCount + unplacedCount
   const detailCount = Math.max(0, Number(snapshot.detailCount) || 0)
   const detailText = detailCount
-    ? ' · 密集区域已保留全部点位，勾选逐灯 DMX 地址表可查看局部图及灯号对应'
+    ? ` · 总图有 ${snapshot.unlabeledPointCount} 个点位未直接标注`
     : ''
   const summaryText = `已布置 ${placedCount} 台 · 未布置 ${unplacedCount} 台${emptyRodText} · 共 ${totalCount} 台${stageText}${detailText}`
   const textLines = [
@@ -44,6 +44,7 @@ function buildLightingOverviewLines(lighting, positionMarkByFixtureId = {}, over
         stageWidthText: stageWidth,
         stageDepthText: stageDepth,
         detailCount,
+        unlabeledPointCount: snapshot.unlabeledPointCount,
         positionMarkByFixtureId: { ...(snapshot.positionMarkByFixtureId || {}), ...marks },
       },
     },

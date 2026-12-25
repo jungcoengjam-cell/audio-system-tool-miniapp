@@ -279,10 +279,8 @@ pendingProjectSaveId: '',
 saveRetryAvailable: false,
 undoDeleteAvailable: false,
 undoDeleteText: '',
-swipedGroupIndex: -1,
-swipeDragIndex: -1,
-swipeDragOffset: 0,
-swipeDragging: false,
+restoredGroupId: '',
+deleteCardOffsets: {},
 occupancyUniverses: [],
 selectedUniverseFixtures: [],
 selectedUniverseLabel: 'A',
@@ -290,11 +288,18 @@ floatingGroup: null,
 floatingVisible: false,
 floatingClosing: false,
 floatingStyle: '',
+floatingChipLimit: 0,
 floatingSwipeOffset: 0,
 floatingSwipeDragging: false,
 pendingChange: null,
 pendingChangeClosing: false,
 removedDetailsExpanded: false,
+addressDetailsExpanded: false,
+selecting: false,
+pickedGroups: {},
+pickedCount: 0,
+deleteDialog: null,
+deleteDialogClosing: false,
 fixtureAddPreview: null,
 },
 ...sheetLifecycleMethods,
@@ -326,7 +331,6 @@ this._floatingTransitionId = 0
 this._floatingTransitionTimer = null
 this._floatingPositionRequestId = 0
 this._floatingClosing = false
-this._groupTouchStart = null
 this._floatingTouchStart = null
 this._touchGestureToken = 0
 this._pendingScheme = null
@@ -340,8 +344,8 @@ this._viewportUpdateToken = 0
 this._modalEpoch = 0
 this._undoContextId = ''
 this._undoRevision = null
-this._undoGroupId = ''
-this._undoGroupIndex = -1
+this._undoGroups = []
+this._pendingDelete = null
 this._preserveDeleteUndoForCommit = false
 const initialViewportMetrics = this.updateViewportMetrics({}, undefined, { submit: false })
 let loaded
@@ -426,7 +430,7 @@ const resizeToken = (Number(this._viewportUpdateToken) || 0) + 1
 this._viewportUpdateToken = resizeToken
 const wasClosing = this._floatingClosing
 this.cancelFloatingTransition()
-this.resetTouchGestures(true)
+this.resetTouchGestures()
 if (wasClosing) {
 this._floatingClosing = false
 this._floatingOrigin = null
@@ -479,7 +483,8 @@ this.dismissMainSheetsImmediately({
 preserveFixturePicker,
 preserveSaveProjectExit: options.preserveSaveProjectExit === true,
 })
-const gesturePatch = this.resetTouchGestures(true, { submit: !coldInitialization })
+this._pendingDelete = null
+const gesturePatch = this.resetTouchGestures({ submit: !coldInitialization })
 this._modalEpoch += 1
 this.cancelFloatingTransition()
 this.invalidateDeleteUndo()
@@ -494,12 +499,17 @@ const cleanupPatch = {
 groupScrollIntoView: '',
 pendingChange: null,
 removedDetailsExpanded: false,
+addressDetailsExpanded: false,
+selecting: false,
+pickedGroups: {},
+pickedCount: 0,
+deleteDialog: null,
+deleteDialogClosing: false,
 fixtureAddPreview: null,
 floatingGroup: null,
 floatingVisible: false,
 floatingClosing: false,
 floatingStyle: '',
-swipedGroupIndex: -1,
 }
 if (!coldInitialization) this.setData(cleanupPatch)
 this._contextId = workspace.contextId
@@ -910,7 +920,7 @@ const returningFromPreview = nativeImagePreview.onHide(this)
 this._pageVisible = false
 this._viewportUpdateToken += 1
 this._modalEpoch += 1
-this.resetTouchGestures(true)
+this.resetTouchGestures()
 this.pauseDeleteUndoExpiry()
 this.cancelFloatingTransition()
 this._floatingClosing = false
@@ -932,7 +942,7 @@ this._guideChannels = null
 this.clearAllSheetCloseTimers()
 this._viewportUpdateToken += 1
 this._modalEpoch += 1
-this.resetTouchGestures(true)
+this.resetTouchGestures()
 this._floatingClosing = false
 this._floatingOrigin = null
 wx.disableAlertBeforeUnload?.()
@@ -969,8 +979,7 @@ this._undoExpiryToken += 1
 this._undoScheme = null
 this._undoContextId = ''
 this._undoRevision = null
-this._undoGroupId = ''
-this._undoGroupIndex = -1
+this._undoGroups = []
 this._preserveDeleteUndoForCommit = false
 if (this.data.undoDeleteAvailable || this.data.undoDeleteText) {
 this.setData({ undoDeleteAvailable: false, undoDeleteText: '' })
@@ -1391,7 +1400,7 @@ this.syncFavorite()
 })
 return result
 },
-buildPendingPreview(candidate, descriptor = {}) {
+buildPendingPreview(candidate, descriptor = {}, showSheet = true) {
 const calculation = lightingWorkspace.calculateScheme(candidate)
 const beforeResult = this._calculationResult?.valid ? this._calculationResult : { groups: [] }
 const afterResult = calculation.valid ? calculation.result : { groups: [] }
@@ -1543,21 +1552,22 @@ const deleteIndex = Number.isInteger(Number(descriptor.deleteIndex)) ? Number(de
 const colorIndex = deleteCard?.groupIndex ?? deleteIndex
 const deletedFixture = stageLightingProductIndex.get(deletedGroup?.fixtureModel)
 pendingChange.deletePreview = {
+numberText: String(deleteIndex + 1).padStart(2, '0'),
 primaryName: deleteCard?.primaryName || getFixtureDisplayName(deletedFixture, deletedGroup?.name || '历史灯具'),
 modelName: deleteCard?.modelName || deletedGroup?.fixtureModel || '',
 ...getFixtureVisual(deletedFixture || deletedGroup || {}),
 rangeText: deletedRow?.beforeRange || deleteCard?.rangeText || '—',
 universeText: deletedRow?.beforeUniverse || (deletedGroup?.targetUniverse ? `${deletedGroup.targetUniverse}域` : ''),
-fixtureCountValue: Number(descriptor.deleteSummary?.fixtureCount ?? deleteCard?.fixtureCountValue ?? deletedGroup?.fixtureCount) || 0,
 color: deleteCard?.color || LIGHTING_GROUP_COLORS[((colorIndex % LIGHTING_GROUP_COLORS.length) + LIGHTING_GROUP_COLORS.length) % LIGHTING_GROUP_COLORS.length],
 chipTint: deleteCard?.chipTint || getFixtureTint(colorIndex),
 }
 pendingChange.remainingAffectedGroups = affectedGroups
-.filter((item) => item.id !== deletedGroupId && item.afterCount > 0)
+.filter((item) => item.id !== deletedGroupId && item.afterCount > 0 && item.changedCount > 0)
 .map((item) => {
 const card = this.data.groupCards.find((groupCard) => groupCard._lightingGroupId === item.id)
 return {
 ...item,
+countText: `${item.afterCount} 台 · 地址变化 ${item.changedCount} 台 · 核对失效 ${item.invalidatedCheckCount} 个`,
 primaryName: card?.primaryName || item.name || '灯具组',
 modelName: card?.modelName || '',
 color: card?.color || LIGHTING_GROUP_COLORS[0],
@@ -1568,10 +1578,19 @@ pendingChange.remainingGroupCount = calculation.valid
 ? afterGroups.length
 : Math.max(0, Number(candidate.preferences?.groups?.length) || 0)
 pendingChange.invalidatedCheckCount = pendingChange.remainingAffectedGroups.reduce((sum, item) => sum + item.invalidatedCheckCount, 0)
+pendingChange.readdressFixtureCount = pendingChange.remainingAffectedGroups.reduce((sum, item) => sum + item.changedCount, 0)
+pendingChange.deleteLevel = !pendingChange.remainingGroupCount ? 'last'
+: pendingChange.remainingAffectedGroups.length ? 'readdress' : 'simple'
+pendingChange.deleteImpactText = `移除 ${descriptor.deleteSummary.fixtureCount} 台 · 核对标记失效 ${descriptor.deleteSummary.checkedCount + pendingChange.invalidatedCheckCount} 个 · 移除灯位 ${descriptor.deleteSummary.placedCount} 个`
+pendingChange.deleteAddressText = pendingChange.deleteLevel === 'last' ? '删除后当前方案将没有灯具。'
+: pendingChange.deleteLevel === 'simple' ? '其余灯组地址保持不变。'
+: `剩余 ${pendingChange.remainingAffectedGroups.length} 组、${pendingChange.readdressFixtureCount} 台灯具地址将调整。`
 }
+if (!showSheet) return pendingChange
 this.openSheetModal('pendingChange', 'pendingChangeClosing')
 this._pendingScheme = candidate
-this.setData({ pendingChange, pendingChangeClosing: false, removedDetailsExpanded: false })
+this.setData({ pendingChange, pendingChangeClosing: false, removedDetailsExpanded: false, addressDetailsExpanded: false })
+return pendingChange
 },
 editFloatingGroup() {
 const group = this.data.floatingGroup
@@ -1719,7 +1738,6 @@ pendingChangeClosing: false,
 removedDetailsExpanded: preserveVisual ? this.data.removedDetailsExpanded : false,
 fixtureAddPreview: null,
 groups,
-swipedGroupIndex: -1,
 startAddressText: addressText,
 startAddressDisplay: Number.isInteger(Number(addressText)) ? String(Number(addressText)).padStart(3, '0') : String(addressText),
 })
@@ -1731,7 +1749,7 @@ this.beginSheetClose('pendingChange', 'pendingChangeClosing', () => this.finishP
 },
 finishPendingChangeClose() {
 this.clearSheetCloseTimer('pendingChange')
-this.setData({ pendingChange: null, pendingChangeClosing: false, removedDetailsExpanded: false, fixtureAddPreview: null })
+this.setData({ pendingChange: null, pendingChangeClosing: false, removedDetailsExpanded: false, addressDetailsExpanded: false, fixtureAddPreview: null })
 },
 reselectPendingFixture() {
 if (this.data.pendingChangeClosing) return
@@ -1746,11 +1764,19 @@ this.beginSheetClose('pendingChange', 'pendingChangeClosing', () => this.finishP
 this._pendingScheme = null
 this.cancelFixtureSearch()
 this.resetFixturePicker('search', { fixtureSearchGroupIndex: -1 })
-this.setData({ swipedGroupIndex: -1 })
 },
 toggleRemovedDetails() {
 if (this.data.pendingChangeClosing || this.data.pendingChange?.kind !== 'delete') return
 this.setData({ removedDetailsExpanded: !this.data.removedDetailsExpanded })
+},
+toggleAddressDetails() {
+if (this.data.pendingChangeClosing || this.data.pendingChange?.kind !== 'delete') return
+this.setData({ addressDetailsExpanded: !this.data.addressDetailsExpanded })
+},
+deleteGroupFromEdit() {
+const pending = this.data.pendingChange
+if (this.data.pendingChangeClosing || pending?.kind !== 'edit') return
+this.requestDeleteGroup({ currentTarget: { dataset: { index: pending.groupIndex } } })
 },
 confirmPendingChange() {
 if (this.data.pendingChangeClosing || !this._pendingScheme || !this.data.pendingChange?.valid) return
@@ -1772,25 +1798,11 @@ return
 candidateGroup.fixtureCount = String(quantity)
 }
 if (kind === 'startAddress') candidate.preferences.startAddressText = String(pending.startAddressText)
-const deleteSaveRevision = this._workspaceRevision
-if (kind === 'delete') {
-const deleteIndex = Number(pending.deleteIndex)
-const currentGroup = this.data.groups[deleteIndex]
-if (!currentGroup || currentGroup._lightingGroupId !== pending.groupId || !this._scheme) return
-pending.deleteSnapshot = JSON.parse(JSON.stringify(this._scheme))
-}
-const result = this.commitLightingScheme(candidate)
+const result = kind === 'delete'
+? this.commitConfirmedGroupDeletion(pending, candidate)
+: this.commitLightingScheme(candidate)
 if (!result?.valid) return
 if (kind === 'edit') this.repositionFloatingCard()
-if (kind === 'delete' && pending.deleteSnapshot) {
-this._undoScheme = pending.deleteSnapshot
-this._undoContextId = this._contextId
-this._undoRevision = this._workspaceRevision
-this._undoGroupId = pending.groupId
-this._undoGroupIndex = Number(pending.deleteIndex)
-this.setData({ undoDeleteAvailable: true, undoDeleteText: `已删除第 ${this._undoGroupIndex + 1} 组`, swipedGroupIndex: -1 })
-this.startDeleteUndoExpiry()
-}
 this._pendingScheme = null
 this.setData({
 contextError: this._unsavedScheme ? '保存未完成，点击重试保存。' : '',
@@ -1806,10 +1818,44 @@ if (!this._pageVisible || transitionId !== this._floatingTransitionId || this.da
 this.openFloatingCard({ currentTarget: { dataset: { index } } })
 })
 })
-if (kind === 'delete') {
-if (!this._unsavedScheme && this._workspaceRevision !== deleteSaveRevision) vibrate('medium')
-wx.showToast({ title: '已删除灯组，可撤销', icon: 'success' })
+},
+commitConfirmedGroupDeletion(pending, candidate) {
+const groupIds = pending.groupIds || [pending.groupId]
+const deletedGroups = groupIds.map((id) => ({
+id,
+index: this.data.groups.findIndex((group) => group._lightingGroupId === id),
+}))
+if (!this._scheme || deletedGroups.some((group) => group.index < 0)) return null
+const snapshot = JSON.parse(JSON.stringify(this._scheme))
+if (this.data.floatingGroup?._lightingGroupId === pending.groupId) this.closeFloatingCard()
+const saveRevision = this._workspaceRevision
+const result = this.commitLightingScheme(candidate)
+if (!result?.valid) return result
+this._undoScheme = snapshot
+this._undoContextId = this._contextId
+this._undoRevision = this._workspaceRevision
+this._undoGroups = deletedGroups
+const undoDeleteText = deletedGroups.length === 1
+? `已删除第 ${deletedGroups[0].index + 1} 组`
+: `已删除 ${deletedGroups.length} 组`
+this.setData({ undoDeleteAvailable: true, undoDeleteText })
+this.startDeleteUndoExpiry()
+if (!this._unsavedScheme && this._workspaceRevision !== saveRevision) vibrate('medium')
+this.setData({}, () => {
+const query = wx.createSelectorQuery?.().in(this)
+if (!query?.selectAll || !this._deleteCardRects) return
+query.selectAll('.group-card-wrap').boundingClientRect((rects) => {
+const offsets = {}
+for (const rect of rects || []) {
+const before = this._deleteCardRects[rect.dataset.groupId]
+if (before && (before.left !== rect.left || before.top !== rect.top)) {
+offsets[rect.dataset.groupId] = { x: before.left - rect.left, y: before.top - rect.top }
 }
+}
+this.setData({ deleteCardOffsets: offsets })
+}).exec()
+})
+return result
 },
 commitLightingScheme(candidate, options = {}) {
 const preserveUndo = Boolean(options.preserveDeleteUndo
@@ -1822,7 +1868,7 @@ if (!calculation.ok || !calculation.valid) {
 wx.showToast({ title: calculation.error || '方案输入无效', icon: 'none' })
 return calculation.result || { valid: false, error: calculation.error }
 }
-this.resetTouchGestures(true)
+this.resetTouchGestures()
 const saved = lightingWorkspace.saveLightingScheme(this._contextId, calculation.scheme, this._workspaceRevision)
 const resultReportChanges = resetStaleResultReport(
 this,
@@ -1904,23 +1950,112 @@ const index = Number(event.currentTarget.dataset.index)
 const card = this.data.groupCards[index]
 const group = this.data.groups[index]
 if (!card || !group) return
-const groupId = group._lightingGroupId
-const placedIds = new Set(Object.keys(this._scheme?.layout?.positionsById || {}))
-const ids = new Set(this._scheme?.fixtureIdsByGroup?.[groupId] || [])
-const placedCount = [...ids].filter((id) => placedIds.has(id)).length
-const groups = this.data.groups.filter((item, groupIndex) => groupIndex !== index)
-const candidate = this.buildSchemeFromState({ ...this.data, groups })
-this.buildPendingPreview(candidate, {
-kind: 'delete',
-title: '确认删除灯组并重编址',
-deleteIndex: index,
-groupId,
-deleteSummary: {
-fixtureCount: card.fixtureCountValue,
-checkedCount: card.checkedCount,
-placedCount,
+this.prepareGroupDeletion([group._lightingGroupId], true)
 },
+prepareGroupDeletion(groupIds, showPreview) {
+this.setData({ restoredGroupId: '', deleteCardOffsets: {} })
+this._deleteCardRects = {}
+const query = wx.createSelectorQuery?.().in(this)
+if (query?.selectAll) query.selectAll('.group-card-wrap').boundingClientRect((rects) => {
+for (const rect of rects || []) this._deleteCardRects[rect.dataset.groupId] = rect
+}).exec()
+const ids = new Set(groupIds)
+const selectedGroups = this.data.groups.filter((group) => ids.has(group._lightingGroupId))
+const placedIds = new Set(Object.keys(this._scheme?.layout?.positionsById || {}))
+const deleteSummary = selectedGroups.reduce((summary, group) => {
+const fixtureIds = this._scheme?.fixtureIdsByGroup?.[group._lightingGroupId] || []
+summary.fixtureCount += Number(group.fixtureCount) || 0
+summary.checkedCount += this.data.groupCards.find((card) => card._lightingGroupId === group._lightingGroupId)?.checkedCount || 0
+summary.placedCount += fixtureIds.filter((id) => placedIds.has(id)).length
+return summary
+}, { fixtureCount: 0, checkedCount: 0, placedCount: 0 })
+const candidate = this.buildSchemeFromState({
+...this.data,
+groups: this.data.groups.filter((group) => !ids.has(group._lightingGroupId)),
 })
+const pending = this.buildPendingPreview(candidate, {
+kind: 'delete',
+title: `确认删除 ${selectedGroups.length} 组`,
+deleteIndex: this.data.groups.findIndex((group) => group._lightingGroupId === groupIds[0]),
+groupId: groupIds[0],
+groupIds,
+deleteSummary,
+}, showPreview)
+return { pending, candidate, selectedGroups }
+},
+showGroupDeleteDialog({ pending, candidate, selectedGroups }) {
+if (!pending.valid) {
+wx.showToast({ title: pending.error || '方案输入无效', icon: 'none' })
+return
+}
+const impacts = []
+if (pending.readdressFixtureCount) impacts.push(`${pending.remainingAffectedGroups.length} 组、${pending.readdressFixtureCount} 台灯具地址将调整`)
+if (pending.deleteSummary.placedCount) impacts.push(`${pending.deleteSummary.placedCount} 个已放灯位将移除`)
+const invalidatedCount = pending.deleteSummary.checkedCount + pending.invalidatedCheckCount
+if (invalidatedCount) impacts.push(`${invalidatedCount} 个核对标记失效`)
+const identity = [pending.deletePreview.primaryName, pending.deletePreview.modelName].filter(Boolean).join(' ')
+if (pending.deleteLevel === 'last') impacts.push(pending.deleteAddressText)
+const isSingleGroup = selectedGroups.length === 1
+const title = isSingleGroup ? `删除第 ${pending.deletePreview.numberText} 组？` : `删除 ${selectedGroups.length} 组？`
+const summary = isSingleGroup
+? `${identity}，${pending.deleteSummary.fixtureCount} 台。`
+: `已选择 ${selectedGroups.length} 组，共 ${pending.deleteSummary.fixtureCount} 台。`
+this._pendingDelete = { pending, candidate, modalToken: this.captureModalToken() }
+this.openSheetModal('deleteDialog', 'deleteDialogClosing')
+this.setData({ deleteDialog: { title, content: `${summary}${impacts.join('，')}` }, deleteDialogClosing: false })
+},
+cancelDeleteDialog() {
+if (!this.data.deleteDialog || this.data.deleteDialogClosing) return
+this._pendingDelete = null
+this.beginSheetClose('deleteDialog', 'deleteDialogClosing', () => this.finishDeleteDialogClose())
+},
+confirmDeleteDialog() {
+if (!this.data.deleteDialog || this.data.deleteDialogClosing || !this._pendingDelete) return
+const deletion = this._pendingDelete
+if (!this.isModalTokenCurrent(deletion.modalToken)) {
+this._pendingDelete = null
+this.beginSheetClose('deleteDialog', 'deleteDialogClosing', () => this.finishDeleteDialogClose())
+return
+}
+const result = this.commitConfirmedGroupDeletion(deletion.pending, deletion.candidate)
+if (!result?.valid) return
+this._pendingDelete = null
+this.setData({ selecting: false, pickedGroups: {}, pickedCount: 0 })
+this.beginSheetClose('deleteDialog', 'deleteDialogClosing', () => this.finishDeleteDialogClose())
+},
+finishDeleteDialogClose() {
+this.clearSheetCloseTimer('deleteDialog')
+this._pendingDelete = null
+this.setData({ deleteDialog: null, deleteDialogClosing: false })
+},
+toggleGroupSelectionMode() {
+if (this.data.deleteDialog) return
+this.resetTouchGestures()
+this.setData({ selecting: !this.data.selecting, pickedGroups: {}, pickedCount: 0 })
+},
+toggleAllGroups() {
+if (!this.data.selecting || this.data.deleteDialog) return
+const allPicked = this.data.groups.length > 0
+&& this.data.groups.every((group) => this.data.pickedGroups[group._lightingGroupId])
+const pickedGroups = {}
+if (!allPicked) this.data.groups.forEach((group) => { pickedGroups[group._lightingGroupId] = true })
+this.setData({ pickedGroups, pickedCount: Object.keys(pickedGroups).length })
+},
+toggleGroupSelection(event) {
+if (!this.data.selecting || this.data.deleteDialog) return
+const group = this.data.groups[Number(event.currentTarget.dataset.index)]
+if (!group) return
+const pickedGroups = { ...this.data.pickedGroups }
+if (pickedGroups[group._lightingGroupId]) delete pickedGroups[group._lightingGroupId]
+else pickedGroups[group._lightingGroupId] = true
+this.setData({ pickedGroups, pickedCount: Object.keys(pickedGroups).length })
+},
+deletePickedGroups() {
+if (!this.data.selecting || this.data.deleteDialog) return
+const groupIds = this.data.groups.filter((group) => this.data.pickedGroups[group._lightingGroupId])
+.map((group) => group._lightingGroupId)
+if (!groupIds.length) return
+this.showGroupDeleteDialog(this.prepareGroupDeletion(groupIds, false))
 },
 undoDelete() {
 if (!this._undoScheme || this._undoContextId !== this._contextId) {
@@ -1935,40 +2070,44 @@ return
 }
 const snapshot = JSON.parse(JSON.stringify(this._undoScheme))
 const current = JSON.parse(JSON.stringify(this._scheme || latest.scheme))
-const groupId = this._undoGroupId
-const restoreIndex = Math.max(0, Math.min(this._undoGroupIndex, current.preferences.groups.length))
-const snapshotIndex = snapshot.groupIds.indexOf(groupId)
-if (snapshotIndex < 0) {
+const deletedGroups = this._undoGroups
+if (!deletedGroups.length || deletedGroups.some((group) => !snapshot.groupIds.includes(group.id))) {
 this.invalidateDeleteUndo()
 return
 }
-current.preferences.groups.splice(restoreIndex, 0, snapshot.preferences.groups[snapshotIndex])
-current.groupIds.splice(restoreIndex, 0, groupId)
-current.fixtureIdsByGroup[groupId] = [...(snapshot.fixtureIdsByGroup[groupId] || [])]
 current.checksById = { ...(current.checksById || {}) }
-for (const fixtureId of current.fixtureIdsByGroup[groupId]) {
+const restoredGroupIds = []
+for (const deletedGroup of deletedGroups) {
+const snapshotIndex = snapshot.groupIds.indexOf(deletedGroup.id)
+const restoreIndex = Math.max(0, Math.min(deletedGroup.index, current.preferences.groups.length))
+current.preferences.groups.splice(restoreIndex, 0, snapshot.preferences.groups[snapshotIndex])
+current.groupIds.splice(restoreIndex, 0, deletedGroup.id)
+current.fixtureIdsByGroup[deletedGroup.id] = [...(snapshot.fixtureIdsByGroup[deletedGroup.id] || [])]
+restoredGroupIds.push(deletedGroup.id)
+for (const fixtureId of current.fixtureIdsByGroup[deletedGroup.id]) {
 const deletedGroupCheck = snapshot.checksById?.[fixtureId]
 if (deletedGroupCheck) current.checksById[fixtureId] = deletedGroupCheck
 }
-const currentLayout = current.layout
+}
 const snapshotLayout = snapshot.layout
 if (snapshotLayout) {
-const layout = JSON.parse(JSON.stringify(currentLayout || snapshotLayout))
+const layout = JSON.parse(JSON.stringify(current.layout || snapshotLayout))
 layout.positionsById = { ...(layout.positionsById || {}) }
-const rods = [
+const rodIds = new Set([
 ...(layout.internalRods || []),
 ...(layout.frontRods || []),
 ...(layout.legacySideRods || []),
-]
-const rodIds = new Set(rods.map((rod) => String(rod.id)))
+].map((rod) => String(rod.id)))
 const snapshotPositions = snapshotLayout.positionsById || {}
-for (const fixtureId of current.fixtureIdsByGroup[groupId]) {
+for (const deletedGroup of deletedGroups) {
+for (const fixtureId of current.fixtureIdsByGroup[deletedGroup.id]) {
 const position = snapshotPositions[fixtureId]
 const groundPosition = (position?.kind === 'ground' || position?.ground === true)
 && Number.isFinite(Number(position.x)) && Number.isFinite(Number(position.y))
 && Number(position.x) >= 0 && Number(position.x) <= 1
 && Number(position.y) >= 0 && Number(position.y) <= 1
 if ((position?.rodId && rodIds.has(String(position.rodId))) || groundPosition) layout.positionsById[fixtureId] = position
+}
 }
 current.layout = layout
 }
@@ -1977,9 +2116,9 @@ if (restored?.valid) {
 this._undoScheme = null
 this._undoContextId = ''
 this._undoRevision = null
-this._undoGroupId = ''
-this._undoGroupIndex = -1
-this.setData({ undoDeleteAvailable: false, undoDeleteText: '' })
+this._undoGroups = []
+this.setData({ undoDeleteAvailable: false, undoDeleteText: '', restoredGroupId: restoredGroupIds[0] || '' })
+if (!this._unsavedScheme) vibrate('medium')
 }
 },
 toggleFixtureCheck(event) {

@@ -1,4 +1,5 @@
 @import "../../styles/theme-page-shared.wxss";
+@import "../common/report-sheet.wxss";
 @import "./workspace.wxss";
 @import "./line-entry.wxss";
 
@@ -122,6 +123,11 @@ input.wiring-control{display:block;padding-top:0;padding-bottom:0}
 .wiring-batch-preview-row text:first-child{flex:0 0 82rpx;color:#007aff;font-weight:700}
 .wiring-report-canvas{position:fixed;z-index:-1;top:0;left:-2000px;pointer-events:none}
 .wiring-report-mask{z-index:70}
+.wiring-report-mask .wiring-report-sheet{will-change:transform;transform:translate3d(0,0,0)}
+.wiring-report-mask.workspace-overlay-preparing .wiring-report-sheet,.wiring-report-mask.workspace-overlay-closing .wiring-report-sheet{transform:translate3d(0,100%,0)}
+.wiring-report-mask.workspace-overlay-opening .wiring-report-sheet{transform:translate3d(0,0,0)}
+.wiring-report-mask.workspace-overlay-closing .wiring-report-sheet,.wiring-report-mask.workspace-overlay-closing .wiring-backdrop{transition-duration:210ms;transition-timing-function:cubic-bezier(.24,.68,.32,1)}
+.wiring-report-long-scroll,.wiring-report-image-scroll{contain:layout paint}
 .wiring-report-sheet{height:calc(90vh - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 .wiring-report-page-hint{display:flex;min-width:0;padding:0 3rpx 8rpx;flex:0 0 auto;align-items:center;justify-content:space-between;gap:10rpx}
 .wiring-report-long-hint .wiring-report-swipe-help{max-width:none;text-align:left}
@@ -131,7 +137,7 @@ input.wiring-control{display:block;padding-top:0;padding-bottom:0}
 .wiring-report-swiper-item{height:100%;overflow:hidden}
 .wiring-report-image-scroll{height:100%;min-height:0;overflow:hidden;background:#ededf1}
 .wiring-report-long-scroll{width:100%;height:0;min-height:0;flex:1;overflow-y:auto;border-radius:17rpx;background:#ededf1}
-.wiring-report-image{display:block;width:100%}
+.wiring-report-image{display:block;width:100%;height:auto}
 .wiring-report-save-status{min-width:0;padding:8rpx 3rpx 0;flex:0 0 auto}
 .wiring-report-save-message{min-width:0;color:var(--ts,#6e6e73);font-size:max(24rpx,12px);line-height:1.35}
 .wiring-report-save-error{margin:3rpx 0 0;color:#c0392b;font-size:max(24rpx,12px);line-height:1.4}

@@ -24,7 +24,7 @@ function preview(body, wiring = 0, dmx = 0, tools = 0) {
     _reportRevision: 1, _sourceFingerprint: 'source',
     _buildingSignature: JSON.stringify({
       source: 'source', selectedIds: [...selectedIds].sort(),
-      includeWiringDetails: !!wiring, includeDmxDetails: !!dmx,
+      includeWiringDetails: !!wiring, includeLightingDetails: false, includeDmxDetails: !!dmx,
     }),
     _buildingPayload: {
       pages: Array(body),

@@ -1,4 +1,4 @@
-const { shorten, createStageGeometry, getSceneBounds, layoutFixturePoint } = require('./layout-model')
+const { shorten, createStageGeometry, getSceneBounds, layoutFixturePoint, projectPointToRod } = require('./layout-model')
 const { getFixtureProduct } = require('./fixture-visual')
 
 const GROUP_COLORS = ['#5856d6', '#007aff', '#00a878', '#d97706', '#c24182', '#4759c9']
@@ -211,7 +211,16 @@ function drawMetalRail(ctx, start, end, scale, purple, dark, active) {
   }
 }
 
-function drawStageLamp(ctx, point, fixture, color, size, dark, checked, focused, markers) {
+function getStageLampType(fixture, ground = false) {
+  const product = getFixtureProduct(fixture)
+  const name = product?.name || [fixture.groupName, fixture.name, fixture.fixtureModel, fixture.model, fixture.fixtureType].join(' ')
+  if (ground && /切割/.test(name)) return 'profile'
+  return /摇头|moving/i.test(name) ? 'moving'
+    : /平板|柔光板|panel/i.test(name) ? 'panel'
+    : /par|染色灯/i.test(name) ? 'par' : classifyFixtureVisualType(product || fixture)
+}
+
+function drawStageLamp(ctx, point, fixture, color, size, dark, checked, focused, markers, report, ground = null) {
   const { x, y } = point
   const body = dark ? '#8391a5' : '#344253'
   const bezel = dark ? '#233043' : '#182331'
@@ -221,7 +230,28 @@ function drawStageLamp(ctx, point, fixture, color, size, dark, checked, focused,
     ctx.fillRect(x + dx * size, y + dy * size, width * size, height * size)
   }
   const ring = size * .58 + 2
-  if (markers) markers.push({ x, y, radius: focused ? ring + 2 : size * .47 + 1 })
+  if (markers) markers.push({ x, y, radius: Math.max(focused ? ring + 2 : size * .47 + 1,
+    ground ? Math.hypot(ground.halfWidth, ground.bottom) + 1 : 0) })
+  if (ground) {
+    const { halfWidth, top, bottom } = ground
+    const thickness = bottom - top
+    ctx.setFillStyle(dark ? '#ffe0a1' : '#774400')
+    ctx.beginPath()
+    ctx.moveTo(x - halfWidth * .65, y + top)
+    ctx.lineTo(x + halfWidth * .65, y + top)
+    ctx.lineTo(x + halfWidth, y + bottom)
+    ctx.lineTo(x - halfWidth, y + bottom)
+    ctx.closePath()
+    ctx.fill()
+    ctx.setFillStyle(dark ? '#eaa52a' : '#ffc34d')
+    ctx.beginPath()
+    ctx.moveTo(x - halfWidth * .6, y + top + thickness * .25)
+    ctx.lineTo(x + halfWidth * .6, y + top + thickness * .25)
+    ctx.lineTo(x + halfWidth * .86, y + bottom - thickness * .22)
+    ctx.lineTo(x - halfWidth * .86, y + bottom - thickness * .22)
+    ctx.closePath()
+    ctx.fill()
+  }
   if (focused) {
     ctx.setStrokeStyle(dark ? '#8ac8ff' : '#005eb8')
     ctx.setLineWidth(2)
@@ -236,11 +266,7 @@ function drawStageLamp(ctx, point, fixture, color, size, dark, checked, focused,
     for (let i = 2; i < coords.length; i += 2) ctx.lineTo(x + coords[i] * size, y + coords[i + 1] * size)
     ctx.fill()
   }
-  const product = getFixtureProduct(fixture)
-  const name = product?.name || [fixture.groupName, fixture.name, fixture.fixtureModel, fixture.model, fixture.fixtureType].join(' ')
-  const type = /摇头|moving/i.test(name) ? 'moving'
-    : /平板|柔光板|panel/i.test(name) ? 'panel'
-    : /par|染色灯/i.test(name) ? 'par' : classifyFixtureVisualType(product || fixture)
+  const type = ground ? ground.type : getStageLampType(fixture)
   if (size < 10) {
     disc(ctx, x, y, size * .48, body)
     disc(ctx, x, y, size * .34, color)
@@ -271,7 +297,7 @@ function drawStageLamp(ctx, point, fixture, color, size, dark, checked, focused,
     disc(ctx, x, y, size * .45, body)
     disc(ctx, x, y, size * .405, bezel)
     disc(ctx, x, y, size * .33, color)
-    const count = size >= 16 ? 6 : 4
+    const count = report || size >= 16 ? 6 : 4
     for (let i = 0; i < count; i++) {
       const angle = i * Math.PI * 2 / count
       disc(ctx, x + Math.cos(angle) * size * .21, y + Math.sin(angle) * size * .21, size * .063, '#fff')
@@ -335,13 +361,58 @@ function drawAudienceRows(ctx, audience, apron, span, unit, dark, bounds, occupi
   }
 }
 
+function renderFocusedRod(ctx, snapshot, options = {}) {
+  const { rod, fixtures, theme } = snapshot
+  const { view, width, height } = options
+  const dark = theme.background === '#000000'
+  const labelColors = dark ? ['#c6a6ff', '#8ac8ff', '#62dddd'] : ['#6d1bd4', '#005dbb', '#007275']
+  const length = Math.hypot(rod.x2 - rod.x1, rod.y2 - rod.y1)
+  const start = stageScreenPoint({ x: 0, y: 0 }, view)
+  const end = stageScreenPoint({ x: length, y: 0 }, view)
+  ctx.setFillStyle(dark ? '#000000' : '#ffffff')
+  ctx.fillRect(0, 0, width, height)
+  drawMetalRail(ctx, start, end, Math.min(2, view.s), rod.type !== 'internal', dark, false)
+  const placed = fixtures.map(fixture => {
+    const position = snapshot.layout.positionsById[String(fixture.stableId)]
+    const t = position.legacyPoint
+      ? projectPointToRod(rod, layoutFixturePoint(snapshot.geometry, rod, position)) : Number(position.t)
+    const progress = rod.type === 'legacy-side' ? (t - rod.startT) / (rod.endT - rod.startT) : t
+    return { fixture, x: start.x + progress * (end.x - start.x) }
+  }).sort((a, b) => a.x - b.x)
+  const lanes = []
+  placed.forEach(({ fixture, x }, index) => {
+    if (x < -40 || x > width + 40) return
+    const color = LAYOUT_GROUP_COLORS[Math.max(0, Number(fixture.groupIndex) || 0) % LAYOUT_GROUP_COLORS.length]
+    const point = { x, y: start.y }
+    const focused = [snapshot.selectedFixtureId, snapshot.highlightFixtureId, snapshot.draggingFixtureId]
+      .includes(String(fixture.stableId))
+    const gap = Math.min(index ? x - placed[index - 1].x : Infinity,
+      index + 1 < placed.length ? placed[index + 1].x - x : Infinity)
+    const size = Math.max(7, Math.min(30, gap * .8))
+    drawStageLamp(ctx, point, fixture, color, size, dark, fixture.checked, focused, [], false)
+    const label = String(fixture.addressText || '')
+    const labelWidth = measureCanvasTextWidth(ctx, label, 13) + 8
+    let lane = lanes.findIndex(right => right < x - labelWidth / 2)
+    if (lane < 0) lane = lanes.length
+    lanes[lane] = x + labelWidth / 2
+    const y = start.y + 22 + size / 2 + lane * 17
+    if (label && y < height - 8) {
+      ctx.setFillStyle(labelColors[Math.max(0, Number(fixture.groupIndex) || 0) % labelColors.length])
+      ctx.setFontSize(13)
+      ctx.setTextAlign('center')
+      ctx.fillText(label, x, y)
+    }
+  })
+  ctx.setTextAlign('left')
+}
+
 function renderStageDiagram(ctx, snapshot, options = {}) {
   const geometry = snapshot.geometry
   if (!geometry?.stage) return
   const theme = snapshot.theme || CANVAS_THEMES.light
   const interactive = !!options.rodHitAreas
   const picture = options.exportMode && !options.reportLabels
-  const stageSymbols = interactive || picture
+  const stageSymbols = interactive || options.exportMode
   const dark = theme.background === '#000000'
   const view = options.view || { s: 1, x: 0, y: 0 }
   const scale = Number.isFinite(view.s) && view.s > 0 ? view.s : 1
@@ -399,7 +470,9 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
           && bounds.bottom + gap > other.top)
         if (overlaps || stageSymbols && touchesMarker(bounds)) continue
         const ruleX = origin.x - margin * scale
-        if (stageSymbols && bounds.right >= ruleX && (item === depthAnnotation
+        const ruleY = origin.y - margin * scale
+        const overWidthLine = options.reportLabels && item === widthAnnotation && bounds.top <= ruleY && bounds.bottom >= ruleY
+        if (overWidthLine || stageSymbols && bounds.right >= ruleX && (item === depthAnnotation
           || sideStage && direction < 0 && bounds.left <= ruleX)) {
           ctx.setFillStyle(options.background || (dark ? '#000000' : '#ffffff'))
           ctx.fillRect(bounds.left - 2, bounds.top, width + 4, bounds.bottom - bounds.top)
@@ -409,9 +482,15 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
         break
       }
     })
-    if (stageSymbols && !options.hideAudienceLabel) {
+    if (stageSymbols && (!options.hideAudienceLabel || options.reportLabels)) {
       const span = apron === 'bottom' || apron === 'top' ? stageWidth : stageHeight
       const bounds = options.gridViewport || { x: 0, y: 0, width: viewportWidth, height: viewportHeight }
+      if (options.reportLabels) {
+        reserved.push(...(options.reportObstacles || []))
+        markers.forEach(({ x, y, radius }) => reserved.push({
+          left: x - radius, right: x + radius, top: y - radius, bottom: y + radius,
+        }))
+      }
       drawAudienceRows(ctx, audience, apron, span, geometry.pixelsPerMeter * scale, dark, bounds, reserved)
     }
   }
@@ -448,15 +527,54 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     if (canClipGrid) ctx.restore()
   }
   const ground = interactive && options.placementMode === 'ground'
-  const deck = stageSymbols ? dark ? '#19212c' : '#f5f8fc' : theme.stage
+  const spatial = interactive && !options.exportMode
+  const deck = spatial ? dark ? '#26333e' : '#dce5ed' : stageSymbols ? dark ? '#19212c' : '#f5f8fc' : theme.stage
   ctx.setFillStyle(ground ? dark ? '#112b43' : '#e6f3ff' : deck)
-  ctx.setStrokeStyle(stageSymbols ? dark ? '#647489' : '#9eafc1' : theme.border)
+  ctx.setStrokeStyle(spatial && ground ? theme.accent : stageSymbols ? dark ? '#647489' : '#9eafc1' : theme.border)
   ctx.setLineWidth(stageSymbols ? 1.2 : Math.max(1, 2 * scale))
   ctx.fillRect(origin.x, origin.y, stageWidth, stageHeight)
+  if (spatial) {
+    const pixelsPerMeter = geometry.pixelsPerMeter * scale
+    const tileMeters = pixelsPerMeter >= 32 ? 1 : pixelsPerMeter >= 16 ? 2 : 4
+    const tileHeight = geometry.pixelsPerMeter * scale * tileMeters
+    const tileWidth = tileHeight * 2
+    const firstRow = Math.max(0, Math.floor(-origin.y / tileHeight))
+    const lastRow = Math.min(Math.ceil(stageHeight / tileHeight), Math.ceil((viewportHeight - origin.y) / tileHeight))
+    ctx.setFillStyle(ground ? dark ? '#163249' : '#dcecff' : dark ? '#293743' : '#d8e2eb')
+    ctx.setStrokeStyle(ground ? dark ? '#244158' : '#c5d9ed' : dark ? '#33434f' : '#c7d4df')
+    ctx.setLineWidth(1)
+    ctx.beginPath()
+    for (let row = firstRow; tileHeight >= 8 && row < lastRow; row++) {
+      const top = origin.y + row * tileHeight
+      const bottom = Math.min(origin.y + stageHeight, top + tileHeight)
+      const shift = row % 2 ? tileWidth / 2 : 0
+      const firstColumn = Math.max(0, Math.floor((-origin.x + shift) / tileWidth))
+      const lastColumn = Math.ceil((Math.min(origin.x + stageWidth, viewportWidth) - origin.x + shift) / tileWidth)
+      for (let column = firstColumn; column < lastColumn; column++) {
+        const left = Math.max(origin.x, origin.x + column * tileWidth - shift)
+        const right = Math.min(origin.x + stageWidth, origin.x + (column + 1) * tileWidth - shift)
+        if (right <= left || bottom <= top) continue
+        if ((row + column) % 2 === 0) ctx.fillRect(left, top, right - left, bottom - top)
+        ctx.moveTo(left, bottom)
+        ctx.lineTo(right, bottom)
+        if (left > origin.x) {
+          ctx.moveTo(left, top)
+          ctx.lineTo(left, bottom)
+        }
+      }
+    }
+    ctx.stroke()
+    const inset = Math.min(3, stageWidth / 4, stageHeight / 4)
+    ctx.setStrokeStyle(ground ? dark ? '#345471' : '#b3cce3' : dark ? '#465966' : '#b7c8d6')
+    ctx.setLineWidth(1)
+    ctx.strokeRect(origin.x + inset, origin.y + inset, stageWidth - inset * 2, stageHeight - inset * 2)
+    ctx.setStrokeStyle(ground ? theme.accent : dark ? '#647489' : '#9eafc1')
+    ctx.setLineWidth(1.2)
+  }
   ctx.strokeRect(origin.x, origin.y, stageWidth, stageHeight)
 
   if (!options.hideGrid && geometry.pixelsPerMeter * scale >= 22) {
-    ctx.setStrokeStyle(options.gridColor || (stageSymbols ? dark ? '#2c3a49' : '#dfe7f1' : dark ? '#17171a' : '#eef0f4'))
+    ctx.setStrokeStyle(options.gridColor || (spatial ? ground ? dark ? '#203b51' : '#d0e1f2' : dark ? '#303e49' : '#cedae4' : stageSymbols ? dark ? '#2c3a49' : '#dfe7f1' : dark ? '#17171a' : '#eef0f4'))
     ctx.setLineWidth(stageSymbols ? .55 : Math.max(.5, scale))
     for (let distance = .5; distance < geometry.widthMeters; distance += .5) {
       const x = stage.left + distance * geometry.pixelsPerMeter
@@ -492,6 +610,7 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     : Math.max(widthFontSize * .96, Math.min(viewportHeight - widthFontSize * .32, widthLabelPoint.y))
   queueAnnotation(widthText, widthLabelX, widthLabelY, 16, theme.text, 'center', 120,
     annotationOffsets([0, -24 * pixelRatio, 24 * pixelRatio], [0, 18 * pixelRatio, -18 * pixelRatio, 36 * pixelRatio, -36 * pixelRatio]))
+  const widthAnnotation = annotations[annotations.length - 1]
   const depthX = stage.left - margin
   drawStageLine(ctx, view, depthX, stage.top, depthX, stage.top + stage.height)
   drawStageLine(ctx, view, depthX - 5, stage.top, depthX + 5, stage.top)
@@ -501,6 +620,7 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   const canvasWidth = Number(options.backgroundWidth) || geometry.canvasWidth
   const depthLabelMinX = measureCanvasTextWidth(ctx, depthText, 16 * pixelRatio) + 8 * pixelRatio
   depthLabel.x = Math.min(canvasWidth - 12 * pixelRatio, Math.max(depthLabelMinX, depthLabel.x))
+  if (options.reportLabels && geometry.apronDirection === 'left') depthLabel.x = origin.x - margin * scale + (depthLabelMinX - 8) / 2
   queueAnnotation(depthText, depthLabel.x, depthLabel.y, 16, theme.text, 'right', 120,
     options.rodHitAreas ? annotationOffsets([0], [0, -24, 24, -32, 32, -48, 48, -58, 58, -stageHeight / 2 - 8, stageHeight / 2 + 22]) : undefined)
   const depthAnnotation = annotations[annotations.length - 1]
@@ -666,16 +786,16 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
   }
   const labelColors = dark ? ['#c6a6ff', '#8ac8ff', '#62dddd'] : ['#6d1bd4', '#005dbb', '#007275']
   const addressColor = color => options.fixtureLabelColor || (stageSymbols ? labelColors[LAYOUT_GROUP_COLORS.indexOf(color)] : color)
-  // Only enlarge symbols with clearance in the exported image, including nearby ground lights.
+  // Measure the actual projected spacing, including nearby ground lights in enlarged report views.
   const clearance = new Map()
-  if (picture) {
+  if (options.exportMode) {
     const points = []
     const addPoint = (rod, position) => {
       const { x, y } = layoutFixturePoint(geometry, rod, position)
       let nearest = 56
       for (const other of points) {
-        if (Math.abs(x - other.x) >= 56 || Math.abs(y - other.y) >= 56) continue
-        const distance = Math.hypot(x - other.x, y - other.y)
+        if (Math.abs(x - other.x) * scale >= 56 || Math.abs(y - other.y) * scale >= 56) continue
+        const distance = Math.hypot(x - other.x, y - other.y) * scale
         nearest = Math.min(nearest, distance)
         if (distance < clearance.get(other.position)) clearance.set(other.position, distance)
       }
@@ -684,6 +804,83 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     }
     geometry.rods.forEach(rod => (placedByRod.get(String(rod.id)) || []).forEach(({ position }) => addPoint(rod, position)))
     placedOnGround.forEach(({ position }) => addPoint(null, position))
+  }
+  const groundFeet = spatial ? new Map() : null
+  if (spatial) {
+    const dx = Math.min(4, Math.max(2, 3 * scale))
+    const dy = Math.min(11, Math.max(5, 9 * scale))
+    const shadows = []
+    const rails = []
+    const shadow = (point, radius) => {
+      const r = Math.min(12, Math.max(2, radius))
+      const x = point.x + dx
+      const y = point.y + dy
+      if (x + r * 1.2 >= 0 && x - r * 1.2 <= viewportWidth && y + r * 1.2 >= 0 && y - r * 1.2 <= viewportHeight) {
+        shadows.push({ x, y, r })
+      }
+    }
+    for (const rod of geometry.rods) {
+      const start = stageScreenPoint({ x: rod.x1, y: rod.y1 }, view)
+      const end = stageScreenPoint({ x: rod.x2, y: rod.y2 }, view)
+      const placed = placedByRod.get(String(rod.id)) || []
+      rails.push({ start, end })
+      const span = Math.hypot(end.x - start.x, end.y - start.y)
+      const gap = placed.length > 1 ? span / (placed.length - 1) : span
+      const radius = Math.min(22 * scale, Math.max(5 * scale, gap * .78)) * .36
+      for (const { position } of placed) shadow(stageScreenPoint(layoutFixturePoint(geometry, rod, position), view), radius)
+    }
+    for (const { fixture, position } of placedOnGround) {
+      const id = String(fixture.id || fixture.stableId)
+      const emphasized = id === String(snapshot.highlightFixtureId || '') || id === String(snapshot.draggingFixtureId || '')
+      const size = (options.fixedReportFixtureSize ? 16 : 16 * scale + (emphasized ? 4 * scale : 0))
+        * (Number(options.fixtureSizeScale) > 0 ? Number(options.fixtureSizeScale) : 1)
+      const type = getStageLampType(fixture, true)
+      const profile = type === 'profile' && size >= 10
+      groundFeet.set(position, {
+        type, halfWidth: Math.max(9, size) * .56,
+        top: size * (profile ? .23 : .34), bottom: size * (profile ? .43 : .55),
+      })
+    }
+    for (const [width, color] of [
+      [Math.min(10, Math.max(5, 6 * scale)), dark ? 'rgba(0,0,0,.15)' : 'rgba(38,56,73,.08)'],
+      [Math.min(5, Math.max(2, 3 * scale)), dark ? 'rgba(0,0,0,.23)' : 'rgba(38,56,73,.14)'],
+    ]) {
+      ctx.setLineWidth(width)
+      ctx.setStrokeStyle(color)
+      ctx.beginPath()
+      for (const { start, end } of rails) {
+        ctx.moveTo(start.x + dx, start.y + dy)
+        ctx.lineTo(end.x + dx, end.y + dy)
+      }
+      ctx.stroke()
+    }
+    if (shadows.length) for (const [factor, color] of [
+      [1.15, dark ? 'rgba(0,0,0,.18)' : 'rgba(38,56,73,.10)'],
+      [.78, dark ? 'rgba(0,0,0,.25)' : 'rgba(38,56,73,.16)'],
+    ]) {
+      ctx.setFillStyle(color)
+      ctx.beginPath()
+      for (const { x, y, r } of shadows) {
+        ctx.moveTo(x + r * factor, y)
+        ctx.arc(x, y, r * factor, 0, 2 * Math.PI)
+      }
+      ctx.fill()
+    }
+    if (placedOnGround.length) {
+      ctx.setFillStyle(dark ? 'rgba(0,0,0,.4)' : 'rgba(38,56,73,.22)')
+      ctx.beginPath()
+      for (const { position } of placedOnGround) {
+        const point = stageScreenPoint(layoutFixturePoint(geometry, null, position), view)
+        const { halfWidth, bottom } = groundFeet.get(position)
+        const y = point.y + bottom
+        ctx.moveTo(point.x - halfWidth * .95, y - .5)
+        ctx.lineTo(point.x + halfWidth * .95, y - .5)
+        ctx.lineTo(point.x + halfWidth * .8, y + Math.max(1, Math.min(2.2, halfWidth * .2)))
+        ctx.lineTo(point.x - halfWidth * .8, y + Math.max(1, Math.min(2.2, halfWidth * .2)))
+        ctx.closePath()
+      }
+      ctx.fill()
+    }
   }
   geometry.rods.forEach((rod) => {
     const front = rod.type === 'front'
@@ -695,7 +892,10 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const start = stageScreenPoint({ x: rod.x1, y: rod.y1 }, view)
     const end = stageScreenPoint({ x: rod.x2, y: rod.y2 }, view)
     if (stageSymbols) {
+      const dashed = !placed.length && options.emptyRodDash
+      if (dashed) ctx.setLineDash(dashed, 0)
       drawMetalRail(ctx, start, end, scale, front || legacySide, dark, interactive && options.placementMode === 'rod')
+      if (dashed) ctx.setLineDash([], 0)
     } else {
       ctx.setStrokeStyle(rodColor)
       ctx.setLineWidth(Math.max(3, (selectedRod ? 7 : 5) * scale))
@@ -716,12 +916,12 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     if (options.rodHitAreas && !options.hideRodLabels) {
       labels.push({ rod, start, end })
     } else if (!options.hideRodLabels) {
-      const labelOffsets = selectedRod || front || legacySide || picture
+      const labelOffsets = selectedRod || front || legacySide || options.exportMode
         ? annotationOffsets([0, -36 * pixelRatio, 36 * pixelRatio, -72 * pixelRatio, 72 * pixelRatio], [0, -22 * pixelRatio, 22 * pixelRatio, -44 * pixelRatio, 44 * pixelRatio])
         : scale >= 4
           ? annotationOffsets([0, -48 * pixelRatio, 48 * pixelRatio, -72 * pixelRatio, 72 * pixelRatio], [0])
         : [{ dx: 0, dy: 0 }]
-      const labelColor = picture ? (front || legacySide ? labelColors[0] : EXPORT_COLORS[dark ? 'dark' : 'light'].secondary) : rodColor
+      const labelColor = options.exportMode ? (front || legacySide ? labelColors[0] : EXPORT_COLORS[dark ? 'dark' : 'light'].secondary) : rodColor
       queueAnnotation(rod.label, labelPoint.x, labelPoint.y - 10 * scale, 14, labelColor, 'center',
         selectedRod ? 105 : front ? 90 : legacySide ? 60 : 95, labelOffsets)
     }
@@ -743,11 +943,12 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
       const highlighted = String(fixture.id || fixture.stableId) === String(snapshot.highlightFixtureId || '')
       const selected = String(fixture.id || fixture.stableId) === String(snapshot.selectedFixtureId || '')
       const dragging = String(fixture.id || fixture.stableId) === String(snapshot.draggingFixtureId || '')
-      const size = picture ? Math.min(32, Math.max(5, clearance.get(position) * .78))
+      const size = options.reportLabels ? Math.max(10, Math.min(22, clearance.get(position) * .9))
+        : picture ? Math.min(32, Math.max(5, clearance.get(position) * .78))
         : miniatureSize + (highlighted || dragging ? 4 * scale : 0)
       const ring = interactive ? size * .58 + 2 : size * .7 + 4 * scale
       if (stageSymbols) {
-        drawStageLamp(ctx, point, fixture, color, size, dark, interactive && fixture.checked, interactive && (highlighted || selected || dragging), markers)
+        drawStageLamp(ctx, point, fixture, color, size, dark, interactive && fixture.checked, interactive && (highlighted || selected || dragging), markers, options.reportLabels)
       } else {
         drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
         if (!options.exportMode && fixture.checked) drawAddressSetBadge(ctx, point, size, theme)
@@ -805,11 +1006,12 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     const highlighted = String(fixture.id || fixture.stableId) === String(snapshot.highlightFixtureId || '')
     const dragging = String(fixture.id || fixture.stableId) === String(snapshot.draggingFixtureId || '')
     const fixtureSizeScale = Number(options.fixtureSizeScale) > 0 ? Number(options.fixtureSizeScale) : 1
-    const size = picture ? Math.min(22, Math.max(5, clearance.get(position) * .78)) : (options.fixedReportFixtureSize
+    const size = options.reportLabels ? Math.max(10, Math.min(16, clearance.get(position) * .9))
+      : picture ? Math.min(22, Math.max(5, clearance.get(position) * .78)) : (options.fixedReportFixtureSize
       ? 16
       : 16 * scale + (highlighted || dragging ? 4 * scale : 0)) * fixtureSizeScale
     if (stageSymbols) {
-      drawStageLamp(ctx, point, fixture, color, size, dark, interactive && fixture.checked, interactive && (highlighted || selected || dragging), markers)
+      drawStageLamp(ctx, point, fixture, color, size, dark, interactive && fixture.checked, interactive && (highlighted || selected || dragging), markers, options.reportLabels, groundFeet?.get(position))
     } else {
       drawFixtureMiniature(ctx, point, classifyFixtureVisualType(fixture), color, size)
       if (highlighted || selected || dragging) {
@@ -823,7 +1025,7 @@ function renderStageDiagram(ctx, snapshot, options = {}) {
     }
     const label = stageScreenPoint({ x: worldPoint.x + 14, y: worldPoint.y + 19 }, view)
     const value = fixtureLabel(fixture)
-    if (value) queueAnnotation(options.reportLabels ? value : `地 · ${value}`, label.x, label.y,
+    if (value) queueAnnotation(options.reportLabels ? value : `${interactive ? '地面 ' : '地 · '}${value}`, label.x, label.y,
       options.fixtureLabelFontSize || (picture && clearance.get(position) >= 48 ? 15 : interactive ? 11 : 12), addressColor(color), 'left',
       options.fixtureLabelPriority || (highlighted || selected || dragging ? 116 : interactive ? 40 : 65),
       interactive
@@ -1155,7 +1357,8 @@ function renderLightingReportPage(ctx, snapshot = {}, page = {}, theme = 'light'
     forceAllAddresses: true,
     fixtureLabelFontSize: 15,
     reportLabels: true,
-    fixtureLabelColor: '#17243b',
+    emptyRodDash: [5, 4],
+    fixtureLabelColor: colors.title,
     fixtureLabelPriority: 130,
     exportMode: true,
   })
@@ -1168,6 +1371,7 @@ function renderLightingReportPage(ctx, snapshot = {}, page = {}, theme = 'light'
 
 module.exports = {
   renderStageDiagram,
+  renderFocusedRod,
   classifyFixtureVisualType,
   drawFixtureMiniature,
   wrapExportText,

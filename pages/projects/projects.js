@@ -9,6 +9,7 @@ const {
 const { vibrate } = require('../../utils/haptics')
 const { activatePrimaryTab } = require('../../utils/primary-navigation')
 const { countProjectLines } = require('../common/wiring-display')
+const { askExistingProject } = require('../common/project-duplicate')
 const { getLightingContexts } = require('../common/lighting-workspace')
 
 const PROJECT_FILTERS = [
@@ -213,14 +214,25 @@ Page({
 
   createProject() {
     if (this.data.workspaceError) return
-    wx.showModal({
+    const prompt = (content = '') => wx.showModal({
       title: '新建现场项目',
-      content: '',
+      content,
       editable: true,
       placeholderText: '例如：三楼会议室',
       confirmText: '创建',
       success: ({ confirm, content }) => {
         if (!confirm) return
+        const name = String(content || '').trim().slice(0, 30)
+        const snapshot = getWorkspaceSnapshot({ forceRefresh: true })
+        if (!snapshot.ok) {
+          wx.showToast({ title: snapshot.error, icon: 'none' })
+          return
+        }
+        const existing = snapshot.projects.find(project => project.name === name)
+        if (existing) {
+          askExistingProject(existing, () => this.openProjectById(existing.id), () => prompt(content))
+          return
+        }
         const project = createProject(content)
         if (!project) {
           wx.showToast({ title: content?.trim() ? '新建失败，请检查本地存储' : '请输入项目名称', icon: 'none' })
@@ -230,10 +242,14 @@ Page({
         this.refresh({ forceRefresh: true })
       },
     })
+    prompt()
   },
 
   openProject(event) {
-    const projectId = String(event.currentTarget.dataset.id || '')
+    this.openProjectById(String(event.currentTarget.dataset.id || ''))
+  },
+
+  openProjectById(projectId) {
     if (projectId) wx.navigateTo({
       url: `/pages/records/project?id=${encodeURIComponent(projectId)}`,
       fail: () => wx.showToast({ title: '打开失败，请重试', icon: 'none' }),

@@ -113,10 +113,10 @@ function createPageControllerChecks(context) {
     )
     assert(splWxml.includes('bindtap="openSharePreview"')
       && splWxml.includes('class="share-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}"')
-      && splWxml.includes('class="share-image" src="{{resultReportImagePath}}" mode="widthFix"')
+      && splWxml.includes('class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}"')
       && splWxml.includes('bindtap="previewResultReportImage"')
       && !splWxml.includes('share-image-frame'),
-    'SPL 结果图片预览必须使用可纵向滚动的 widthFix 图片，并保留生成和原图预览入口')
+    'SPL 结果图片预览必须使用按画布比例预留高度的可纵向滚动图片，并保留生成和原图预览入口')
     assert(splWxml.includes('class="share-state share-error"')
       && splWxml.includes('bindtap="retryResultReport"')
       && splWxml.includes('bindtap="closeSharePreview"')
@@ -474,6 +474,7 @@ function createPageControllerChecks(context) {
     let exportedSplCanvas = null
     const splReportContext = new Proxy({}, {
       get: (target, key) => {
+        if (key === 'createLinearGradient') return () => ({ addColorStop() {} })
         if (key === 'measureText') return (text) => ({ width: String(text).length * 14 })
         if (key === 'draw') return (reserve, callback) => {
           const done = typeof reserve === 'function' ? reserve : callback
@@ -1457,7 +1458,8 @@ function createPageControllerChecks(context) {
     dmxPage.requestDeleteGroup({ currentTarget: { dataset: { index: 0 } } })
     assert.strictEqual(dmxPage.data.pendingChange.valid, true)
     assert.strictEqual(dmxPage.data.pendingChange.remainingGroupCount, 0)
-    assert(dmxWxml.includes('删除后当前方案将没有灯具'), '最后一组预览须明确确认后会留下空方案')
+    assert(dmxPage.data.pendingChange.deleteAddressText.includes('删除后当前方案将没有灯具'), '最后一组预览须明确确认后会留下空方案')
+    assert(dmxWxml.includes('{{pendingChange.deleteAddressText}}'), '最后一组预览须显示空方案说明')
     assert.strictEqual(storageWriteCount, storageWritesBeforeLastGroupConfirm, '最后一组确认前不得写入偏好')
     completeRenderedDmxClose(dmxPage, 'pendingChange', () => dmxPage.confirmPendingChange())
     assert.strictEqual(dmxPage.data.groups.length, 0, '确认删除最后一组后须保留空方案')
