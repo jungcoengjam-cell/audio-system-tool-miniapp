@@ -338,8 +338,8 @@ function calculateResultReportHeight(payload, measureContext) {
   return buildReportModel(payload, measureContext).height
 }
 
-function drawResultReport(context, payload, height, theme = 'light') {
-  const model = buildReportModel(payload, context)
+function drawResultReport(context, payload, height, theme = 'light', preparedModel) {
+  const model = preparedModel || buildReportModel(payload, context)
   if (model.height > height) {
     throw new RangeError('增益结果图片的高度与实际排版不匹配。')
   }
@@ -362,6 +362,7 @@ function drawResultReport(context, payload, height, theme = 'light') {
 }
 
 module.exports = {
+  buildReportModel,
   calculateResultReportHeight,
   drawResultReport,
   getCanonicalResultNature,

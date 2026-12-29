@@ -142,7 +142,7 @@ function createPackageChecks(context) {
       }
       deps.set(file, dependencies)
     }
-    // 分包对主包的引用不能代替主包自己的入口。
+    // 主包文件必须从主包入口静态可达。
     const reachable = new Set(['app.js', ...appConfig.pages.map((page) => `${page}.js`)])
     for (const file of reachable) {
       assert.strictEqual(owners.get(file), '', `主包入口不在主包中：${file}`)
@@ -150,6 +150,16 @@ function createPackageChecks(context) {
     }
     for (const [file, owner] of owners) {
       if (!owner) assert(reachable.has(file), `主包未使用该 JS：${file}`)
+    }
+    for (const [tool, reports] of Object.entries({
+      limiter: ['limiter-report'],
+      spl: ['spl-report', 'spl-chart'],
+      cable: ['cable-report', 'cable-chart'],
+    })) {
+      assert(reachable.has(`pages/${tool}/${tool}.js`), `${tool} 页面必须在主包且静态可达`)
+      for (const report of reports) {
+        assert(reachable.has(`pages/${tool}/${report}.js`), `${report} 必须从主包入口静态可达`)
+      }
     }
     return deps
   }
@@ -543,19 +553,30 @@ function createPackageChecks(context) {
       const group = appConfig.subPackages.find((item) => item.root === `pages/${name}`)
       assert.deepStrictEqual(group?.pages, [name], `${name} 必须按原路由拆分，保留旧收藏和跳转路径`)
     }
+    for (const name of ['limiter', 'spl', 'cable']) {
+      assert(appConfig.pages.includes(`pages/${name}/${name}`), `${name} 必须位于主包`)
+      assert(!appConfig.subPackages.some(item => item.root === `pages/${name}`), `${name} 不应拆为分包`)
+    }
     const basisSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/basis')
     assert(basisSubPackage?.pages?.includes('detail'), '依据详情页未注册为独立分包')
     assert(!appConfig.pages.includes('pages/basis/detail'), '依据详情页仍位于主包 pages 中')
     const productsSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/products')
-    assert(productsSubPackage?.pages?.includes('library') && productsSubPackage?.pages?.includes('detail'), '产品库页面未注册为按需独立分包')
-    assert(!appConfig.pages.includes('pages/products/library') && !appConfig.pages.includes('pages/products/detail'), '产品库页面仍位于主包 pages 中')
+    assert.deepStrictEqual(productsSubPackage?.pages, ['library', 'detail'], '产品库和详情应注册为按需独立分包页面')
+    assert(!appConfig.pages.includes('pages/products/library') && !appConfig.pages.includes('pages/products/detail')
+      && !appConfig.pages.includes('pages/products/coverage/index'), '产品页面或声场覆盖组件仍位于主包 pages 中')
+    const splConfig = JSON.parse(fs.readFileSync(path.join(root, 'pages/spl/spl.json'), 'utf8'))
+    const coverageConfig = JSON.parse(fs.readFileSync(path.join(root, 'pages/products/coverage/index.json'), 'utf8'))
+    assert.equal(splConfig.usingComponents?.['coverage-panel'], '/pages/products/coverage/index', '声场覆盖异步组件路径错误')
+    assert.equal(splConfig.componentPlaceholder?.['coverage-panel'], 'view', '声场覆盖缺少异步组件占位')
+    assert.equal(coverageConfig.component, true, '声场覆盖必须为组件')
     const recordsSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/records')
     assert.deepStrictEqual(recordsSubPackage?.pages, ['project', 'report'], '项目详情和报告页面应位于 records 按需分包')
     assert(!appConfig.pages.includes('pages/records/project') && !appConfig.pages.includes('pages/records/report'),
       'records 页面仍位于主包 pages 中')
     const mainPackagePaths = new Set(mainPackage.files.map(normalizeRelativePath))
     const productsSubPackagePaths = new Set((packageGroups.find((group) => group.root === 'pages/products')?.files || []).map(normalizeRelativePath))
-    ;['pages/products/utils/products.js', 'pages/products/utils/dmx-product-import.js', 'pages/products/data/speaker-specifications.js'].forEach((file) => {
+    ;['pages/products/utils/products.js', 'pages/products/utils/dmx-product-import.js', 'pages/products/data/speaker-specifications.js',
+      'pages/products/coverage/scene.js', ...['js', 'json', 'wxml', 'wxss'].map(ext => `pages/products/coverage/index.${ext}`)].forEach((file) => {
       assert(productsSubPackagePaths.has(file), `${file} 未包含在产品分包中`)
       assert(!mainPackagePaths.has(file), `${file} 被计入主包`)
     })

@@ -1,3 +1,10 @@
+<template name="product-spec-cell">
+  <view class="{{wide ? 'spec-cell spec-cell-wide' : 'spec-cell'}}">
+    <view class="spec-value">{{value}}{{unit ? ' ' + unit : ''}}</view>
+    <view class="spec-label">{{label}}</view>
+  </view>
+</template>
+
 <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}">
   <view wx:if="{{product}}" class="page-content">
     <view class="hero">
@@ -35,48 +42,21 @@
       <view class="card-title">基础参数</view>
       <view wx:if="{{product.bandRows.length}}" class="split-band-warning">该型号采用分通道驱动。下列基础值仅为产品库兼容记录，不代表整箱统一参数；实际设置以下方分频段数据为准。</view>
       <view class="spec-grid">
-        <view class="spec-cell">
-          <view class="spec-value">{{product.ratedPower}} W</view>
-          <view class="spec-label">{{product.bandRows.length ? '基础记录额定功率' : '额定功率'}}</view>
-        </view>
-        <view class="spec-cell">
-          <view class="spec-value">{{product.powerLimitText}}</view>
-          <view class="spec-label">{{product.bandRows.length ? '基础记录峰值功率' : product.powerLimitLabel}}</view>
-        </view>
-        <view class="spec-cell">
-          <view class="spec-value">{{product.impedance}} Ω</view>
-          <view class="spec-label">{{product.bandRows.length ? '基础记录阻抗' : '标称阻抗'}}</view>
-        </view>
-        <view class="spec-cell">
-          <view class="spec-value">{{product.minimumFrequencyText}}</view>
-          <view class="spec-label">最低工作频率</view>
-        </view>
-        <view class="spec-cell spec-cell-wide">
-          <view class="spec-value">{{product.sensitivityText}}</view>
-          <view class="spec-label">{{product.bandRows.length ? '基础记录灵敏度 @ 1W/1m' : '灵敏度 @ 1W/1m'}}</view>
-        </view>
+        <template is="product-spec-cell" data="{{value: product.ratedPower, label: product.bandRows.length ? '基础记录额定功率' : '额定功率', unit: 'W'}}"/>
+        <template is="product-spec-cell" data="{{value: product.powerLimitText, label: product.bandRows.length ? '基础记录峰值功率' : product.powerLimitLabel}}"/>
+        <template is="product-spec-cell" data="{{value: product.impedance, label: product.bandRows.length ? '基础记录阻抗' : '标称阻抗', unit: 'Ω'}}"/>
+        <template is="product-spec-cell" data="{{value: product.minimumFrequencyText, label: '最低工作频率'}}"/>
+        <template is="product-spec-cell" data="{{value: product.sensitivityText, label: product.bandRows.length ? '基础记录灵敏度 @ 1W/1m' : '灵敏度 @ 1W/1m', wide: true}}"/>
       </view>
     </view>
 
     <view wx:if="{{product.type == 'camera'}}" class="card">
       <view class="card-title">摄像机基础参数</view>
       <view class="spec-grid camera-basic">
-        <view class="spec-cell spec-cell-wide">
-          <view class="spec-value">{{product.sensor}}</view>
-          <view class="spec-label">图像传感器</view>
-        </view>
-        <view class="spec-cell">
-          <view class="spec-value">{{product.megapixelsText}}</view>
-          <view class="spec-label">有效像素</view>
-        </view>
-        <view class="spec-cell">
-          <view class="spec-value">{{product.viewRows.length}} 组</view>
-          <view class="spec-label">镜头/取景参数</view>
-        </view>
-        <view class="spec-cell spec-cell-wide">
-          <view class="spec-value">{{product.mountLabel}}</view>
-          <view class="spec-label">物理安装结构</view>
-        </view>
+        <template is="product-spec-cell" data="{{value: product.sensor, label: '图像传感器', wide: true}}"/>
+        <template is="product-spec-cell" data="{{value: product.megapixelsText, label: '有效像素'}}"/>
+        <template is="product-spec-cell" data="{{value: product.viewRows.length, label: '镜头/取景参数', unit: '组'}}"/>
+        <template is="product-spec-cell" data="{{value: product.mountLabel, label: '物理安装结构', wide: true}}"/>
       </view>
     </view>
 

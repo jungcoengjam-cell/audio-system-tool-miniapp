@@ -1026,7 +1026,7 @@ function testAudioInitialDataPageSemantics() {
     const payload = payloads[0]
     assert.deepStrictEqual(Object.keys(payload), [
       'outputId', 'inputId', 'outputEndpoint', 'inputEndpoint', 'manualSelected', 'selections',
-      'showRestoredHint', 'wiringStorageWarning', 'model', 'supported', 'wiringStatus',
+      'showRestoredHint', 'wiringStorageWarning', 'unsupportedReason', 'supported', 'wiringStatus',
       'selectionSummary', 'criticalNotes', 'wiringGuide', 'outputSignalPortLabel', 'outputSignalTypeLabel',
       'inputSignalPortLabel', 'inputSignalTypeLabel', 'outputSignalSummary', 'inputSignalSummary',
       'outputOptions', 'inputOptions', 'viewMode', 'face', 'hasBothEndpoints', 'theme',
@@ -1041,7 +1041,7 @@ function testAudioInitialDataPageSemantics() {
     assert.strictEqual(payload.resultReportCanvasHeight, reportHeights[0])
     assert.strictEqual(payload.outputEndpoint.id, 'xlrBalanced')
     assert.strictEqual(payload.inputEndpoint.id, 'terminalBalanced')
-    assert.strictEqual(payload.wiringGuide, originalFunctions.getWiringGuide(payload.model))
+    assert.strictEqual(payload.wiringGuide, originalFunctions.getWiringGuide(page._wiringModel))
     assert.strictEqual(selectionCalls, 1)
     assert.strictEqual(modelCalls, 1)
     assert.strictEqual(guideCalls, 1)
@@ -1068,7 +1068,7 @@ function testAudioInitialDataPageSemantics() {
     const secondPage = createPage()
     secondPage.onLoad.call(secondPage, {})
     assert.strictEqual(payloads.length, 2)
-    assert.notStrictEqual(payloads[0].model, payloads[1].model,
+    assert.notStrictEqual(page._wiringModel, secondPage._wiringModel,
       'a new onLoad must retain the existing per-model layout cache identity')
     assert.strictEqual(diagramCalls, 2)
     assert.strictEqual(reportCalls, 2)

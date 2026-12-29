@@ -1,0 +1,1 @@
+<view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view>

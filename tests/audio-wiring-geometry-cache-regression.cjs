@@ -213,7 +213,7 @@ async function renderFromOnReady(page, owner, renderer) {
   page.onReady()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.strictEqual(page.data.diagramError, '', 'the real onReady draw path must finish without a renderer error')
-  assert.strictEqual(renderer.getDiagramHeight(page.data.diagramCanvasWidth, page.data.model, {
+  assert.strictEqual(renderer.getDiagramHeight(page.data.diagramCanvasWidth, page._wiringModel, {
     layout: 'solder-wiring', selectedId: page.data.selectedId, theme: page.data.theme, showTitle: false,
   }), page.data.diagramCanvasHeight)
   return { recorder, canvas }
@@ -257,12 +257,12 @@ async function main() {
   cold.onLoad({})
   assert.strictEqual(global.__audioWiringGeometryBuilderCalls, 2,
     'the cold audio onLoad must solve screen and report geometry once each')
-  assert.strictEqual(cold.data.model.status, 'ready')
+  assert.strictEqual(cold._wiringModel.status, 'ready')
   const warm = makePage(definition)
   warm.onLoad({})
   assert.strictEqual(global.__audioWiringGeometryBuilderCalls, 2,
     'the second real factory model must hit both successful onLoad geometry slots')
-  assert.notStrictEqual(cold.data.model, warm.data.model, 'page entries must keep distinct mutable model objects')
+  assert.notStrictEqual(cold._wiringModel, warm._wiringModel, 'page entries must keep distinct mutable model objects')
   assert.strictEqual(warm.data.diagramCanvasHeight, cold.data.diagramCanvasHeight)
   assert.strictEqual(warm.data.resultReportCanvasHeight, cold.data.resultReportCanvasHeight)
 
@@ -279,8 +279,8 @@ async function main() {
   const drawReport = (page, owner) => {
     const recorder = makeCanvasRecorder()
     const options = reportOptions(page.data)
-    const photos = canvasPhotos(photoModule, page.data.model, owner)
-    const result = renderer.drawWiringReport(recorder.context, page.data.model, 720,
+    const photos = canvasPhotos(photoModule, page._wiringModel, owner)
+    const result = renderer.drawWiringReport(recorder.context, page._wiringModel, 720,
       page.data.resultReportCanvasHeight, { ...options, photos })
     return { recorder, result }
   }
@@ -290,22 +290,22 @@ async function main() {
     layout: 'solder-wiring', selectedId: page.data.selectedId,
     theme: page.data.theme, showTitle: false,
   })
-  const coldMetrics = renderer.drawWiringDiagram(coldMetricsRecorder.context, cold.data.model,
+  const coldMetrics = renderer.drawWiringDiagram(coldMetricsRecorder.context, cold._wiringModel,
     cold.data.diagramCanvasWidth, cold.data.diagramCanvasHeight,
-    { ...diagramOptions(cold), photos: canvasPhotos(photoModule, cold.data.model, 'cold-metrics') })
-  const warmMetrics = renderer.drawWiringDiagram(warmMetricsRecorder.context, warm.data.model,
+    { ...diagramOptions(cold), photos: canvasPhotos(photoModule, cold._wiringModel, 'cold-metrics') })
+  const warmMetrics = renderer.drawWiringDiagram(warmMetricsRecorder.context, warm._wiringModel,
     warm.data.diagramCanvasWidth, warm.data.diagramCanvasHeight,
-    { ...diagramOptions(warm), photos: canvasPhotos(photoModule, warm.data.model, 'warm-metrics') })
+    { ...diagramOptions(warm), photos: canvasPhotos(photoModule, warm._wiringModel, 'warm-metrics') })
   const coldGeometry = routeGeometry(coldMetrics)
-  assertRouteEndpoints(coldMetrics, cold.data.model, 'cold route mapping')
-  assertRouteEndpoints(warmMetrics, warm.data.model, 'warm route mapping')
+  assertRouteEndpoints(coldMetrics, cold._wiringModel, 'cold route mapping')
+  assertRouteEndpoints(warmMetrics, warm._wiringModel, 'warm route mapping')
   assert.deepStrictEqual(routeGeometry(warmMetrics), coldGeometry,
     'cold and hot route polylines, anchors, and heights must be numerically identical')
   assert.notStrictEqual(coldMetrics.connectionAnchors[0].points, warmMetrics.connectionAnchors[0].points,
     'route points must be copied into each page instead of shared')
-  assert.deepStrictEqual(renderer.getWiringHitAreas(cold.data.model, cold.data.diagramCanvasWidth,
+  assert.deepStrictEqual(renderer.getWiringHitAreas(cold._wiringModel, cold.data.diagramCanvasWidth,
     cold.data.diagramCanvasHeight, diagramOptions(cold)),
-  renderer.getWiringHitAreas(warm.data.model, warm.data.diagramCanvasWidth,
+  renderer.getWiringHitAreas(warm._wiringModel, warm.data.diagramCanvasWidth,
     warm.data.diagramCanvasHeight, diagramOptions(warm)),
   'hit testing areas must match between cold and hot renderer paths')
   assert.deepStrictEqual(commandsWithoutImageIdentity(coldMetricsRecorder.commands),
@@ -328,7 +328,7 @@ async function main() {
   afterMutation.onLoad({})
   assert.strictEqual(global.__audioWiringGeometryBuilderCalls, 2,
     'mutating caller-owned route points must not poison the frozen cross-model geometry snapshot')
-  const afterMutationMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, afterMutation.data.model,
+  const afterMutationMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, afterMutation._wiringModel,
     afterMutation.data.diagramCanvasWidth, afterMutation.data.diagramCanvasHeight,
     diagramOptions(afterMutation))
   assert.deepStrictEqual(routeGeometry(afterMutationMetrics), coldGeometry,
@@ -342,19 +342,19 @@ async function main() {
   assert.strictEqual(global.__audioWiringGeometryBuilderCalls, beforeReorderedSolve + 2,
     'reversed direct-solver output must cold-build screen and report geometry')
   global.__audioWiringGeometryBuilderBehavior = 'normal'
-  const reorderedMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, reorderedCold.data.model,
+  const reorderedMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, reorderedCold._wiringModel,
     reorderedCold.data.diagramCanvasWidth, reorderedCold.data.diagramCanvasHeight,
     { layout: 'solder-wiring', selectedId: '', theme: reorderedCold.data.theme, showTitle: false })
-  assertRouteEndpoints(reorderedMetrics, reorderedCold.data.model, 'reordered cold row result')
+  assertRouteEndpoints(reorderedMetrics, reorderedCold._wiringModel, 'reordered cold row result')
   const reorderedHot = makePage(definition)
   const beforeReorderedHit = global.__audioWiringGeometryBuilderCalls
   reorderedHot.onLoad({})
   assert.strictEqual(global.__audioWiringGeometryBuilderCalls, beforeReorderedHit,
     'stable connection IDs must hit both on-load slots regardless of row array order')
-  const reorderedHotMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, reorderedHot.data.model,
+  const reorderedHotMetrics = renderer.drawWiringDiagram(makeCanvasRecorder().context, reorderedHot._wiringModel,
     reorderedHot.data.diagramCanvasWidth, reorderedHot.data.diagramCanvasHeight,
     { layout: 'solder-wiring', selectedId: '', theme: reorderedHot.data.theme, showTitle: false })
-  assertRouteEndpoints(reorderedHotMetrics, reorderedHot.data.model, 'reordered warm row cache result')
+  assertRouteEndpoints(reorderedHotMetrics, reorderedHot._wiringModel, 'reordered warm row cache result')
   assert.deepStrictEqual(routeGeometry(reorderedHotMetrics), routeGeometry(reorderedMetrics),
     'the cache must preserve each route’s actual physical endpoint pins after order normalization')
   preferences = undefined
@@ -447,12 +447,12 @@ async function main() {
   assert.strictEqual(global.__audioWiringGeometryBuilderCalls, previousCalls + 2,
     'changing the factory endpoint combination must miss both screen and report geometry')
 
-  const getterModel = { ...cold.data.model }
+  const getterModel = { ...cold._wiringModel }
   let getterReads = 0
   Object.defineProperty(getterModel, 'title', {
     enumerable: true,
     configurable: true,
-    get() { getterReads += 1; return cold.data.model.title },
+    get() { getterReads += 1; return cold._wiringModel.title },
   })
   const endRejectedScope = renderer.registerOnLoadSolderGeometryCacheModel(getterModel)
   endRejectedScope()

@@ -78,7 +78,7 @@ function splitTaskIntoSegments(task, segmentHeight = REPORT_SEGMENT_HEIGHT) {
   return segments
 }
 
-function buildGenericTasks(record, measureContext) {
+function buildGenericTasks(record, measureContext, displayInfo = null) {
   const {
     buildResultReportPayload,
     calculateResultReportHeight,
@@ -98,12 +98,13 @@ function buildGenericTasks(record, measureContext) {
     const canonical = getCanonicalResultLines(record, initialPayload.moduleLabel)
     const specializedPayload = { ...initialPayload, lines: canonical.lines }
     if (record.module === 'limiter') specializedPayload.power = renderer.restorePower(record)
-    const specializedHeight = renderer.calculateResultReportHeight(specializedPayload, measureContext)
+    const specializedModel = renderer.buildReportModel(specializedPayload, measureContext)
+    const specializedHeight = specializedModel.height
     if (!Number.isFinite(specializedHeight) || specializedHeight < 1) {
       return fail(`${initialPayload.moduleLabel}原生图片无法计算安全排版高度。`)
     }
     tasks.push(makeTask(record.module, `${initialPayload.moduleLabel} · 原生图`, (context) => {
-      renderer.drawResultReport(context, specializedPayload, specializedHeight)
+      renderer.drawResultReport(context, specializedPayload, specializedHeight, 'light', specializedModel)
       return { width: REPORT_WIDTH, height: specializedHeight }
     }, { height: specializedHeight }))
 
@@ -127,8 +128,9 @@ function buildGenericTasks(record, measureContext) {
     ok: true,
     tasks: pages.map((page, index) => {
       const pagePayload = buildResultReportPayload(page)
+      if (pagePayload && displayInfo) Object.assign(pagePayload, displayInfo)
       const height = calculateResultReportHeight(pagePayload)
-      const title = `${initialPayload.moduleLabel} · 第 ${index + 1} / ${pages.length} 页`
+      const title = `${displayInfo?.moduleLabel || initialPayload.moduleLabel} · 第 ${index + 1} / ${pages.length} 页`
       return makeTask(record.module, title, (context) => {
         drawResultReport(context, pagePayload, height)
         return { width: REPORT_WIDTH, height }
@@ -255,10 +257,11 @@ function buildSplTask(record, measureContext) {
   ].join('\n')
   if (expected !== record.resultText) return fail('声压级历史结果与保存的计算结果不一致，未生成替代图。')
   const payload = splReport.buildSplReportPayload({ result })
-  const height = splReport.calculateSplReportHeight(payload, measureContext)
+  const layout = splReport.buildSplReportLayout(measureContext, payload)
+  const height = layout.height
   if (!Number.isFinite(height) || height < 1) return fail('声压级原生结果图无法计算安全分页高度。')
   return { ok: true, tasks: [makeTask('spl', '声压级原生结果图', (context) => {
-    splReport.drawSplReport(context, payload, height)
+    splReport.drawSplReport(context, payload, height, 'light', layout)
     return { width: splReport.REPORT_WIDTH, height }
   }, { height })] }
 }
@@ -1002,7 +1005,17 @@ function buildReportImageTasks(item, projectName = '', measureContext = null, li
   }
   if (item.type !== 'calculation' || !item.record) return fail('该内容项不是完整的报告快照。')
   const module = item.record.module
-  if (module === 'spl') return buildSplTask(item.record, measureContext)
+  if (module === 'spl') {
+    if (hasOwn(item.record.preferences, 'coverage')) {
+      if (item.record.preferences.coverage?.version !== 1) return fail('声场覆盖记录版本无法识别，未生成替代图片。')
+      return buildGenericTasks(item.record, measureContext, {
+        moduleLabel: '声场覆盖',
+        trustLabel: '自由场直达声场模拟',
+        trustDescription: '根据音箱说明书参数、场地几何和模拟输入功率估算自由场直达声分布，不代表现场实测。',
+      })
+    }
+    return buildSplTask(item.record, measureContext)
+  }
   if (module === 'cable') return buildCableTask(item.record, measureContext)
   if (module === 'ledScreen') return buildLedTask(item.record, measureContext)
   if (module === 'dmxAddress') return buildDmxAddressTask(item.record, measureContext)

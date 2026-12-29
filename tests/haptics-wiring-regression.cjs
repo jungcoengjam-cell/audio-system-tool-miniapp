@@ -83,7 +83,7 @@ function testAudioModeAndCopyFeedback() {
   assert.deepEqual(runtime.vibrations, ['light'], 'changing the diagram mode gives light feedback')
 
   const { getWiringModel } = require('../pages/audio-wiring/wiring-model')
-  page.data.model = getWiringModel('xlrBalanced', 'terminalBalanced')
+  page._wiringModel = getWiringModel('xlrBalanced', 'terminalBalanced')
   let current = true
   page._wiringLifecycle = { currentToken: () => 1, isCurrent: () => current }
   page.copyConnection()

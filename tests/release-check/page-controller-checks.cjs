@@ -89,7 +89,7 @@ function createPageControllerChecks(context) {
     const templateRelativePath = 'templates/result-report-preview.wxml'
     const templatePath = path.join(root, templateRelativePath)
     assert(fs.existsSync(templatePath), '共享结果图片 Canvas/预览模板不存在')
-    const template = fs.readFileSync(templatePath, 'utf8')
+    const template = expandWxmlIncludes(templateRelativePath)
     assert(template.includes('canvas-id="resultReportCanvas"')
       && template.includes('bindtap="shareResultReportImage"')
       && template.includes('bindtap="saveResultReportImage"'),
@@ -102,7 +102,7 @@ function createPageControllerChecks(context) {
         `${page} 页面未唯一引用共享结果图片模板`,
       )
     })
-    const splWxml = fs.readFileSync(path.join(root, 'pages/spl/spl.wxml'), 'utf8')
+    const splWxml = expandWxmlIncludes('pages/spl/spl.wxml')
     const splJs = fs.readFileSync(path.join(root, 'pages/spl/spl.js'), 'utf8')
     const splReport = fs.readFileSync(path.join(root, 'pages/spl/spl-report.js'), 'utf8')
     const nativeImagePreviewSource = fs.readFileSync(path.join(root, 'pages/native-image-preview.js'), 'utf8')
@@ -124,9 +124,9 @@ function createPageControllerChecks(context) {
       && splWxml.includes('bindtap="saveResultReportImage"'),
     'SPL 页内结果图片预览缺少失败重试、关闭、转发或保存入口')
     assert.strictEqual(
-      (splWxml.match(/disabled="\{\{!resultReportImagePath \|\| isGeneratingResultReport \|\| isCheckingResultReportCache \|\| isCalculationPending\}\}"/g) || []).length,
+      (splWxml.match(/disabled="\{\{!resultReportImagePath \|\| isGeneratingResultReport \|\| isCheckingResultReportCache \|\| \(isCalculationPending&&!covering\)\}\}"/g) || []).length,
       2,
-      'SPL 转发与保存必须在无缓存、生成中、检查缓存或计算待定时禁用',
+      'SPL 转发与保存必须保留无缓存、生成中、检查缓存和估算待计算保护，并允许覆盖图生成时分享',
     )
     assert(splJs.includes('generateResultReportImage()')
       && splJs.includes("require('../../utils/report-image-actions')")
@@ -152,12 +152,13 @@ function createPageControllerChecks(context) {
       && splReport.includes('function calculateSplReportHeight('),
     'SPL 本地结果图片预览缺少生成、缓存校验、整图布局、原图、转发、保存或本地 renderer')
     const gainWxml = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-structure.wxml'), 'utf8')
+    const gainExpandedWxml = expandWxmlIncludes('pages/gain-structure/gain-structure.wxml')
     const gainOverlay = fs.readFileSync(path.join(root, 'pages/gain-structure/gain-overlays.wxml'), 'utf8')
     assert(!gainWxml.includes('../..\/templates\/result-report-preview.wxml')
       && gainWxml.includes('<include src="./gain-overlays.wxml" />')
       && gainOverlay.includes('bindtap="shareResultReportImage"')
       && gainOverlay.includes('bindtap="saveResultReportImage"')
-      && gainWxml.includes('canvas-id="resultReportCanvas"'),
+      && gainExpandedWxml.includes('canvas-id="resultReportCanvas"'),
     '增益架构本地结果图片模板缺少 Canvas、发送或保存入口')
     const limiter = expandWxmlIncludes('pages/limiter/limiter.wxml')
     const limiterShareActions = /<view class="share-actions result-footer">([\s\S]*?)<\/view>/.exec(limiter)

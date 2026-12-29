@@ -124,7 +124,13 @@ test('重置偏好在首次删除失败时停止并提示，再次确认后可�
   assert.equal(removed.length, 2)
   assert.match(toast, /部分设置未恢复/)
   settings.resetPreferences()
-  assert.equal(removed.length, 10)
+  assert.equal(removed.length, 11)
+  assert.deepEqual(removed, [
+    'audioTool.limiter.preferences', 'audioTool.spl.preferences',
+    'audioTool.limiter.preferences', 'audioTool.spl.preferences', 'audioTool.spl.coverage.preferences',
+    'audioTool.cable.preferences', 'audioTool.camera.preferences', 'audioTool.ledScreen.preferences',
+    'audioTool.gainStructure.preferences', 'audioTool.dmxAddress.preferences', 'audioTool.toolVisibility.v1',
+  ])
   assert.equal(toast, '已恢复默认')
 })
 

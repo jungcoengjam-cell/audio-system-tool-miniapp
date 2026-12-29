@@ -24,9 +24,9 @@ const {
 const {
   REPORT_CANVAS_ID,
   REPORT_WIDTH,
+  buildSplReportLayout,
   buildSplReportPayload,
   buildSplReportSignature,
-  calculateSplReportHeight,
   drawSplReport,
   getExportDimensions,
 } = require('../common/report-modules').spl()
@@ -56,6 +56,7 @@ const {
 
 const DEFAULT_SPEAKER_MODEL = 'TS-803C'
 const PREFERENCE_KEY = 'audioTool.spl.preferences'
+const COVERAGE_PREFERENCE_KEY = 'audioTool.spl.coverage.preferences'
 const INPUT_CALCULATION_DELAY = 160
 const SHEET_TRANSITION_DURATION = 320
 const SELECTOR_TRANSITION_DURATION = 180
@@ -207,6 +208,12 @@ Page({
   ...resultActionMethods,
   ...createEditorNavigationMethods(requestEditorLeave, saveEditorRecordAction),
   data: {
+    covering: false,
+    coverageRequested: false,
+    coverageReady: false,
+    coverageSource: null,
+    coverageCanUse: false,
+    coverageCanReset: false,
     resultActionsVisible: false,
     selectedSpeaker: speakerOptions[defaultSpeakerIndex],
     speakerCategories,
@@ -258,6 +265,7 @@ Page({
 
   onLoad(options = {}) {
     attachResultEditor(this, 'spl', options)
+    this._coverageEditorPage = Boolean(options.editorSessionId)
     const finishInitialization = startMeasurement('声压级/初始化总耗时')
     this._pageVisible = false
     this._favoriteSyncedSinceLoad = false
@@ -277,6 +285,7 @@ Page({
     this._projectKeyboardBaselineHeight = 0
     this._projectKeyboardWindowHeight = 0
     const preferences = readPreferences(PREFERENCE_KEY)
+    const hasCoveragePreferences = Object.prototype.hasOwnProperty.call(preferences, 'coverage')
     const hasSpeakerModel = Object.prototype.hasOwnProperty.call(preferences, 'speakerModel')
     const hasDistanceText = Object.prototype.hasOwnProperty.call(preferences, 'distanceText')
     const speakerModel = hasSpeakerModel
@@ -288,7 +297,15 @@ Page({
     const countIndex = preferences.speakerCount === null
       ? -1
       : findValueIndex(this.data.counts, preferences.speakerCount)
+    const coverageSpeakerCount = countIndex >= 0 ? this.data.counts[countIndex] : 0
     const changes = {
+      coverageSource: hasCoveragePreferences ? {
+        model: speakerModel,
+        count: coverageSpeakerCount,
+        coverage: preferences.coverage,
+      } : null,
+      covering: hasCoveragePreferences,
+      coverageRequested: hasCoveragePreferences,
       speakerIndex,
       distanceText: hasDistanceText
         ? String(preferences.distanceText ?? '')
@@ -328,14 +345,17 @@ Page({
   onShow() {
     nativeImagePreview.onShow(this)
     this._pageVisible = true
-    measure(this)
-    if (this.data.result) {
+    if (!this.data.covering) measure(this)
+    if (this.data.covering ? this.data.coverageCanUse : this.data.result) {
       syncPageFavorite(this)
       this._favoriteSyncedSinceLoad = true
     }
   },
 
-  onReady() { measure(this) },
+  onReady() {
+    if (!this.data.covering) measure(this)
+    if (!this.data.covering && !this.data.coverageRequested) this.setData({ coverageRequested: true })
+  },
 
   onHide() {
     this._reportPreparation = null
@@ -687,14 +707,89 @@ Page({
     return buildPreferences(state)
   },
 
+  openCoverage() {
+    if (this.data.covering) return false
+    const preferences = buildPreferences(this.data)
+    const savedCoverage = !this.data.coverageSource && !this._coverageEditorPage
+      ? readPreferences(COVERAGE_PREFERENCE_KEY) : {}
+    const coverageSource = {
+      model: preferences.speakerModel,
+      count: preferences.speakerCount || 0,
+      ...(Object.prototype.hasOwnProperty.call(savedCoverage, 'coverage') ? { coverage: savedCoverage.coverage } : {}),
+    }
+    this.hideResultActions()
+    if (this.data.shareSheetVisible) this.closeSharePreview({ silent: true })
+    this.setData({
+      covering: true,
+      coverageRequested: true,
+      coverageSource,
+      coverageCanUse: false,
+      coverageCanReset: false,
+      currentFavorite: false,
+    })
+    return true
+  },
+
+  backToEstimate() {
+    if (!this.data.covering) return false
+    this.hideResultActions()
+    if (this.data.shareSheetVisible) this.closeSharePreview({ silent: true })
+    if (!this.resultReportSignature) {
+      this.setData({ resultReportImagePath: '', resultReportPreviewVisible: false, resultReportError: '' })
+    }
+    this.setData({ covering: false }, () => {
+      measure(this)
+      if (this.data.result) syncPageFavorite(this)
+    })
+    return true
+  },
+
+  onCoverageReady() {
+    if (this.data.coverageReady) return
+    this.setData({ coverageReady: true })
+  },
+
+  onCoverageSceneChange(event) {
+    if (!this._coverageEditorPage) writePreferences(COVERAGE_PREFERENCE_KEY, event.detail)
+  },
+
+  toggleCoverageActions(event) {
+    if (!this.data.covering) {
+      this.hideResultActions()
+      return false
+    }
+    const canUse = Boolean(event?.detail?.canUse)
+    const canReset = Boolean(event?.detail?.canReset)
+    this.setData({
+      coverageCanUse: canUse,
+      coverageCanReset: canReset,
+      currentFavorite: canUse ? this.data.currentFavorite : false,
+    })
+    if (canUse) syncPageFavorite(this)
+    this.toggleResultActions()
+    return true
+  },
+
   getEditorPreferences(state = this.data) {
-    return buildPreferences(state)
+    const sessionCoverage = this._resultEditorSession?.preferences?.coverage
+    const sessionHasCoverage = Object.prototype.hasOwnProperty.call(
+      this._resultEditorSession?.preferences || {}, 'coverage',
+    )
+    if (!sessionHasCoverage) return buildPreferences(state)
+    const panel = this.selectComponent('#coveragePanel')
+    return panel?.getCoveragePreferences?.() || { coverage: state.coverageSource?.coverage ?? sessionCoverage }
   },
 
   getRecordLookupPayload(state, result) {
     const hasExplicitState = arguments.length > 0
     const currentState = hasExplicitState ? state : this.data
     const currentResult = arguments.length > 1 ? result : currentState?.result
+    if (!hasExplicitState && this.data.covering) {
+      if (!this.data.coverageCanUse) return null
+      const panel = this.selectComponent('#coveragePanel')
+      const preferences = panel?.getCoveragePreferences?.()
+      return preferences ? { module: 'spl', preferences } : null
+    }
     if (!currentResult || (!hasExplicitState && this.data.isCalculationPending)) return null
     return { module: 'spl', preferences: this.getPreferences(currentState) }
   },
@@ -721,6 +816,10 @@ Page({
 
   getRecordPayload(state = this.data, result = state.result) {
     const hasExplicitState = arguments.length > 0
+    if (!hasExplicitState && this.data.covering) {
+      const panel = this.selectComponent('#coveragePanel')
+      return this.data.coverageCanUse ? panel?.getCoverageRecord?.() || null : null
+    }
     if (!hasExplicitState && (this.data.isCalculationPending || !this.data.canUseResultActions)) return null
     const resultText = this.getResultText(state, result)
     if (!resultText) return null
@@ -752,6 +851,7 @@ Page({
   },
 
   openSharePreview() {
+    if (this.data.covering) return this.data.coverageCanUse ? this.openCoverageShare() : false
     if (!this.data.canUseResultActions || this.data.isCalculationPending
       || this.data.shareSheetVisible || this.data.projectSheetVisible
       || this.data.selectorVisible || this.data.isGeneratingResultReport
@@ -761,8 +861,24 @@ Page({
     return true
   },
 
+  openCoverageShare() {
+    if (!this.data.covering
+      || this.data.shareSheetVisible || this.data.projectSheetVisible
+      || this.data.selectorVisible || this.data.isGeneratingResultReport
+      || this.data.shareSheetClosing || this.data.isCheckingResultReportCache) return false
+    this._reportPreparation = null
+    this.resultReportSignature = ''
+    this._resultReportImageTheme = ''
+    vibrate('light')
+    return this.generateCoverageReportImage({ opening: true })
+  },
+
   closeSharePreview({ silent = false } = {}) {
     this._reportPreparation = null
+    if (this.data.covering && this.data.isGeneratingResultReport) {
+      const panel = this.selectComponent('#coveragePanel')
+      if (panel?.data?.reportHeight) panel.setData({ reportHeight: 0 })
+    }
     if (!this.data.shareSheetVisible && !this.data.isGeneratingResultReport
       && !this.data.isCheckingResultReportCache) return false
     nativeImagePreview.cancel(this)
@@ -823,6 +939,7 @@ Page({
   },
 
   retryResultReport() {
+    if (this.data.covering) return this.generateCoverageReportImage()
     if (!this.data.shareSheetVisible || this.data.isGeneratingResultReport
       || this.data.isCheckingResultReportCache || this.data.isCalculationPending
       || this.data.shareSheetClosing || !this.data.canUseResultActions) return false
@@ -836,10 +953,71 @@ Page({
     return true
   },
 
-  prepareResultReport,
+  prepareResultReport() {
+    if (this.data.covering) return false
+    return prepareResultReport.call(this)
+  },
+
+  generateCoverageReportImage({ opening = false } = {}) {
+    if (!this.data.covering || this.data.shareSheetClosing
+      || (opening ? this.data.shareSheetVisible : !this.data.shareSheetVisible)
+      || (!opening && (this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache))) return false
+    const revision = (this.resultReportRevision || 0) + 1
+    this.resultReportRevision = revision
+    this.resultReportPendingSignature = ''
+    this._reportCacheCheckRevision = 0
+    const shareSessionRevision = this._shareCloseRevision || 0
+    const isCurrent = () => !this._isUnloaded && this._pageVisible
+      && this.data.covering && this.data.shareSheetVisible && !this.data.shareSheetClosing
+      && this.data.isGeneratingResultReport && this.resultReportRevision === revision
+      && (this._shareCloseRevision || 0) === shareSessionRevision
+    const startExport = () => {
+      if (!isCurrent()) return
+      const panel = this.selectComponent('#coveragePanel')
+      if (!panel || typeof panel.exportCoverageReport !== 'function') {
+        this.setData({ isGeneratingResultReport: false, resultReportError: '声场图暂不可用，请重试。' })
+        return
+      }
+      const onFailure = (message) => {
+        if (!isCurrent()) return
+        this.setData({
+          isGeneratingResultReport: false,
+          resultReportImagePath: '',
+          resultReportPreviewVisible: false,
+          resultReportError: message || '图片生成失败，请重试。',
+        })
+      }
+      const onSuccess = (imagePath, height) => {
+        if (!imagePath) return onFailure('图片生成失败，请重试。')
+        if (!isCurrent()) return
+        this.setData({
+          resultReportCanvasHeight: height,
+          resultReportImagePath: imagePath,
+          resultReportPreviewVisible: true,
+          isGeneratingResultReport: false,
+          resultReportError: '',
+        })
+      }
+      const started = panel.exportCoverageReport(this, { isCurrent, onSuccess, onFailure })
+      if (!started && isCurrent()) onFailure('声场图暂不可用，请重试。')
+    }
+    this.setData({
+      shareSheetVisible: true,
+      shareSheetClosing: false,
+      resultReportImagePath: '',
+      resultReportPreviewVisible: false,
+      isGeneratingResultReport: true,
+      isCheckingResultReportCache: false,
+      resultReportError: '',
+    }, () => {
+      if (opening) setTimeout(startExport, SHEET_TRANSITION_DURATION)
+      else startExport()
+    })
+    return true
+  },
 
   generateResultReportImage({ prepare = false, opening = false } = {}) {
-    if (this.data.shareSheetClosing) return false
+    if (this.data.covering || this.data.shareSheetClosing) return false
     const theme = getResultImageTheme()
     const record = this.getRecordPayload()
     const payload = buildSplReportPayload(this.data)
@@ -852,6 +1030,7 @@ Page({
     const inputRevision = this._inputRevision || 0
     const shareSessionRevision = this._shareCloseRevision || 0
     const isCurrent = (revision) => !this._isUnloaded && this._pageVisible
+      && !this.data.covering
       && this.data.shareSheetVisible && this.data.canUseResultActions
       && !this.data.shareSheetClosing
       && !this.data.isCalculationPending && this._inputRevision === inputRevision
@@ -900,19 +1079,20 @@ Page({
       if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '当前微信版本暂不支持生成图片。' })
       return false
     }
-    let resultReportCanvasHeight
+    let resultReportLayout
     try {
       const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
-      resultReportCanvasHeight = calculateSplReportHeight(payload, measureContext)
+      resultReportLayout = buildSplReportLayout(measureContext, payload)
     } catch (error) {
       if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '图片排版失败，请重试。' })
       return false
     }
+    const resultReportCanvasHeight = resultReportLayout.height
     const drawing = {
       canvasId: REPORT_CANVAS_ID,
       width: REPORT_WIDTH,
       height: resultReportCanvasHeight,
-      draw: (context) => drawSplReport(context, payload, resultReportCanvasHeight, theme),
+      draw: (context) => drawSplReport(context, payload, resultReportCanvasHeight, theme, resultReportLayout),
       getExportOptions: () => getExportDimensions(resultReportCanvasHeight),
       startExportMeasurement: (dimensions) => startMeasurement('声压级/结果图导出', dimensions),
     }
@@ -965,7 +1145,7 @@ Page({
 
   previewResultReportImage() {
     if (!this.data.shareSheetVisible || !this.data.resultReportImagePath
-      || !this.data.canUseResultActions || this.data.isCalculationPending
+      || (!this.data.covering && (!this.data.canUseResultActions || this.data.isCalculationPending))
       || this.data.shareSheetClosing
       || this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache) return false
     return nativeImagePreview.preview(this, this.data.resultReportImagePath,
@@ -974,7 +1154,7 @@ Page({
 
   shareResultReportImage() {
     if (!this.data.shareSheetVisible || !this.data.resultReportImagePath
-      || !this.data.canUseResultActions || this.data.isCalculationPending
+      || (!this.data.covering && (!this.data.canUseResultActions || this.data.isCalculationPending))
       || this.data.shareSheetClosing
       || this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache) return false
     if (typeof wx.showShareImageMenu === 'function') {
@@ -993,13 +1173,20 @@ Page({
 
   saveResultReportImage() {
     if (!this.data.shareSheetVisible || !this.data.resultReportImagePath
-      || !this.data.canUseResultActions || this.data.isCalculationPending
+      || (!this.data.covering && (!this.data.canUseResultActions || this.data.isCalculationPending))
       || this.data.shareSheetClosing
       || this.data.isGeneratingResultReport || this.data.isCheckingResultReportCache) return false
     return saveGeneratedImage(this.data.resultReportImagePath)
   },
 
   requestReset() {
+    if (this.data.covering) {
+      if (!this.data.coverageCanReset || this.data.isResetPending || this._isUnloaded) return false
+      const panel = this.selectComponent('#coveragePanel')
+      if (!panel || typeof panel.resetCoverage !== 'function') return false
+      this.hideResultActions()
+      return panel.resetCoverage()
+    }
     if (!this.data.canReset || this.data.isResetPending || this._isUnloaded) return false
     return this.clearSplInputs()
   },
@@ -1076,8 +1263,10 @@ Page({
 
   onResize(event) {
     if (this._isUnloaded || !this._pageVisible) return
-    measure(this)
-    if (this.data.projectSheetVisible) this.resizeProjectKeyboard(event)
+    if (!this.data.covering) {
+      measure(this)
+      if (this.data.projectSheetVisible) this.resizeProjectKeyboard(event)
+    }
   },
 
   copyResult() {
@@ -1093,7 +1282,9 @@ Page({
   },
 
   toggleCurrentFavorite() {
-    if (!this.data.canUseResultActions || this.data.isCalculationPending
+    const isCoverage = this.data.covering
+    if ((isCoverage ? !this.data.coverageCanUse
+      : (!this.data.canUseResultActions || this.data.isCalculationPending))
       || this.data.shareSheetVisible || this.data.projectSheetVisible
       || this.data.selectorVisible || this._favoritePending) return false
     this._favoritePending = true

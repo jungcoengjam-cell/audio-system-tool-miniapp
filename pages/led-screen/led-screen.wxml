@@ -1,3 +1,11 @@
+<template name="led-number-field">
+  <view class="field {{fieldErrors[field] ? 'field-error' : ''}}">
+    <view class="field-label">{{label}}</view>
+    <view class="input-wrap"><input type="digit" value="{{value}}" data-field="{{field}}" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>{{unit}}</text></view>
+    <view wx:if="{{fieldErrors[field]}}" class="field-error-text">{{fieldErrors[field]}}</view>
+  </view>
+</template>
+
 <view class="page-root">
   <scroll-view class="page-scroll" aria-label="LED 大屏尺寸" scroll-y="{{!projectDialogVisible && !reportPreviewVisible && !reportPreviewClosing}}" enhanced show-scrollbar="{{false}}">
     <view class="page-content">
@@ -94,36 +102,12 @@
         <view class="input-section">
           <view class="section-label">安装条件</view>
           <view class="field-grid numeric-grid">
-            <view class="field {{fieldErrors.wallWidthText ? 'field-error' : ''}}">
-              <view class="field-label">墙体宽度</view>
-              <view class="input-wrap"><input type="digit" value="{{wallWidthText}}" data-field="wallWidthText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view>
-              <view wx:if="{{fieldErrors.wallWidthText}}" class="field-error-text">{{fieldErrors.wallWidthText}}</view>
-            </view>
-            <view class="field {{fieldErrors.wallHeightText ? 'field-error' : ''}}">
-              <view class="field-label">墙体高度</view>
-              <view class="input-wrap"><input type="digit" value="{{wallHeightText}}" data-field="wallHeightText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view>
-              <view wx:if="{{fieldErrors.wallHeightText}}" class="field-error-text">{{fieldErrors.wallHeightText}}</view>
-            </view>
-            <view class="field {{fieldErrors.viewingDistanceText ? 'field-error' : ''}}">
-              <view class="field-label">最近观看距离</view>
-              <view class="input-wrap"><input type="digit" value="{{viewingDistanceText}}" data-field="viewingDistanceText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view>
-              <view wx:if="{{fieldErrors.viewingDistanceText}}" class="field-error-text">{{fieldErrors.viewingDistanceText}}</view>
-            </view>
-            <view class="field {{fieldErrors.topReserveText ? 'field-error' : ''}}">
-              <view class="field-label">上方最小预留</view>
-              <view class="input-wrap"><input type="digit" value="{{topReserveText}}" data-field="topReserveText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view>
-              <view wx:if="{{fieldErrors.topReserveText}}" class="field-error-text">{{fieldErrors.topReserveText}}</view>
-            </view>
-            <view class="field {{fieldErrors.bottomReserveText ? 'field-error' : ''}}">
-              <view class="field-label">下方最小预留</view>
-              <view class="input-wrap"><input type="digit" value="{{bottomReserveText}}" data-field="bottomReserveText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view>
-              <view wx:if="{{fieldErrors.bottomReserveText}}" class="field-error-text">{{fieldErrors.bottomReserveText}}</view>
-            </view>
-            <view class="field {{fieldErrors.frameWidthText ? 'field-error' : ''}}">
-              <view class="field-label">包边（每边）</view>
-              <view class="input-wrap"><input type="digit" value="{{frameWidthText}}" data-field="frameWidthText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>cm</text></view>
-              <view wx:if="{{fieldErrors.frameWidthText}}" class="field-error-text">{{fieldErrors.frameWidthText}}</view>
-            </view>
+            <template is="led-number-field" data="{{field: 'wallWidthText', value: wallWidthText, label: '墙体宽度', unit: 'm', fieldErrors}}"/>
+            <template is="led-number-field" data="{{field: 'wallHeightText', value: wallHeightText, label: '墙体高度', unit: 'm', fieldErrors}}"/>
+            <template is="led-number-field" data="{{field: 'viewingDistanceText', value: viewingDistanceText, label: '最近观看距离', unit: 'm', fieldErrors}}"/>
+            <template is="led-number-field" data="{{field: 'topReserveText', value: topReserveText, label: '上方最小预留', unit: 'm', fieldErrors}}"/>
+            <template is="led-number-field" data="{{field: 'bottomReserveText', value: bottomReserveText, label: '下方最小预留', unit: 'm', fieldErrors}}"/>
+            <template is="led-number-field" data="{{field: 'frameWidthText', value: frameWidthText, label: '包边（每边）', unit: 'cm', fieldErrors}}"/>
           </view>
         </view>
 

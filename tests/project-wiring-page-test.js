@@ -214,10 +214,12 @@ function installPage(runtime, options = { id: 'project-A' }) {
   page.setData = (changes, callback) => {
     page.mutationCount += 1
     Object.entries(clone(changes)).forEach(([key, value]) => {
-      const path = key.split('.')
+      const path = key.replace(/\[(\d+)\]/g, '.$1').split('.')
       const leaf = path.pop()
-      const target = path.reduce((current, part) => {
-        if (!current[part] || typeof current[part] !== 'object') current[part] = {}
+      const target = path.reduce((current, part, index) => {
+        if (!current[part] || typeof current[part] !== 'object') {
+          current[part] = /^\d+$/.test(path[index + 1]) ? [] : {}
+        }
         return current[part]
       }, page.data)
       target[leaf] = value
@@ -735,6 +737,9 @@ function testAddSearchAndSaveFailure() {
   assert.equal(runtime.schedule.lines[0].connectorB, '')
   assert.equal(runtime.schedule.lines[0].spec, '', 'new cable data remains blank until entered')
 
+  addDevice(page, '桌面设备')
+  page.onWorkspaceTab({ currentTarget: { dataset: { tab: 'lines' } } })
+  assert.equal(page.data.workspaceTab, 'lines', 'line searches run against the visible line tab')
   page.onSearchInput({ detail: { value: '桌面' } })
   page.applySearch({ detail: { value: '桌面' } })
   assert.equal(page.data.groups.flatMap((group) => group.lines).length, 1)
@@ -743,6 +748,18 @@ function testAddSearchAndSaveFailure() {
   page.applySearch({ detail: { value: 'no match' } })
   assert.equal(page.data.groups.flatMap((group) => group.lines).length, 0)
   assert.equal(page.data.groups.length, 0)
+  page.onWorkspaceTab({ currentTarget: { dataset: { tab: 'devices' } } })
+  assert.equal(page.data.searchText, '', 'the device tab restores its independent search')
+  assert.equal(page.data.devices.length, 1)
+  page.onSearchInput({ detail: { value: '桌面设备' } })
+  page.applySearch({ detail: { value: '桌面设备' } })
+  assert.deepEqual(page.data.devices.map((device) => device.name), ['桌面设备'])
+  page.onWorkspaceTab({ currentTarget: { dataset: { tab: 'lines' } } })
+  assert.equal(page.data.searchText, 'no match', 'switching back restores the line search')
+  assert.equal(page.data.groups.length, 0)
+  page.onWorkspaceTab({ currentTarget: { dataset: { tab: 'devices' } } })
+  assert.equal(page.data.searchText, '桌面设备', 'switching again restores the device search')
+  assert.deepEqual(page.data.devices.map((device) => device.name), ['桌面设备'])
 
   const line = runtime.schedule.lines[0]
   page.editLine({ currentTarget: { dataset: { id: line.id } } })
@@ -1216,6 +1233,7 @@ function testCopyCurrentTextUsesUnfilteredSchedule() {
   page.saveLine()
   assert.equal(page._schedule.lines.length, 2)
 
+  page.onWorkspaceTab({ currentTarget: { dataset: { tab: 'lines' } } })
   page.applySearch({ detail: { value: 'A001' } })
   assert.deepEqual(page.data.groups.flatMap((group) => group.lines).map((line) => line.code), ['A001'], 'search should show only the matching line')
   page.selectExportType({ detail: { value: '1' } })
@@ -1297,6 +1315,7 @@ function testSharedProjectExportAcrossTabs() {
   ;[['fromDevice', 'DSP'], ['fromPort', 'OUT 2'], ['toDevice', '舞台音箱'], ['toPort', 'IN 2']]
     .forEach(([field, value]) => input(page, field, value))
   page.saveLine()
+  page.onWorkspaceTab({ currentTarget: { dataset: { tab: 'lines' } } })
   page.applySearch({ detail: { value: 'A001' } })
   assert.equal(page.data.groups.flatMap((group) => group.lines).length, 1)
   const reportInputs = []

@@ -32,11 +32,16 @@ Page({
 
   refreshTools(activeCategory = this.data.activeCategory) {
     const visibility = readToolVisibility()
+    const visibilityError = visibility.ok ? '' : visibility.error
+    const visibleTools = getVisibleTools(activeCategory, visibility)
+    const currentTools = this.data.tools
+    if (activeCategory === this.data.activeCategory && visibilityError === this.data.visibilityError
+      && visibleTools.length === currentTools.length
+      && visibleTools.every((tool, index) => tool.id === currentTools[index].id)) return
     this.setData({
       activeCategory,
-      tools: getVisibleTools(activeCategory, visibility)
-        .map(({ id, title, subtitle, icon, path }) => ({ id, title, subtitle, icon, path })),
-      visibilityError: visibility.ok ? '' : visibility.error,
+      tools: visibleTools.map(({ id, title, subtitle, icon, path }) => ({ id, title, subtitle, icon, path })),
+      visibilityError,
     })
   },
 

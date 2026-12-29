@@ -360,12 +360,12 @@ function getCanonicalWiringSelections(model) {
   return getFixedWiringSelections(model?.output?.id, model?.input?.id)
 }
 
-function serializeWiringRecordPreferences(data = {}) {
+function serializeWiringRecordPreferences(data = {}, model = null) {
   return {
     ...serializeWiringPreferences(data),
     viewMode: 'connectors',
     face: 'solder',
-    selections: getCanonicalWiringSelections(data.model),
+    selections: getCanonicalWiringSelections(model),
   }
 }
 
@@ -377,7 +377,7 @@ function getWiringRecordNotice(data = {}) {
 }
 
 function isReadyWiringResult(page) {
-  const model = page && page.data && page.data.model
+  const model = page && page._wiringModel
   return Boolean(page && page.data && page.data.supported && model
     && model.status === 'ready' && model.supported === true
     && Array.isArray(model.connections) && model.connections.length)
@@ -457,7 +457,7 @@ Page({
     showRestoredHint: false,
     wiringStorageWarning: '',
     selections: {},
-    model: null,
+    unsupportedReason: '',
     wiringStatus: 'unsupported',
     supported: false,
     diagramError: '',
@@ -556,6 +556,7 @@ Page({
     const inputId = canonicalVisibleInputId(preferences.inputId)
     const selections = getFixedWiringSelections(outputId, inputId)
     const model = getSafeWiringModel(outputId, inputId, selections, null)
+    this._wiringModel = model
     markToolLoadStage('/pages/audio-wiring/index', 'audioModelBuildEnd')
     markToolLoadStage('/pages/audio-wiring/index', 'audioThemeStart')
     const theme = getCurrentTheme()
@@ -575,7 +576,7 @@ Page({
         selections,
         showRestoredHint,
         wiringStorageWarning,
-        model,
+        unsupportedReason: model && model.reason || '',
         supported: Boolean(model && model.status === 'ready' && model.supported),
         wiringStatus: model ? model.status : 'incomplete',
         ...getModelDisplayInfo(model),
@@ -782,7 +783,7 @@ Page({
 
   getRecordPayload() {
     if (!isReadyWiringResult(this)) return null
-    const model = this.data.model
+    const model = this._wiringModel
     let wiringText
     try {
       wiringText = buildWiringText(model)
@@ -794,7 +795,7 @@ Page({
       module: 'audioWiring',
       title: `接线参考 · ${model.output.label} → ${model.input.label}`,
       summary: `${model.connections.length} 条连接${model.selectionSummary.length ? ` · ${model.selectionSummary.join('；')}` : ''}`,
-      preferences: serializeWiringRecordPreferences(this.data),
+      preferences: serializeWiringRecordPreferences(this.data, model),
       resultText: [
         '结果性质：接线参考',
         ...(notice ? [notice] : []),
@@ -815,7 +816,7 @@ Page({
     const changed = this.data.outputId !== preferences.outputId || this.data.inputId !== preferences.inputId
       || this.data.viewMode !== preferences.viewMode || this.data.face !== preferences.face
       || Boolean(this.data.manualSelected && (this.data.manualSelected.output || this.data.manualSelected.input))
-      || Boolean(this.data.model || this.data.resultReportImagePath || this.data.resultReportPreviewVisible)
+      || Boolean(this._wiringModel || this.data.resultReportImagePath || this.data.resultReportPreviewVisible)
     if (!this._wiringStorageAvailable || !this.persistWiringPreferences({ ...this.data, ...preferences })) {
       wx.showToast({ title: '重置未保存，请检查存储后重试', icon: 'none' })
       return false
@@ -828,11 +829,12 @@ Page({
     this._restoredWiringPreferences = false
     this._restoredReviewSides = { output: false, input: false }
     const model = null
+    this._wiringModel = null
     const reportOptions = getReportOptions({ ...preferences, theme: this.data.theme })
     if (changed && this._pageVisible && !this._pageUnloaded) vibrate('light')
     this.setData({
       ...preferences,
-      model,
+      unsupportedReason: '',
       outputEndpoint: {},
       inputEndpoint: {},
       ...getModelDisplayInfo(model),
@@ -887,7 +889,7 @@ Page({
   },
 
   renderDiagram() {
-    if (!this._pageReady || !this._isWiringVisible || this._pageUnloaded || !this.data.model || !this.data.model.supported
+    if (!this._pageReady || !this._isWiringVisible || this._pageUnloaded || !this._wiringModel || !this._wiringModel.supported
       || this.data.selectorVisible || this.data.resultReportPreviewVisible || this.data.projectDialogVisible) {
       this._diagramNeedsRender = true
       return
@@ -908,7 +910,7 @@ Page({
     if (requestRevision !== this._diagramRequestRevision || !this._diagramNeedsRender
       || !this._isWiringVisible || this._pageUnloaded || !this.data.supported
       || this.data.selectorVisible || this.data.resultReportPreviewVisible || this.data.projectDialogVisible) return
-    const model = this.data.model
+    const model = this._wiringModel
     const options = {
       layout: 'solder-wiring',
       selectedId: this.data.selectedId,
@@ -948,7 +950,7 @@ Page({
           const rendererContext = createScreenRendererContext(context)
           const isCurrent = () => requestRevision === this._diagramRequestRevision && this._isWiringVisible
             && !this._pageUnloaded && !this.data.selectorVisible && !this.data.resultReportPreviewVisible
-            && !this.data.projectDialogVisible && this.data.supported && this.data.model === model
+            && !this.data.projectDialogVisible && this.data.supported && this._wiringModel === model
           const draw = (photos) => {
             drawWiringDiagram(rendererContext, model, width, height, { ...options, photos })
             this.setResultCanvas(canvas)
@@ -1093,7 +1095,7 @@ Page({
       const reportOptions = getReportOptions({ ...this.data, ...changes })
       if (reportOptions.preferenceNotice !== previousNotice) {
         this.invalidateWiringGeneration()
-        changes.resultReportCanvasHeight = getSafeReportHeight(EXPORT_WIDTH, this.data.model,
+        changes.resultReportCanvasHeight = getSafeReportHeight(EXPORT_WIDTH, this._wiringModel,
           this.data.resultReportCanvasHeight, reportOptions)
       }
       const selectorRevision = this._selectorCloseRevision
@@ -1110,7 +1112,8 @@ Page({
     this.invalidateDiagramRender()
     this.invalidateProjectSave()
     const selections = getFixedWiringSelections(outputId, inputId)
-    const model = getSafeWiringModel(outputId, inputId, selections, this.data.model)
+    const model = getSafeWiringModel(outputId, inputId, selections, this._wiringModel)
+    this._wiringModel = model
     const output = this.data.outputOptions.find((item) => item.id === outputId)
     const input = this.data.inputOptions.find((item) => item.id === inputId)
     const endpointReview = this.markEndpointManuallySelected(side)
@@ -1124,7 +1127,7 @@ Page({
       inputEndpoint: getEndpointCard(model && model.input ? model.input : input || {}),
       ...endpointReview,
       selections,
-      model,
+      unsupportedReason: model && model.reason || '',
       hasBothEndpoints: Boolean(outputId && inputId),
       wiringStatus: model ? model.status : 'incomplete',
       supported: Boolean(model && model.status === 'ready' && model.supported),
@@ -1161,11 +1164,11 @@ Page({
     this.invalidateDiagramRender()
     const changes = { viewMode, selectedId: '', selectedConnection: null, diagramError: '' }
     const reportOptions = getReportOptions({ ...this.data, ...changes })
-    changes.diagramCanvasHeight = getSafeDiagramHeight(this.data.diagramCanvasWidth, this.data.model, {
+    changes.diagramCanvasHeight = getSafeDiagramHeight(this.data.diagramCanvasWidth, this._wiringModel, {
       ...reportOptions,
       showTitle: false,
     }, this.data.diagramCanvasHeight)
-    changes.resultReportCanvasHeight = getSafeReportHeight(EXPORT_WIDTH, this.data.model,
+    changes.resultReportCanvasHeight = getSafeReportHeight(EXPORT_WIDTH, this._wiringModel,
       this.data.resultReportCanvasHeight, reportOptions)
     this.setData(changes, () => {
       this.persistWiringPreferences()
@@ -1182,11 +1185,11 @@ Page({
     this.invalidateDiagramRender()
     const changes = { face, selectedId: '', selectedConnection: null, diagramError: '' }
     const reportOptions = getReportOptions({ ...this.data, ...changes })
-    changes.diagramCanvasHeight = getSafeDiagramHeight(this.data.diagramCanvasWidth, this.data.model, {
+    changes.diagramCanvasHeight = getSafeDiagramHeight(this.data.diagramCanvasWidth, this._wiringModel, {
       ...reportOptions,
       showTitle: false,
     }, this.data.diagramCanvasHeight)
-    changes.resultReportCanvasHeight = getSafeReportHeight(EXPORT_WIDTH, this.data.model,
+    changes.resultReportCanvasHeight = getSafeReportHeight(EXPORT_WIDTH, this._wiringModel,
       this.data.resultReportCanvasHeight, reportOptions)
     this.setData(changes, () => {
       this.persistWiringPreferences()
@@ -1199,7 +1202,7 @@ Page({
   onDiagramTap(event) {
     if (!this.isWiringPageInteractive()) return
     if (this.data.resultActionsVisible) return this.hideResultActions()
-    const model = this.data.model
+    const model = this._wiringModel
     if (!model || !model.supported || !Array.isArray(model.connections)) return
     const touch = event && event.detail
     const x = Number(touch && touch.x)
@@ -1252,7 +1255,7 @@ Page({
 
   selectWiringConnection(connectionId) {
     if (!this.isWiringPageInteractive()) return false
-    const model = this.data.model
+    const model = this._wiringModel
     if (!model || !model.supported || !Array.isArray(model.connections)) return false
     const connection = model.connections.find((item) => item.id === connectionId)
     if (!connection) return false
@@ -1273,7 +1276,7 @@ Page({
   },
 
   copyConnection() {
-    const model = this.data.model
+    const model = this._wiringModel
     if (!model || !model.supported || !Array.isArray(model.connections) || !model.connections.length) {
       wx.showToast({ title: (model && model.reason) || '当前组合暂无可复制接法', icon: 'none' })
       return
@@ -1320,7 +1323,7 @@ Page({
 
   generateResultReportImage({ warmup } = {}) {
     if (!this._pageVisible || this._pageUnloaded) return false
-    const model = this.data.model
+    const model = this._wiringModel
     if (!model || !model.supported || !Array.isArray(model.connections) || !model.connections.length) {
       if (!warmup) wx.showToast({ title: (model && model.reason) || '当前组合暂无可生成的接线图', icon: 'none' })
       return false

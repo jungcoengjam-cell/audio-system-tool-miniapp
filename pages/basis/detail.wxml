@@ -1,3 +1,12 @@
+<template name="basis-copy-rows">
+  <view wx:for="{{rows}}" wx:key="id" class="basis-copy-paragraph{{equation ? ' basis-equation-row' : ''}}">
+    <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
+      <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
+      <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+    </block>
+  </view>
+</template>
+
 <scroll-view class="home-scroll basis-detail-scroll" scroll-y enhanced show-scrollbar="{{false}}">
   <view class="home-page basis-detail-page">
     <view wx:if="{{notFound}}" class="home-empty-state">
@@ -28,12 +37,7 @@
         <view class="basis-reading-section basis-relations-section">
           <view class="basis-reading-title">关键计算关系</view>
           <view class="basis-equation-box basis-copy-flow" data-basis-field="quickMethod">
-            <view wx:for="{{presentation.article.quickMethodRows}}" wx:key="id" class="basis-copy-paragraph basis-equation-row">
-              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-              </block>
-            </view>
+            <template is="basis-copy-rows" data="{{rows: presentation.article.quickMethodRows, equation: true}}"/>
           </view>
         </view>
 
@@ -43,12 +47,7 @@
             <view wx:for="{{presentation.article.quickParameterRows}}" wx:key="id" class="basis-parameter">
               <view class="basis-parameter-label">{{item.label}}</view>
               <view class="basis-parameter-value {{item.numeric ? 'basis-parameter-number' : ''}}">
-                <view wx:for="{{item.valueRows}}" wx:for-item="valueRow" wx:key="id" class="basis-copy-paragraph">
-                  <block wx:for="{{valueRow.segments}}" wx:for-item="segment" wx:key="id">
-                    <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                    <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-                  </block>
-                </view>
+                <template is="basis-copy-rows" data="{{rows: item.valueRows}}"/>
               </view>
             </view>
           </view>
@@ -58,12 +57,7 @@
           <view class="basis-reference-block">
             <view class="basis-reading-title">来源</view>
             <view class="basis-copy-flow basis-reference-copy" data-basis-field="quickSource">
-              <view wx:for="{{presentation.article.quickSourceRows}}" wx:key="id" class="basis-copy-paragraph">
-                <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                  <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                  <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-                </block>
-              </view>
+              <template is="basis-copy-rows" data="{{rows: presentation.article.quickSourceRows}}"/>
             </view>
           </view>
           <view class="basis-limit-block">
@@ -98,45 +92,25 @@
         <view class="basis-full-field">
           <view class="basis-full-label">方法与公式</view>
           <view class="basis-copy-flow basis-full-copy" data-basis-field="method">
-            <view wx:for="{{presentation.article.completeExplanation.methodRows}}" wx:key="id" class="basis-copy-paragraph">
-              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-              </block>
-            </view>
+            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.methodRows}}"/>
           </view>
         </view>
         <view class="basis-full-field">
           <view class="basis-full-label">参数与单位</view>
           <view class="basis-copy-flow basis-full-copy" data-basis-field="inputs">
-            <view wx:for="{{presentation.article.completeExplanation.inputRows}}" wx:key="id" class="basis-copy-paragraph">
-              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-              </block>
-            </view>
+            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.inputRows}}"/>
           </view>
         </view>
         <view class="basis-full-field">
           <view class="basis-full-label">来源</view>
           <view class="basis-copy-flow basis-full-copy basis-full-reference-copy" data-basis-field="sourceSummary">
-            <view wx:for="{{presentation.article.completeExplanation.sourceRows}}" wx:key="id" class="basis-copy-paragraph">
-              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-              </block>
-            </view>
+            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.sourceRows}}"/>
           </view>
         </view>
         <view class="basis-full-field basis-full-field-last">
           <view class="basis-full-label">适用边界</view>
           <view class="basis-copy-flow basis-full-copy" data-basis-field="limits">
-            <view wx:for="{{presentation.article.completeExplanation.limitRows}}" wx:key="id" class="basis-copy-paragraph">
-              <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
-                <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-                <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
-              </block>
-            </view>
+            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.limitRows}}"/>
           </view>
         </view>
       </view>

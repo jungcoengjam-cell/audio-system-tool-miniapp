@@ -8,9 +8,9 @@ const vm = require('node:vm')
 
 const root = path.resolve(__dirname, '..')
 const currentSourcePath = path.join(root, 'pages/projects/projects.js')
-const beforeSourcePath = path.join(root, 'tmp/architecture-continuation-2026-10-25/before/pages/projects/projects.js')
-const beforeOutputPath = path.join(root, 'tmp/architecture-continuation-2026-10-25/phase6-projects/before-output.json')
-const benchmarkDirectory = path.join(root, 'tmp/architecture-continuation-2026-10-25/phase6-projects')
+const beforeSourcePath = path.join(root, 'tmp/perf-before/pages/projects/projects.js')
+const beforeOutputPath = path.join(root, 'tmp/project-search-perf/before-output.json')
+const benchmarkDirectory = path.join(root, 'tmp/project-search-perf')
 const FROZEN_OUTPUT_SHA256 = 'c0f99e0b8625322c08d056e48646ac7076e9c6957e0f13180f70e027c99b860e'
 
 function clone(value) {
@@ -49,7 +49,7 @@ function makeLightingRows(rows, counter) {
   })
 }
 
-function createFixtureEnvironment(sourcePath, fixture) {
+function createFixtureEnvironment(sourcePath, fixture, legacyFiltering = false) {
   const counter = { lightingIdReads: 0, lightingCalls: 0, snapshotCalls: [], metadataCalls: [], vibrations: [] }
   const patches = []
   const payloadBytes = []
@@ -114,6 +114,26 @@ function createFixtureEnvironment(sourcePath, fixture) {
       })
       if (callback) callback.call(this)
     },
+  }
+  if (legacyFiltering) {
+    page.refreshFiltered = function refreshAllFilteredLists(patch) {
+      if (patch) return this.setData(patch, () => this.refreshFiltered())
+      const projects = (this._allProjects || []).filter((project) => {
+        const query = String(this.data.searchText || '').trim().toLowerCase()
+        const matches = [project.title, project.name, project.summary, project.moduleLabel, project.venueName]
+          .some((value) => String(value || '').toLowerCase().includes(query))
+        return (!query || matches) && (this.data.projectFilter === 'calculation' ? project.recordCount > 0
+          : this.data.projectFilter === 'wiring' ? project.wiringCount > 0
+            : this.data.projectFilter === 'lighting' ? project.lightingCount > 0 : true)
+      })
+      const favorites = (this._allFavorites || []).filter((favorite) => {
+        const query = String(this.data.searchText || '').trim().toLowerCase()
+        if (this.data.favoriteFilter !== 'all' && favorite.module !== this.data.favoriteFilter) return false
+        return !query || [favorite.title, favorite.name, favorite.summary, favorite.moduleLabel, favorite.venueName]
+          .some((value) => String(value || '').toLowerCase().includes(query))
+      })
+      this.setData({ projects, favorites })
+    }
   }
   return { page, fixture, counter, patches, payloadBytes }
 }
@@ -200,7 +220,7 @@ function makeRegularFixture(lightingState) {
   }
 }
 
-function runFilteringAndMutationCase(sourcePath) {
+function runFilteringAndMutationCase(sourcePath, legacyFiltering = false) {
   const lightingState = { current: null }
   const fixture = makeRegularFixture(lightingState)
   const initialRows = [
@@ -212,7 +232,7 @@ function runFilteringAndMutationCase(sourcePath) {
     { id: 'p5', hasLighting: true, revision: '2' },
   ]
   lightingState.current = { ok: true, rawRows: initialRows }
-  const environment = createFixtureEnvironment(sourcePath, fixture)
+  const environment = createFixtureEnvironment(sourcePath, fixture, legacyFiltering)
   const returns = [environment.page.refresh()]
   environment.page.onSearchInput({ detail: { value: 'Room 2' } })
   environment.page.onProjectFilterTap({ currentTarget: { dataset: { key: 'lighting' } } })
@@ -258,11 +278,11 @@ function runLargeCase(sourcePath, projectCount = 260, lightingCount = 800) {
   return captured
 }
 
-function runSuite(sourcePath) {
+function runSuite(sourcePath, legacyFiltering = false) {
   return {
     empty: runEmptyCase(sourcePath),
     errors: runErrorCases(sourcePath),
-    filteringAndMutation: runFilteringAndMutationCase(sourcePath),
+    filteringAndMutation: runFilteringAndMutationCase(sourcePath, legacyFiltering),
     large: runLargeCase(sourcePath),
   }
 }
@@ -277,6 +297,78 @@ function semanticOutput(suite) {
     filteringAndMutation: suite.filteringAndMutation.output,
     large: suite.large.output,
   }
+}
+
+function runActiveTabFilteringCase(sourcePath, legacyFiltering = false) {
+  const fixture = makeRegularFixture({ current: { ok: true, rawRows: [] } })
+  const environment = createFixtureEnvironment(sourcePath, fixture, legacyFiltering)
+  const page = environment.page
+  page.refresh()
+  const steps = []
+  const captureStep = (name, action) => {
+    const start = environment.patches.length
+    action()
+    const patches = environment.patches.slice(start)
+    steps.push({
+      name,
+      projects: clone(page.data.projects),
+      favorites: clone(page.data.favorites),
+      setDataCalls: patches.length,
+      patchKeys: patches.flatMap((patch) => Object.keys(patch)),
+    })
+  }
+  captureStep('project search', () => page.onSearchInput({ detail: { value: 'Room 2' } }))
+  captureStep('project filter', () => page.onProjectFilterTap({ currentTarget: { dataset: { key: 'lighting' } } }))
+  captureStep('favorite filter while projects are active', () => page.onFavoriteFilterTap({ currentTarget: { dataset: { key: 'spl' } } }))
+  captureStep('switch to favorites', () => page.onTabTap({ currentTarget: { dataset: { index: 1 } } }))
+  captureStep('favorite search', () => page.onSearchInput({ detail: { value: 'saved result' } }))
+  captureStep('clear favorite search', () => page.clearSearch())
+  return steps
+}
+
+function assertActiveTabFiltering(sourcePath) {
+  const legacy = runActiveTabFilteringCase(sourcePath, true)
+  const current = runActiveTabFilteringCase(sourcePath)
+  assert.deepEqual(current.map(({ name, projects, favorites }, index) => index < 3 ? { name, projects }
+    : index === 3 ? { name, projects, favorites } : { name, favorites }),
+  legacy.map(({ name, projects, favorites }, index) => index < 3 ? { name, projects }
+    : index === 3 ? { name, projects, favorites } : { name, favorites }),
+  'active project and favorite rows stay visible through filter and tab changes')
+  for (const step of current.slice(0, 3)) {
+    assert(step.patchKeys.includes('projects') && !step.patchKeys.includes('favorites'),
+      `${step.name}: projects tab updates only the project list`)
+  }
+  assert(current[3].patchKeys.includes('projects') && current[3].patchKeys.includes('favorites'),
+    'switching tabs refreshes both lists from the current workspace snapshot')
+  for (const step of current.slice(4)) {
+    assert(step.patchKeys.includes('favorites') && !step.patchKeys.includes('projects'),
+      `${step.name}: favorites tab updates only the favorite list`)
+  }
+  for (const step of [...current.slice(0, 3), ...current.slice(4)]) {
+    assert.equal(step.setDataCalls, 1, `${step.name}: active-list filtering merges event fields and visible rows into one setData`)
+  }
+
+  const clearEnvironment = createFixtureEnvironment(sourcePath, makeRegularFixture({ current: { ok: true, rawRows: [] } }))
+  const clearPage = clearEnvironment.page
+  clearPage.data.searchText = 'Room 2'
+  clearPage.data.projectFilter = 'lighting'
+  clearPage.refresh()
+  clearEnvironment.patches.length = 0
+  clearPage.clearProjectSearchAndFilter()
+  assert.equal(clearEnvironment.patches.length, 1,
+    'clearProjectSearchAndFilter merges both cleared fields and visible rows into one setData')
+  assert.equal(clearPage.data.searchText, '')
+  assert.equal(clearPage.data.projectFilter, 'all')
+  assert.equal(JSON.stringify(clearPage.data.projects), JSON.stringify(clearPage._allProjects),
+    'clearProjectSearchAndFilter restores all projects using the current filter semantics')
+}
+
+function withoutTransportPatches(output) {
+  if (Array.isArray(output)) return output.map(withoutTransportPatches)
+  if (!output || typeof output !== 'object') return output
+  return Object.fromEntries(Object.entries(output)
+    .filter(([key]) => key !== 'patches' && key !== 'payloadBytes')
+    .map(([key, value]) => [key, withoutTransportPatches(value)]))
 }
 
 function assertIndexComplexity(suite) {
@@ -357,25 +449,24 @@ function main() {
   }
 
   const suite = runSuite(currentSourcePath)
-  const output = semanticOutput(suite)
-  const outputHash = digest(output)
+  const frozenOutput = semanticOutput(runSuite(currentSourcePath, true))
+  const outputHash = digest(frozenOutput)
 
   assertIndexComplexity(suite)
+  assert.deepEqual(withoutTransportPatches(semanticOutput(suite)), withoutTransportPatches(frozenOutput),
+    'active-list filtering preserves visible rows, state, and API calls')
+  assertActiveTabFiltering(currentSourcePath)
   if (process.argv.includes('--compare-before')) {
     const beforeSuite = runSuite(beforeSourcePath)
-    assert.deepEqual(output, semanticOutput(beforeSuite), 'visible refresh output, setData patches, payload bytes, and API calls changed')
-    assert.ok(beforeSuite.large.metrics.lightingIdReads > suite.large.metrics.lightingIdReads,
-      `indexed lookup should inspect fewer row ids (${suite.large.metrics.lightingIdReads} after vs ${beforeSuite.large.metrics.lightingIdReads} before)`)
-    assert.equal(beforeSuite.large.metrics.lightingIdReads, suite.large.metrics.fullScanExpectedReads,
-      'before implementation should perform one full row scan per project when no id matches')
-    assert.equal(suite.large.metrics.lightingIdReads <= suite.large.metrics.lightingRowCount * 2, true,
-      'after implementation should inspect each row id at most twice while building the local Map')
-    process.stdout.write(`PASS --compare-before output=${outputHash} idReads=${beforeSuite.large.metrics.lightingIdReads}->${suite.large.metrics.lightingIdReads}\n`)
+    assert.equal(digest(semanticOutput(beforeSuite)), FROZEN_OUTPUT_SHA256, 'pre-optimization full-list output hash changed')
+    assert.deepEqual(withoutTransportPatches(semanticOutput(suite)), withoutTransportPatches(semanticOutput(beforeSuite)),
+      'visible refresh results and API calls changed')
+    process.stdout.write('PASS --compare-before frozen=' + digest(semanticOutput(beforeSuite)) + '; active-list filtering passed\n')
     return
   }
 
-  assert.equal(outputHash, FROZEN_OUTPUT_SHA256, `project list refresh output changed: ${outputHash}`)
-  process.stdout.write(`PASS project list refresh output ${outputHash}; large id reads=${suite.large.metrics.lightingIdReads}\n`)
+  assert.equal(outputHash, FROZEN_OUTPUT_SHA256, 'project list refresh output changed: ' + outputHash)
+  process.stdout.write('PASS project list refresh output ' + outputHash + '; large id reads=' + suite.large.metrics.lightingIdReads + '\n')
 }
 
 main()

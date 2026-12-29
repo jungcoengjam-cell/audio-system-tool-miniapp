@@ -23,7 +23,7 @@ function asciiBytes(value) {
   return bytes
 }
 
-function concatenate(parts) {
+function concatenatePdfParts(parts) {
   const size = parts.reduce((total, part) => total + part.byteLength, 0)
   const output = new Uint8Array(size)
   let offset = 0
@@ -65,78 +65,90 @@ function validatePage(page, index) {
   return { bytes, width, height, logicalWidth, logicalHeight }
 }
 
-function createPdfFromJpegPages(pages, options = {}) {
-  if (!Array.isArray(pages) || pages.length < 1 || pages.length > MAX_PAGES) {
+function createPdfPageWriter(pageCount, options = {}) {
+  if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > MAX_PAGES) {
     throw new RangeError(`PDF 页数必须在 1 到 ${MAX_PAGES} 页之间。`)
   }
   const pageWidthPoints = Number(options.pageWidthPoints) || DEFAULT_PAGE_WIDTH_POINTS
   if (!Number.isFinite(pageWidthPoints) || pageWidthPoints < 36 || pageWidthPoints > 1440) {
     throw new RangeError('PDF 页面宽度无效。')
   }
-  const validatedPages = pages.map(validatePage)
-  const totalImageBytes = validatedPages.reduce((total, page) => total + page.bytes.byteLength, 0)
-  if (totalImageBytes > MAX_JPEG_BYTES) {
-    throw new RangeError('报告图片总大小超过 PDF 导出上限。')
-  }
-
-  const objectCount = 2 + (validatedPages.length * 3)
-  const objects = new Array(objectCount + 1)
-  const pageObjectIds = validatedPages.map((page, index) => 3 + (index * 3))
-  objects[1] = asciiBytes('<< /Type /Catalog /Pages 2 0 R >>')
-  objects[2] = asciiBytes(`<< /Type /Pages /Count ${pageObjectIds.length} /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] >>`)
-
-  validatedPages.forEach((page, index) => {
-    const pageObjectId = pageObjectIds[index]
-    const contentObjectId = pageObjectId + 1
-    const imageObjectId = pageObjectId + 2
-    const pageHeightPoints = pageWidthPoints * (page.logicalHeight / page.logicalWidth)
-    const pageWidthText = formatNumber(pageWidthPoints)
-    const pageHeightText = formatNumber(pageHeightPoints)
-    const contents = asciiBytes(`q ${pageWidthText} 0 0 ${pageHeightText} 0 0 cm /Im0 Do Q`)
-
-    objects[pageObjectId] = asciiBytes(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidthText} ${pageHeightText}] `
-      + `/Resources << /XObject << /Im0 ${imageObjectId} 0 R >> >> /Contents ${contentObjectId} 0 R >>`,
-    )
-    objects[contentObjectId] = concatenate([
-      asciiBytes(`<< /Length ${contents.byteLength} >>\nstream\n`),
-      contents,
-      asciiBytes('\nendstream'),
-    ])
-    objects[imageObjectId] = [
-      asciiBytes(
-        `<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} `
-        + `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.bytes.byteLength} >>\nstream\n`,
-      ),
-      page.bytes,
-      asciiBytes('\nendstream'),
-    ]
-  })
-
-  const parts = [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])]
+  const objectCount = 2 + (pageCount * 3)
+  const pageObjectIds = Array.from({ length: pageCount }, (_, index) => 3 + (index * 3))
   const offsets = new Array(objectCount + 1).fill(0)
-  let byteLength = parts[0].byteLength
-  for (let objectId = 1; objectId <= objectCount; objectId += 1) {
+  const prefixParts = [new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])]
+  let byteLength = prefixParts[0].byteLength
+  let nextPageIndex = 0
+  let totalImageBytes = 0
+
+  const appendObject = (objectId, bodyParts, parts) => {
+    const objectParts = [asciiBytes(`${objectId} 0 obj\n`), ...bodyParts, asciiBytes('\nendobj\n')]
     offsets[objectId] = byteLength
-    const bodyParts = Array.isArray(objects[objectId]) ? objects[objectId] : [objects[objectId]]
-    const objectParts = [
-      asciiBytes(`${objectId} 0 obj\n`),
-      ...bodyParts,
-      asciiBytes('\nendobj\n'),
-    ]
-    parts.push(...objectParts)
     byteLength += objectParts.reduce((total, part) => total + part.byteLength, 0)
+    parts.push(...objectParts)
   }
 
-  const xrefOffset = byteLength
-  const xref = [
-    `xref\n0 ${objectCount + 1}\n`,
-    '0000000000 65535 f \n',
-    ...offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`),
-    `trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
-  ].join('')
-  parts.push(asciiBytes(xref))
-  return concatenate(parts)
+  appendObject(1, [asciiBytes('<< /Type /Catalog /Pages 2 0 R >>')], prefixParts)
+  appendObject(2, [asciiBytes(`<< /Type /Pages /Count ${pageObjectIds.length} /Kids [${pageObjectIds.map((id) => `${id} 0 R`).join(' ')}] >>`)], prefixParts)
+  const prefix = concatenatePdfParts(prefixParts)
+
+  return {
+    prefix,
+    appendPage(inputPage, index = nextPageIndex) {
+      if (index !== nextPageIndex || index >= pageCount) throw new RangeError('PDF 页面写入顺序无效。')
+      const page = validatePage(inputPage, index)
+      totalImageBytes += page.bytes.byteLength
+      const pageObjectId = pageObjectIds[index]
+      const contentObjectId = pageObjectId + 1
+      const imageObjectId = pageObjectId + 2
+      const pageHeightPoints = pageWidthPoints * (page.logicalHeight / page.logicalWidth)
+      const pageWidthText = formatNumber(pageWidthPoints)
+      const pageHeightText = formatNumber(pageHeightPoints)
+      const contents = asciiBytes(`q ${pageWidthText} 0 0 ${pageHeightText} 0 0 cm /Im0 Do Q`)
+
+      const pageParts = []
+      appendObject(pageObjectId, [asciiBytes(
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidthText} ${pageHeightText}] `
+        + `/Resources << /XObject << /Im0 ${imageObjectId} 0 R >> >> /Contents ${contentObjectId} 0 R >>`,
+      )], pageParts)
+      appendObject(contentObjectId, [
+        asciiBytes(`<< /Length ${contents.byteLength} >>\nstream\n`), contents, asciiBytes('\nendstream'),
+      ], pageParts)
+      appendObject(imageObjectId, [
+        asciiBytes(
+          `<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} `
+          + `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.bytes.byteLength} >>\nstream\n`,
+        ),
+        page.bytes,
+        asciiBytes('\nendstream'),
+      ], pageParts)
+      nextPageIndex += 1
+      return pageParts
+    },
+    finish() {
+      if (nextPageIndex !== pageCount) throw new RangeError('PDF 页面尚未全部写入。')
+      if (totalImageBytes > MAX_JPEG_BYTES) throw new RangeError('报告图片总大小超过 PDF 导出上限。')
+      const xrefOffset = byteLength
+      const xref = [
+        `xref\n0 ${objectCount + 1}\n`,
+        '0000000000 65535 f \n',
+        ...offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`),
+        `trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+      ].join('')
+      return asciiBytes(xref)
+    },
+  }
+}
+
+function createPdfFromJpegPages(pages, options = {}) {
+  if (!Array.isArray(pages) || pages.length < 1 || pages.length > MAX_PAGES) {
+    throw new RangeError(`PDF 页数必须在 1 到 ${MAX_PAGES} 页之间。`)
+  }
+  const writer = createPdfPageWriter(pages.length, options)
+  const parts = [writer.prefix]
+  pages.forEach((page, index) => parts.push(...writer.appendPage(page, index)))
+  parts.push(writer.finish())
+  return concatenatePdfParts(parts)
 }
 
 function makeReportPdfFileName(projectName, timestamp = Date.now(), uniqueSuffix = '') {
@@ -159,6 +171,8 @@ module.exports = {
   MAX_IMAGE_PIXELS,
   MAX_JPEG_BYTES,
   MAX_PAGES,
+  concatenatePdfParts,
+  createPdfPageWriter,
   createPdfFromJpegPages,
   makeReportPdfFileName,
 }

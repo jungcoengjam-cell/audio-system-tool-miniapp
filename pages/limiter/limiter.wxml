@@ -145,6 +145,6 @@
     <include src="./limiter-overlays.wxml" />
   </view>
 
-  <canvas id="resultReportCanvas" canvas-id="resultReportCanvas" class="result-report-canvas-offscreen" width="{{resultReportCanvasWidth}}" height="{{resultReportCanvasHeight}}" style="width:{{resultReportCanvasWidth}}px;height:{{resultReportCanvasHeight}}px;"></canvas>
+  <include src="../../templates/result-report-canvas.wxml" />
   <include src="../../templates/editor-navigation-guard.wxml" />
 </view>

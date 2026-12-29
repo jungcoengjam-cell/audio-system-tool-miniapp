@@ -1,0 +1,4 @@
+      <input id="projectNameText" class="project-name-input" type="text" value="{{projectNameText}}" maxlength="30" placeholder="例如：三楼会议室" placeholder-class="project-name-placeholder result-placeholder" data-field="projectNameText" data-step="create" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectNameInput" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
+      <view class="project-create-copy">名称最多 30 字。</view>
+      <view wx:if="{{projectLoadFailed}}" class="project-read-error">{{projectError}}</view>
+      <view wx:elif="{{projectError}}" class="project-error">{{projectError}}</view>

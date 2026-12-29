@@ -1,5 +1,6 @@
 const {
-  createPdfFromJpegPages,
+  concatenatePdfParts,
+  createPdfPageWriter,
   MAX_IMAGE_DIMENSION,
   MAX_IMAGE_PIXELS,
   MAX_JPEG_BYTES,
@@ -54,7 +55,8 @@ async function buildReportPdfFile(options = {}) {
   }
 
   try {
-    const jpegPages = []
+    assertCurrent()
+    const pdfWriter = createPdfPageWriter(pages.length, options.pdfOptions)
     let totalJpegBytes = 0
     for (let index = 0; index < pages.length; index += 1) {
       assertCurrent()
@@ -80,17 +82,23 @@ async function buildReportPdfFile(options = {}) {
         throw error
       }
       totalJpegBytes += size
-      const readData = await readJpeg(jpeg.path)
-      assertCurrent()
-      const data = normalizeJpegData(readData)
-      if (!data || data.byteLength !== size) throw new Error(`第 ${index + 1} 页 JPEG 文件读取不完整。`)
-      jpegPages.push({
-        data,
-        width: jpeg.width,
-        height: jpeg.height,
-        logicalWidth: Number(page.width) || jpeg.width,
-        logicalHeight: Number(page.height) || jpeg.height,
-      })
+      {
+        const data = normalizeJpegData(await readJpeg(jpeg.path))
+        assertCurrent()
+        if (!data || data.byteLength !== size) throw new Error(`第 ${index + 1} 页 JPEG 文件读取不完整。`)
+        const pageParts = pdfWriter.appendPage({
+          data,
+          width: jpeg.width,
+          height: jpeg.height,
+          logicalWidth: Number(page.width) || jpeg.width,
+          logicalHeight: Number(page.height) || jpeg.height,
+        }, index)
+        const pageBytes = concatenatePdfParts(index === 0 ? [pdfWriter.prefix, ...pageParts] : pageParts)
+        assertCurrent()
+        outputWriteStarted = true
+        await writePdf(outputPath, pageBytes, index > 0)
+        assertCurrent()
+      }
       await cleanupFile(jpeg.path)
       tempPaths.delete(jpeg.path)
       if (typeof options.onProgress === 'function') {
@@ -100,14 +108,7 @@ async function buildReportPdfFile(options = {}) {
     }
 
     assertCurrent()
-    const pdfBytes = createPdfFromJpegPages(jpegPages, options.pdfOptions)
-    jpegPages.length = 0
-    assertCurrent()
-    outputWriteStarted = true
-    const pdfBuffer = pdfBytes.byteOffset === 0 && pdfBytes.byteLength === pdfBytes.buffer.byteLength
-      ? pdfBytes.buffer
-      : pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength)
-    await writePdf(outputPath, pdfBuffer)
+    await writePdf(outputPath, pdfWriter.finish(), true)
     assertCurrent()
     return { filePath: outputPath, pageCount: pages.length }
   } catch (error) {

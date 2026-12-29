@@ -32,7 +32,7 @@ const { accessLocalImage, isPageContextCurrent } = require('../../utils/report-i
 const {
   REPORT_CANVAS_ID, REPORT_WIDTH, buildResultReportPayload, getExportDimensions,
 } = require('../../utils/result-report')
-const { calculateResultReportHeight, drawResultReport } = require('../common/report-modules').limiter()
+const { buildReportModel: buildLimiterReportModel, drawResultReport } = require('../common/report-modules').limiter()
 
 const PREFERENCE_KEY = 'audioTool.limiter.preferences'
 const SELECTOR_BATCH_SIZE = 60
@@ -1021,18 +1021,19 @@ Page({
       if (typeof wx.createCanvasContext !== 'function' || typeof wx.canvasToTempFilePath !== 'function') {
         return fail('当前微信版本暂不支持生成图片')
       }
-      let height
+      let reportModel
       try {
         const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
-        height = calculateResultReportHeight(payload, measureContext)
+        reportModel = buildLimiterReportModel(payload, measureContext)
       } catch (error) {
         return fail('图片生成失败，请重试')
       }
+      const height = reportModel.height
       const drawing = {
         canvasId: REPORT_CANVAS_ID, width: REPORT_WIDTH, height,
         draw: (context) => {
           const endDrawing = startMeasurement('限幅器/结果图绘制')
-          drawResultReport(context, payload, height, theme)
+          drawResultReport(context, payload, height, theme, reportModel)
           endDrawing({ height })
         },
         getExportOptions: () => getExportDimensions(height),

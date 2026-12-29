@@ -203,6 +203,14 @@ function makePage(lineCount = 4) {
 function ids(items) { return items.map((item) => item.id) }
 
 function workspaceLineIds(page) { return (page.data.groups || []).flatMap((group) => ids(group.lines || [])) }
+function workspaceLineIdsFromPatch(patch) {
+  if (Array.isArray(patch.changes.groups)) return workspaceLineIds({ data: patch.changes })
+  return Object.entries(patch.changes).flatMap(([key, value]) => {
+    if (/^groups\[\d+\]$/.test(key)) return ids(value.lines || [])
+    if (/^groups\[\d+\]\.lines$/.test(key)) return ids(value || [])
+    return []
+  })
+}
 function currentProjectRecord(storage, projectId) {
   return storage.get(PROJECTS_KEY).find((project) => project.id === projectId)
 }
@@ -255,20 +263,24 @@ if (require.main === module) try {
   equal(page.projectId, 'project-A', 'initial explicit project route loads project A')
   equal(page.data.lineCount, 4, 'real storage schedule loads four synthetic lines')
   deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'initial groups follows schedule order')
+  page.onWorkspaceTab(actionEvent({ tab: 'lines' }))
 
   patches.length = 0
 
   page.onSearchInput(actionEvent({}, 'OUT-2'))
   equal(page.data.searchText, 'OUT-2', 'search text updates immediately')
   deepEqual(workspaceLineIds(page), [page._schedule.lines[1].id], 'composed workspace groups filter immediately')
-  check(page.data.devices.length === 0, 'composed device list filters immediately for a port-only query')
+  equal(page.data.devices.length, 2, 'line search leaves the hidden device list untouched')
   check(!('visibleLines' in page.data), 'no hidden second list is initialized')
   check(patches[0].keys.includes('searchText'), 'base searchText setData precedes workspace refresh')
-  check(patches.some((patch) => patch.keys.includes('groups') && patch.keys.includes('devices')), 'workspace refresh submits filtered groups and devices')
+  check(patches.some((patch) => patch.keys.some((key) => key === 'groups' || key.startsWith('groups['))
+    && !patch.keys.some((key) => key === 'devices' || key.startsWith('devices['))),
+  'line search submits only the active groups')
   clock.advanceBy(179)
   deepEqual(workspaceLineIds(page), [page._schedule.lines[1].id], 'groups remain filtered at 179 ms')
   clock.advanceBy(1)
-  equal(patches.filter((patch) => patch.keys.includes('groups')).length, 1, 'no second groups payload at 180 ms')
+  equal(patches.filter((patch) => patch.keys.some((key) => key === 'groups' || key.startsWith('groups['))).length, 1,
+    'no second groups payload at 180 ms')
 
   const rapidPatchStart = patches.length
   page.onSearchInput(actionEvent({}, 'OUT-1'))
@@ -281,8 +293,9 @@ if (require.main === module) try {
     'rapid typing emits no visibleLines patch at the superseded first deadline')
   clock.advanceBy(100)
   deepEqual(workspaceLineIds(page), [page._schedule.lines[2].id], 'latest query remains unchanged at 180 ms')
-  const rapidVisibleCommits = patches.slice(rapidPatchStart).filter((patch) => patch.keys.includes('groups'))
-    .map((patch) => workspaceLineIds({ data: patch.changes }))
+  const rapidVisibleCommits = patches.slice(rapidPatchStart)
+    .filter((patch) => patch.keys.some((key) => key === 'groups' || key.startsWith('groups[')))
+    .map(workspaceLineIdsFromPatch)
   deepEqual(rapidVisibleCommits, [[page._schedule.lines[0].id], [page._schedule.lines[2].id]], 'one groups update per input')
 
   page.onSearchInput(actionEvent({}, 'OUT-1'))
@@ -304,6 +317,7 @@ if (require.main === module) try {
   equal(page.projectId, 'project-A', 'same-project return through the real composed onShow preserves project A')
   deepEqual(workspaceLineIds(page), [page._schedule.lines[1].id], 'same-project onShow refreshes groups from synthetic storage')
   page.clearSearch()
+  page.onWorkspaceTab(actionEvent({ tab: 'devices' }))
 
   const consoleDevice = currentDevice(page, 'Console A')
   const beforeRenameCancelRevision = page._schedule.revision
@@ -320,6 +334,7 @@ if (require.main === module) try {
     'hide-cancelled rename does not persist a revision')
   equal(writeCounts.get(PROJECTS_KEY) || 0, beforeRenameCancelWrites, 'hide-cancelled rename performs no project storage write')
   page.onShow()
+  page.onWorkspaceTab(actionEvent({ tab: 'devices' }))
   page.onSearchInput(actionEvent({}, 'Console A'))
   check(page.data.devices.some((device) => device.name === 'Console A'), 'cancelled draft leaves the persisted device name searchable')
   page.clearSearch()
@@ -352,11 +367,12 @@ if (require.main === module) try {
   check(canvas.exports > exportCountBeforeRebuild, 'export cache rebuilds after the real rename revision change')
 
   page.clearSearch()
+  if (page.data.workspaceTab !== 'devices') page.onWorkspaceTab(actionEvent({ tab: 'devices' }))
   page.onSearchInput(actionEvent({}, 'Renamed'))
   check(page.data.devices.some((device) => device.name === 'Renamed Console A'), 'renamed device appears in immediate workspace search results')
-  check(workspaceLineIds(page).length === 4, 'renamed endpoint keeps its four associated lines in immediate groups')
+  equal(workspaceLineIds(page).length, 4, 'device search leaves the hidden line list untouched')
   clock.advanceBy(180)
-  deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'workspace search results include lines after confirmed rename')
+  deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'hidden line list remains current after device search')
   page.clearSearch()
 
   const lineToDelete = page._schedule.lines[0]
@@ -386,6 +402,7 @@ if (require.main === module) try {
 
   const pendingAline = page._schedule.lines.find((line) => line.fromPort === 'OUT-2')
   check(Boolean(pendingAline), 'synthetic project A retains an OUT-2 line for switch isolation')
+  page.onWorkspaceTab(actionEvent({ tab: 'lines' }))
   page.onSearchInput(actionEvent({}, 'OUT-2'))
   deepEqual(workspaceLineIds(page), [pendingAline.id], 'project A query matches before switch')
   const switchPatchStart = patches.length
@@ -403,8 +420,9 @@ if (require.main === module) try {
   equal(page.data.searchText, '', 'project switch clears the previous project search text')
   deepEqual(workspaceLineIds(page), page._schedule.lines.map((line) => line.id), 'late A query does not replace project B visible lines')
   deepEqual(page.data.reportImages, [], 'project switch clears cached A report images')
-  const switchVisibleCommits = patches.slice(switchPatchStart).filter((patch) => patch.keys.includes('groups'))
-    .map((patch) => workspaceLineIds({ data: patch.changes }))
+  const switchVisibleCommits = patches.slice(switchPatchStart)
+    .filter((patch) => patch.keys.some((key) => key === 'groups' || key.startsWith('groups[')))
+    .map(workspaceLineIdsFromPatch)
   deepEqual(switchVisibleCommits[switchVisibleCommits.length - 1], page._schedule.lines.map((line) => line.id),
     'last groups patch after switch belongs to project B')
   check(!switchVisibleCommits.some((commit) => commit.includes(pendingAline.id)), 'project A search result is never committed into project B')
@@ -482,6 +500,7 @@ if (require.main === module) try {
   page.onProjectWheelChange({ detail: { value: [backToBIndex] } })
   page.confirmProjectPicker()
   clock.advanceBy(500)
+  page.onWorkspaceTab(actionEvent({ tab: 'lines' }))
   page.onSearchInput(actionEvent({}, 'NO-MATCH-UNLOAD'))
   deepEqual(workspaceLineIds(page), [], 'unload scenario uses a query that cannot match the current project')
   const visibleBeforeUnload = workspaceLineIds(page)
@@ -490,7 +509,8 @@ if (require.main === module) try {
   page.onUnload()
   clock.advanceBy(180)
   deepEqual(workspaceLineIds(page), visibleBeforeUnload, 'unload prevents the pending unmatched search from changing groups')
-  check(!patches.slice(unloadPatchStart).some((patch) => patch.keys.includes('groups') || patch.keys.includes('visibleLines')),
+  check(!patches.slice(unloadPatchStart).some((patch) => patch.keys.some((key) => key === 'groups' || key.startsWith('groups['))
+    || patch.keys.includes('visibleLines')),
     'unload produces no late groups setData patch')
 
   // There is no current UI undo action/API. This remains a documented coverage gap,

@@ -26,14 +26,40 @@ function packRows(source) {
   return { schemas, rows }
 }
 
+function createStringConstants(rows) {
+  const counts = new Map()
+  for (const [, values] of rows) {
+    for (const value of values) {
+      if (typeof value === 'string') counts.set(value, (counts.get(value) || 0) + 1)
+    }
+  }
+  const names = new Map()
+  const declarations = []
+  for (const [value, count] of [...counts].sort((a, b) => b[1] - a[1])) {
+    const name = '$' + declarations.length.toString(36)
+    const literal = JSON.stringify(value)
+    const gain = count * (Buffer.byteLength(literal) - name.length) - (Buffer.byteLength(literal) + name.length + 2) - (declarations.length ? 0 : 6)
+    if (gain <= 0) continue
+    names.set(value, name)
+    declarations.push(name + '=' + literal)
+  }
+  return { names, declaration: declarations.length ? 'const ' + declarations.join(',') : '' }
+}
+
+function renderRow([schema, values], names, model) {
+  return '[' + (model === undefined ? '' : JSON.stringify(model) + ',') + schema + ',[' + values.map(value => names.get(value) || JSON.stringify(value)).join(',') + ']]'
+}
+
 function render(source) {
   const { schemas, rows } = packRows(source)
+  const { names, declaration } = createStringConstants(rows)
   const lines = [
     '// Generated from docs/catalog-source/stage-lighting.json. Do not edit directly.',
     '// Regenerate with: node tests/package-reclaim/generate-stage-lighting.cjs',
+    ...(declaration ? [declaration] : []),
     `const propertySchemas = ${JSON.stringify(schemas)}`,
     'const productRows = [',
-    ...rows.map((row) => `  ${JSON.stringify(row)},`),
+    ...rows.map((row) => `  ${renderRow(row, names)},`),
     ']',
     'const stageLightingProducts = productRows.map(([schemaIndex, values]) => {',
     '  const product = {}',
@@ -72,5 +98,5 @@ function main(args) {
   }
 }
 
-module.exports = { render, packRows }
+module.exports = { render, packRows, createStringConstants, renderRow }
 if (require.main === module) main(process.argv.slice(2))

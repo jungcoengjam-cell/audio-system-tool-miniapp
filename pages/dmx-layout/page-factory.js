@@ -241,12 +241,17 @@ function makeGroups(groups, fixtures, scheme, layout, placedRodIds, rodNameByStr
 
 function buildPlacementView(groups, keyword) {
   const filter = String(keyword || '').trim().toLocaleLowerCase()
+  const aliasMatchByModel = filter ? new Map() : null
   const visible = []
   let previousPriority = false
   groups.forEach((group) => {
-    const fixtures = !filter ? group.fixtures : group.fixtures.filter((fixture) => [fixture.addressText, fixture.groupName, fixture.fixtureModel]
-      .some((value) => String(value || '').toLocaleLowerCase().includes(filter))
-      || findModelAliasMatches(fixture.fixtureModel, filter).length > 0)
+    const fixtures = !filter ? group.fixtures : group.fixtures.filter((fixture) => {
+      if ([fixture.addressText, fixture.groupName, fixture.fixtureModel]
+        .some((value) => String(value || '').toLocaleLowerCase().includes(filter))) return true
+      const model = fixture.fixtureModel
+      if (!aliasMatchByModel.has(model)) aliasMatchByModel.set(model, findModelAliasMatches(model, filter).length > 0)
+      return aliasMatchByModel.get(model)
+    })
     if (!fixtures.length) return
     const priority = fixtures[0].priorityOnOpen
     visible.push({
@@ -1587,7 +1592,7 @@ function createDmxLayoutPage(options = {}) {
         planSummary: this._groups.length + ' 组 · ' + this._fixtures.length + ' 台灯具',
       })
       if (draggedId && this._alive && this._visible) this.selectQuick(draggedId)
-      else {
+      else if (this.data.quickPanel !== 'batch') {
         this.updateLayoutData()
         this.drawLayout()
       }

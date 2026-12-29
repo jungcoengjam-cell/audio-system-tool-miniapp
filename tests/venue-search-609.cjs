@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const expandIncludes = require('./helpers/expand-wxml.cjs')
 const { projectChoice } = require('../pages/common/project-save')
 const projects = [
   { id: '1', name: '演出', venueName: '南区会展中心东侧主楼 Hall-B 二层', wiringSchedule: { lines: [1] }, notes: '不参与' },
@@ -20,7 +21,8 @@ for (const [folder, name, moduleName] of [
   ['gain-structure', 'gain', 'Gain'],
 ]) {
   const base = path.join(__dirname, '../pages', folder, name)
-  const markup = fs.readFileSync(base + (name === 'spl' ? '.wxml' : '-overlays.wxml'), 'utf8')
+  const markupPath = base + (name === 'spl' ? '.wxml' : '-overlays.wxml')
+  const markup = expandIncludes(fs.readFileSync(markupPath, 'utf8'), markupPath)
   assert.match(markup, /placeholder="搜索项目名称或场地"/)
   assert.match(markup, /data-id="{{item.id}}"[^>]*>[\s\S]*?{{item.name}}[^]*?{{item.venueHint}}/)
   assert.match(markup, /item.venueHint \? 'project-venue-title' : ''[^>]+>{{item.name}}<\/view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}/)

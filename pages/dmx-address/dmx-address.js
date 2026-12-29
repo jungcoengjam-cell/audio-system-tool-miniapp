@@ -1240,24 +1240,35 @@ const model = event.currentTarget.dataset.model
 const fixture = stageLightingProductIndex.get(model)
 if (!fixture || !fixture.channelModes?.length) return
 const current = this.data.batchSelectedItems
-const existing = current.find((item) => item.model === model)
-const batchSelectedItems = existing ? current.filter((item) => item.model !== model) : [...current, { model, quantity: 1 }]
+const index = current.findIndex(item => item.model === model)
+const batchSelectedItems = index < 0 ? [...current, { model, quantity: 1 }] : current.filter((_, i) => i !== index)
+const rowIndex = this.data.fixtureSearchResults.findIndex(item => item.model === model)
 const layout = getFixtureSearchScrollMetrics(this.data, true, batchSelectedItems.length)
-vibrate('light')
-this.setData({
+const patch = {
 batchSelectedItems,
-batchSelectedTotal: batchSelectedItems.reduce((sum, item) => sum + item.quantity, 0),
-fixtureSearchResults: decorateBatchRows(this.data.fixtureSearchResults, batchSelectedItems),
-...layout,
-})
+batchSelectedTotal: this.data.batchSelectedTotal + (index < 0 ? 1 : -current[index].quantity),
+}
+if (rowIndex >= 0) patch['fixtureSearchResults[' + rowIndex + '].batchSelected'] = index < 0
+for (const [key, value] of Object.entries(layout)) {
+if (this.data[key] !== value) patch[key] = value
+}
+vibrate('light')
+this.setData(patch)
 },
 adjustBatchQuantity(event) {
 if (this.data.fixturePickerClosing) return
 const model = event.currentTarget.dataset.model
 const delta = Number(event.currentTarget.dataset.delta)
 if (!model || !Number.isFinite(delta)) return
-const batchSelectedItems = this.data.batchSelectedItems.map((item) => item.model === model ? { ...item, quantity: Math.max(1, item.quantity + delta) } : item)
-this.setData({ batchSelectedItems, batchSelectedTotal: batchSelectedItems.reduce((sum, item) => sum + item.quantity, 0) })
+const index = this.data.batchSelectedItems.findIndex(item => item.model === model)
+if (index < 0) return
+const current = this.data.batchSelectedItems[index].quantity
+const quantity = Math.max(1, current + delta)
+if (quantity === current) return
+this.setData({
+['batchSelectedItems[' + index + '].quantity']: quantity,
+batchSelectedTotal: this.data.batchSelectedTotal + quantity - current,
+})
 },
 confirmBatchAdd() {
 if (this.data.fixturePickerClosing) return

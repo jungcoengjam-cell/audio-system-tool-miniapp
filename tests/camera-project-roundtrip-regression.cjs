@@ -6,6 +6,7 @@ const { createDelayedEnvironment } = require('./p2-safety-remediation/minimal/de
 const { createProject, addRecordToProject, saveProjectWiring } = require('../utils/records')
 const { getProjectReportSections, loadProjectReportSource } = require('../pages/records/report-model')
 const { buildReportImageTasks } = require('../pages/records/report-snapshot-adapter')
+const { createPdfFromJpegPages } = require('../pages/records/report-pdf')
 
 for (const preferences of [
   { sceneMode: 'ground', heightMode: 'auto' },
@@ -107,6 +108,10 @@ async function checkMixedProjectPdf(wx, report) {
     getFileInfo({ filePath, success }) { success({ size: files.get(filePath).byteLength }) },
     readFile({ filePath, success }) { success({ data: files.get(filePath) }) },
     writeFile({ filePath, data, success }) { files.set(filePath, data); success() },
+    appendFile({ filePath, data, success }) {
+      files.set(filePath, Buffer.concat([Buffer.from(files.get(filePath)), Buffer.from(data)]))
+      success()
+    },
     unlink({ filePath, success }) { files.delete(filePath); success() },
   })
   const { pageCount } = report.data
@@ -120,6 +125,14 @@ async function checkMixedProjectPdf(wx, report) {
   assert.ok(pdf.startsWith('%PDF-1.4\n'))
   assert.equal(Number(pdf.match(/\/Type \/Pages \/Count (\d+)/)[1]), pageCount)
   assert.equal(pdf.match(/\/Type \/Page /g).length, pageCount)
+  const expectedPdf = createPdfFromJpegPages(report._reportPages.map((page, index) => ({
+    data: Uint8Array.of(0xff, 0xd8, index + 1, 0xff, 0xd9),
+    width: page.width,
+    height: page.height,
+    logicalWidth: page.width,
+    logicalHeight: page.height,
+  })))
+  assert.deepEqual(Buffer.from(files.get(reportPdfPath)), Buffer.from(expectedPdf))
   const xref = Number(pdf.match(/startxref\n(\d+)\n%%EOF\n$/)[1])
   assert.equal(pdf.slice(xref, xref + 4), 'xref')
 }

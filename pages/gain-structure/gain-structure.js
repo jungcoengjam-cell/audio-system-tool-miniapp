@@ -48,7 +48,7 @@ const {
   getExportDimensions,
 } = require('../../utils/result-report')
 const {
-  calculateResultReportHeight,
+  buildReportModel: buildGainReportModel,
   drawResultReport,
   getCanonicalResultNature,
 } = require('../common/report-modules').gainStructure()
@@ -1163,19 +1163,20 @@ Page({
       if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '当前微信版本暂不支持生成图片。' })
       return false
     }
-    let resultReportCanvasHeight
+    let resultReportModel
     try {
       const measureContext = wx.createCanvasContext(REPORT_CANVAS_ID, this)
-      resultReportCanvasHeight = calculateResultReportHeight(payload, measureContext)
+      resultReportModel = buildGainReportModel(payload, measureContext)
     } catch (error) {
       if (!prepare) this.setData({ isGeneratingResultReport: false, resultReportError: '图片排版失败，请重试。' })
       return false
     }
+    const resultReportCanvasHeight = resultReportModel.height
     const drawing = {
       canvasId: REPORT_CANVAS_ID,
       width: REPORT_WIDTH,
       height: resultReportCanvasHeight,
-      draw: (context) => drawResultReport(context, payload, resultReportCanvasHeight, theme),
+      draw: (context) => drawResultReport(context, payload, resultReportCanvasHeight, theme, resultReportModel),
       getExportOptions: () => getExportDimensions(resultReportCanvasHeight),
       startExportMeasurement: (dimensions) => startMeasurement('增益架构/结果图导出', dimensions),
     }

@@ -43,8 +43,12 @@ function instantiate(definition) {
 
 const priorToolWx = global.wx
 const toolStorage = new Map()
+let failToolVisibilityRead = false
 global.wx = {
-  getStorageSync: (key) => toolStorage.get(key),
+  getStorageSync: (key) => {
+    if (key === 'audioTool.toolVisibility.v1' && failToolVisibilityRead) throw new Error('synthetic read failure')
+    return toolStorage.get(key)
+  },
   setStorageSync: (key, value) => toolStorage.set(key, value),
   removeStorageSync: (key) => toolStorage.delete(key),
 }
@@ -99,6 +103,9 @@ try {
     < Buffer.byteLength(JSON.stringify(getTools('全部'))), '工具卡投影应减少 setData 的目录字节')
   assert.strictEqual(toolsPageInstance.data.tools.find(({ id }) => id === 'projectWiring').icon,
     '/assets/home/module-project-wiring-catalog.png')
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 0, '从工具返回且目录未变化时不重复提交工具卡数组')
   toolStorage.set(TOOL_VISIBILITY_KEY, { version: 1, hiddenToolIds: ['limiter'] })
   toolsSetDataPatches.length = 0
   toolsPageInstance.onShow()
@@ -108,8 +115,14 @@ try {
   assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id),
     getTools('全部').filter(({ id }) => id !== 'limiter').map(({ id }) => id),
     '可见性筛选保留其余工具和 registry 顺序')
-  toolStorage.delete(TOOL_VISIBILITY_KEY)
+  toolsSetDataPatches.length = 0
   toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 0, '设置页未修改目录时返回不重复传送工具卡')
+  toolStorage.delete(TOOL_VISIBILITY_KEY)
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 1, '重新启用隐藏工具后返回会提交恢复后的目录')
+  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), getTools('全部').map(({ id }) => id))
   toolsSetDataPatches.length = 0
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '布线' } } })
   assert.strictEqual(toolsSetDataPatches.length, 1, '切换分类应在一个 setData 中更新分类和工具卡')
@@ -125,6 +138,48 @@ try {
   assert.strictEqual(toolsSetDataPatches.length, 0, '重复选择当前分类不能触发无效 setData')
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '全部' } } })
   assert.strictEqual(toolsSetDataPatches.length, 1, '有效分类切换应触发一次 setData')
+  toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '灯光' } } })
+  assert.strictEqual(toolsSetDataPatches.length, 2, '灯光分类切换更新分类和工具卡')
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onHide()
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsPageInstance.data.activeCategory, '灯光', '从工具返回保留当前分类')
+  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), getTools('灯光').map(({ id }) => id))
+  assert.strictEqual(toolsSetDataPatches.length, 0, '从分类工具返回时保留分类且不重复提交相同列表')
+
+  failToolVisibilityRead = true
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 1, '可见性读取失败时仍刷新错误状态')
+  assert(toolsPageInstance.data.visibilityError, '可见性读取失败显示提示')
+  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), getTools('灯光').map(({ id }) => id),
+    '读取失败时按现有策略保留当前分类的全部工具入口')
+  failToolVisibilityRead = false
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 1, '读取恢复时清除错误状态')
+  assert.strictEqual(toolsPageInstance.data.visibilityError, '')
+  assert.deepStrictEqual(Object.keys(toolsSetDataPatches[0]).sort(), ['activeCategory', 'tools', 'visibilityError'])
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 0, '错误恢复后的相同目录不会重复提交')
+
+  toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '全部' } } })
+  assert.strictEqual(toolsPageInstance.data.activeCategory, '全部')
+  toolStorage.set(TOOL_VISIBILITY_KEY, { version: 1, hiddenToolIds: getTools('全部').map(({ id }) => id) })
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 1, '隐藏全部工具时提交空目录')
+  assert.deepStrictEqual(toolsPageInstance.data.tools, [], '全部工具隐藏后首页目录为空')
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsSetDataPatches.length, 0, '全隐藏状态重复返回不提交相同空目录')
+  toolStorage.delete(TOOL_VISIBILITY_KEY)
+  toolsSetDataPatches.length = 0
+  toolsPageInstance.onShow()
+  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), getTools('全部').map(({ id }) => id),
+    '从全隐藏恢复后完整目录重新显示')
+
 } finally {
   if (priorToolWx === undefined) delete global.wx
   else global.wx = priorToolWx

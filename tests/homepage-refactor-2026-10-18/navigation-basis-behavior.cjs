@@ -72,7 +72,13 @@ assert.match(ledInputs, /上下预留和观看距离：m；包边：cm\/边；�
 assert.match(ledInputs, /目标画面比例；点间距 P：mm。输出净屏和包边尺寸：m/)
 const ledForm = fs.readFileSync(path.join(root, 'pages/led-screen/led-screen.wxml'), 'utf8')
 const ledScript = fs.readFileSync(path.join(root, 'pages/led-screen/led-screen.js'), 'utf8')
-assert.match(ledForm, /包边（每边）[\s\S]*?<text>cm<\/text>/)
+const frameField = ledForm.split(/\r?\n/).find((line) => line.includes('<template is="led-number-field"')
+  && line.includes("field: 'frameWidthText'")) || ''
+assert(frameField.includes('value: frameWidthText') && frameField.includes("label: '包边（每边）'")
+  && frameField.includes("unit: 'cm'") && frameField.includes('fieldErrors'),
+  'the frame width field retains its label, value, errors and centimetre unit')
+assert.match(ledForm, /<template name="led-number-field">[\s\S]*?<view class="field-label">\{\{label\}\}<\/view>[\s\S]*?<text>\{\{unit\}\}<\/text>/)
+assert.match(ledForm, /<view wx:if="\{\{fieldErrors\[field\]\}\}" class="field-error-text">\{\{fieldErrors\[field\]\}\}<\/view>/)
 assert.match(ledScript, /unitWidthMm/)
 assert.match(ledScript, /unitHeightMm/)
 assert.match(ledScript, /frameWidthMeters: frameWidthCm === null \? NaN : frameWidthCm \/ 100/)
@@ -302,17 +308,23 @@ globalThis.wx.removeStorageSync = (key) => {
 globalThis.wx.showToast = (options) => { resetToast = options }
 globalThis.wx.vibrateShort = () => {}
 const settingsInstance = { ...settingsPage, data: { ...settingsPage.data }, setData(values) { Object.assign(this.data, values) } }
+saved.set('audioTool.spl.coverage.preferences', { coverage: { length: 8 } })
+saved.set('audioTool.projects.v1', [{ id: 'project-17' }])
+saved.set('audioTool.favorites.v1', [{ id: 'favorite-1' }])
 settingsInstance.resetPreferences()
 assert.match(resetModal.content, /清除七个计算工具记住的上次输入/)
 assert.match(resetModal.content, /重新显示全部工具/)
 assert.match(resetModal.content, /项目、收藏、计算记录和产品资料保留/)
 resetModal.success({ confirm: true })
 assert.deepEqual(removedPreferences, [
-  'audioTool.limiter.preferences', 'audioTool.spl.preferences', 'audioTool.cable.preferences',
+  'audioTool.limiter.preferences', 'audioTool.spl.preferences', 'audioTool.spl.coverage.preferences', 'audioTool.cable.preferences',
   'audioTool.camera.preferences', 'audioTool.ledScreen.preferences',
   'audioTool.gainStructure.preferences', 'audioTool.dmxAddress.preferences',
   'audioTool.toolVisibility.v1',
 ])
+assert.equal(saved.has('audioTool.spl.coverage.preferences'), false, 'reset clears the local sound-field layout')
+assert.deepEqual(saved.get('audioTool.projects.v1'), [{ id: 'project-17' }], 'reset preserves projects')
+assert.deepEqual(saved.get('audioTool.favorites.v1'), [{ id: 'favorite-1' }], 'reset preserves favorites')
 assert.equal(saved.get(navigation.STORAGE_KEY), 'tools', 'reset preserves the last valid primary tab')
 assert.equal(saved.get('audioTool.activeProject.v1'), 'project-17', 'reset preserves the inert historical active-project key')
 assert.equal(resetToast.title, '已恢复默认')

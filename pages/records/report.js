@@ -1174,8 +1174,8 @@ Page({
     return this.reportFileRequest('readFile', { filePath }).then((result) => result.data)
   },
 
-  writeReportFile(filePath, data) {
-    return this.reportFileRequest('writeFile', { filePath, data })
+  writeReportFile(filePath, data, append = false) {
+    return this.reportFileRequest(append ? 'appendFile' : 'writeFile', { filePath, data })
   },
 
   removeReportFile(filePath) {
@@ -1235,9 +1235,9 @@ Page({
       getJpegSize: (path) => this.getReportFileInfo(path),
       readJpeg: (path) => this.readReportFile(path),
       removeFile: (path) => this.removeReportFile(path),
-      writePdf: (path, bytes) => {
+      writePdf: (path, bytes, append) => {
         job.outputWriteStarted = true
-        return this.writeReportFile(path, bytes)
+        return this.writeReportFile(path, bytes.buffer, append)
       },
       onProgress: ({ completedCount, pageCount }) => {
         if (isCurrent()) this.setData({ pdfStatusText: `正在转换第 ${completedCount} / ${pageCount} 页…` })

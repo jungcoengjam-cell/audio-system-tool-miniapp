@@ -72,9 +72,9 @@ function selectEndpoint(page, side, id) {
     selectEndpoint(page, 'input', 'xlrBalanced')
     const freshRequestState = {
       selections: clone(page.data.selections),
-      status: page.data.model.status,
+      status: page._wiringModel.status,
       requirement: clone(page.data.requirements.find((item) => item.id === 'sourceChannel')),
-      connections: clone(page.data.model.connections),
+      connections: clone(page._wiringModel.connections),
     }
     const copied = []
     env.wx.setClipboardData = (options) => copied.push(options.data)
@@ -92,9 +92,9 @@ function selectEndpoint(page, side, id) {
     const callsAfterSameEndpointReopen = wiringSpy.calls.length
     const sameEndpointCurrentState = {
       selections: clone(page.data.selections),
-      status: page.data.model.status,
-      sourceChannel: page.data.model.requirements.find((item) => item.id === 'sourceChannel')?.value || '',
-      connections: clone(page.data.model.connections),
+      status: page._wiringModel.status,
+      sourceChannel: page._wiringModel.requirements.find((item) => item.id === 'sourceChannel')?.value || '',
+      connections: clone(page._wiringModel.connections),
     }
     page.copyConnection()
     assert.equal(sameEndpointCurrentState.sourceChannel, 'left')

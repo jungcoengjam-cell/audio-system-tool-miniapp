@@ -1,6 +1,8 @@
 const assert = require('assert')
+const crypto = require('node:crypto')
 const vm = require('node:vm')
 const {
+  createPdfPageWriter,
   createPdfFromJpegPages,
   makeReportPdfFileName,
 } = require('../pages/records/report-pdf')
@@ -37,9 +39,11 @@ function verifyXref(pdfBytes) {
 function memoryFiles() {
   const files = new Map()
   const removed = []
+  const writes = []
   return {
     files,
     removed,
+    writes,
     async exportJpeg(_page, index) {
       const path = `/tmp/report-page-${index}.jpg`
       files.set(path, jpegBytes(index + 1))
@@ -47,7 +51,15 @@ function memoryFiles() {
     },
     async getJpegSize(path) { return files.get(path)?.byteLength || 0 },
     async readJpeg(path) { return files.get(path) },
-    async writePdf(path, bytes) { files.set(path, bytes) },
+    async writePdf(path, bytes, append = false) {
+      writes.push({ path, bytes: bytes.byteLength || bytes.length, append })
+      const chunk = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes
+      const previous = append && files.has(path) ? files.get(path) : new Uint8Array(0)
+      const combined = new Uint8Array(previous.byteLength + chunk.byteLength)
+      combined.set(previous)
+      combined.set(chunk, previous.byteLength)
+      files.set(path, combined)
+    },
     async removeFile(path) { removed.push(path); files.delete(path) },
   }
 }
@@ -75,7 +87,14 @@ async function testExportPipeline() {
     isCurrent: () => true,
   })
   assert.deepStrictEqual(result, { filePath: '/user/report.pdf', pageCount: 2 })
+  assert.deepStrictEqual(store.writes.map(({ append }) => append), [false, true, true],
+    'the initial header/page segment is written once, followed by page and xref appends')
   const pdfBytes = Buffer.from(store.files.get('/user/report.pdf'))
+  const expectedPdf = createPdfFromJpegPages([
+    { data: firstJpeg, width: 2, height: 2, logicalWidth: 200, logicalHeight: 200 },
+    { data: secondJpeg, width: 2, height: 2, logicalWidth: 200, logicalHeight: 200 },
+  ])
+  assert.deepStrictEqual(pdfBytes, Buffer.from(expectedPdf), 'streamed file bytes must equal the synchronous PDF writer')
   const pdfText = verifyXref(pdfBytes)
   const imageLengths = [...pdfText.matchAll(/\/Filter \/DCTDecode \/Length (\d+) >>/g)]
     .map((match) => Number(match[1]))
@@ -137,6 +156,142 @@ async function testExportPipeline() {
   finishWrite()
   await assert.rejects(pending, (error) => error.code === 'REPORT_PDF_CANCELED')
   assert(!staleWrite.files.has('/user/stale.pdf'))
+}
+
+async function testLaterPageFailureAndCancel() {
+  const failed = memoryFiles()
+  const writePdf = failed.writePdf
+  let writeCount = 0
+  failed.writePdf = async (path, bytes, append) => {
+    if (++writeCount === 2) throw new Error('second page append failed')
+    return writePdf(path, bytes, append)
+  }
+  await assert.rejects(buildReportPdfFile({
+    pages: [{ path: '/source/one.png', width: 200, height: 200 }, { path: '/source/two.png', width: 200, height: 200 }],
+    outputPath: '/user/mid-write-failure.pdf',
+    ...failed,
+    isCurrent: () => true,
+  }), /second page append failed/)
+  assert(!failed.files.has('/user/mid-write-failure.pdf'), 'mid-page file write failure removes the partial PDF')
+  assert(!failed.files.has('/tmp/report-page-0.jpg') && !failed.files.has('/tmp/report-page-1.jpg'),
+    'mid-page file write failure removes every converted JPEG')
+
+  const canceled = memoryFiles()
+  let current = true
+  await assert.rejects(buildReportPdfFile({
+    pages: [{ path: '/source/one.png', width: 200, height: 200 }, { path: '/source/two.png', width: 200, height: 200 }],
+    outputPath: '/user/canceled-after-first-page.pdf',
+    ...canceled,
+    isCurrent: () => current,
+    onProgress({ completedCount }) { if (completedCount === 1) current = false },
+  }), (error) => error.code === 'REPORT_PDF_CANCELED')
+  assert.deepStrictEqual(canceled.writes.map(({ append }) => append), [false],
+    'cancel after page one stops before exporting page two')
+  assert(!canceled.files.has('/user/canceled-after-first-page.pdf'), 'cancel after page one removes the partial PDF')
+  assert(!canceled.files.has('/tmp/report-page-0.jpg') && canceled.files.size === 0,
+    'cancel after page one removes temp JPEGs and output')
+}
+
+async function testLargeStreamingMemory() {
+  const pageCount = 120
+  const bytesPerJpeg = 256 * 1024
+  const pages = Array.from({ length: pageCount }, (_, index) => ({
+    path: `/source/page-${index}.png`, width: 200, height: 200,
+  }))
+  const hash = crypto.createHash('sha256')
+  const samples = { peakJpegBytes: 0, peakPdfChunkBytes: 0, peakCombinedJpegAndPdfBytes: 0,
+    peakHeapUsedBytes: 0, peakArrayBuffersBytes: 0 }
+  let liveJpegBytes = 0
+  let outputBytes = 0
+  let writeCount = 0
+  let lastChunk = ''
+  const sampleProcessMemory = () => {
+    const memory = process.memoryUsage()
+    samples.peakHeapUsedBytes = Math.max(samples.peakHeapUsedBytes, memory.heapUsed)
+    samples.peakArrayBuffersBytes = Math.max(samples.peakArrayBuffersBytes, memory.arrayBuffers || 0)
+  }
+  if (global.gc) global.gc()
+  const started = process.hrtime.bigint()
+  const result = await buildReportPdfFile({
+    pages,
+    outputPath: '/user/large-report.pdf',
+    isCurrent: () => true,
+    async exportJpeg(_page, index) { return { path: `/tmp/large-page-${index}.jpg`, width: 2, height: 2 } },
+    async getJpegSize() { return bytesPerJpeg },
+    async readJpeg() {
+      if (global.gc) global.gc()
+      const data = new Uint8Array(bytesPerJpeg)
+      data.fill(0x31)
+      data[0] = 0xff
+      data[1] = 0xd8
+      data[data.length - 2] = 0xff
+      data[data.length - 1] = 0xd9
+      liveJpegBytes = data.byteLength
+      samples.peakJpegBytes = Math.max(samples.peakJpegBytes, liveJpegBytes)
+      sampleProcessMemory()
+      return data
+    },
+    async writePdf(_path, chunk) {
+      const bytes = chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : chunk
+      const livePdfChunkBytes = bytes.byteLength
+      samples.peakPdfChunkBytes = Math.max(samples.peakPdfChunkBytes, livePdfChunkBytes)
+      samples.peakCombinedJpegAndPdfBytes = Math.max(samples.peakCombinedJpegAndPdfBytes,
+        liveJpegBytes + livePdfChunkBytes)
+      sampleProcessMemory()
+      hash.update(bytes)
+      outputBytes += bytes.byteLength
+      writeCount += 1
+      if (writeCount === pageCount + 1) lastChunk = Buffer.from(bytes).toString('ascii')
+      liveJpegBytes = 0
+    },
+    async removeFile() {},
+  })
+  const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6
+  const jpegBytesTotal = pageCount * bytesPerJpeg
+  const overheadWriter = createPdfPageWriter(pageCount)
+  const overheadJpeg = new Uint8Array(bytesPerJpeg)
+  overheadJpeg[0] = 0xff
+  overheadJpeg[1] = 0xd8
+  overheadJpeg[bytesPerJpeg - 2] = 0xff
+  overheadJpeg[bytesPerJpeg - 1] = 0xd9
+  let overheadBytes = overheadWriter.prefix.byteLength
+  for (let index = 0; index < pageCount; index += 1) {
+    overheadBytes += overheadWriter.appendPage({ data: overheadJpeg, width: 2, height: 2,
+      logicalWidth: 200, logicalHeight: 200 }, index).reduce((sum, part) => sum + part.byteLength, 0)
+  }
+  overheadBytes += overheadWriter.finish().byteLength
+  assert.strictEqual(result.pageCount, pageCount)
+  assert.strictEqual(jpegBytesTotal, 30 * 1024 * 1024, 'the input fixture approaches the 32 MiB limit')
+  assert.strictEqual(writeCount, pageCount + 1, 'one initial segment, one append per remaining page, and one xref append')
+  assert.match(lastChunk, /^xref\n/)
+  assert.match(lastChunk, /%%EOF\n$/)
+  assert.strictEqual(outputBytes, overheadBytes,
+    'streaming sink receives the complete PDF byte count')
+  assert(samples.peakJpegBytes <= bytesPerJpeg)
+  assert(samples.peakPdfChunkBytes <= bytesPerJpeg + 8192)
+  assert(samples.peakCombinedJpegAndPdfBytes <= bytesPerJpeg * 2 + 8192,
+    'only one source JPEG and one current-page PDF segment are live at once')
+  const report = {
+    pageCount,
+    jpegBytesTotal,
+    outputPdfBytes: outputBytes,
+    writerCalls: writeCount,
+    streamingPdfSha256: hash.digest('hex'),
+    elapsedMs,
+    peakInUseJpegBytes: samples.peakJpegBytes,
+    peakInUsePdfPageChunkBytes: samples.peakPdfChunkBytes,
+    peakCombinedJpegAndPdfChunkBytes: samples.peakCombinedJpegAndPdfBytes,
+    sampledProcessHeapUsedBytes: samples.peakHeapUsedBytes,
+    sampledProcessArrayBuffersBytes: samples.peakArrayBuffersBytes,
+    outputSink: 'incremental hash and byte count only; it does not retain the PDF file in JS memory',
+    note: 'Node synthetic JPEG bytes and filesystem sink, not WeChat device heap measurement',
+  }
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const reportPath = path.resolve(__dirname, '../tmp/report-pdf-streaming-memory.json')
+  fs.mkdirSync(path.dirname(reportPath), { recursive: true })
+  fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`)
+  console.log('Large streaming PDF memory:', JSON.stringify(report))
 }
 
 async function testInvalidJpegReadData() {
@@ -434,6 +589,9 @@ function testStalePdfActionsAndUnload() {
 
 async function main() {
   const pdf = createPdfFromJpegPages(fixturePages())
+  assert.strictEqual(crypto.createHash('sha256').update(pdf).digest('hex'),
+    '5a4687c765fe8b82da999b371cc6a6e263f80c0645b65dd6738e8754262227b3',
+    'the synchronous PDF API must stay byte-identical to the frozen baseline')
   const text = verifyXref(pdf)
   const pageBoxes = [...text.matchAll(/\/MediaBox \[0 0 ([0-9.]+) ([0-9.]+)\]/g)]
   assert.strictEqual(pageBoxes.length, 2)
@@ -446,6 +604,8 @@ async function main() {
   assert.throws(() => createPdfFromJpegPages(Array(121).fill(fixturePages()[0])), /页数/)
 
   await testExportPipeline()
+  await testLaterPageFailureAndCancel()
+  await testLargeStreamingMemory()
   await testInvalidJpegReadData()
   await testPageCallbacks()
   testStalePdfActionsAndUnload()

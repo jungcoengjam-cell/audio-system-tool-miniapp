@@ -1,4 +1,5 @@
 // Generated from docs/catalog-source/speaker-specifications.json by tests/package-reclaim/generate-audio-catalog.cjs.
+const $0="随阵列尺寸和倾斜角度变化",$1="双功放分通道，现有条目只对应LF。",$2="同轴扬声器"
 const speakerSpecificationsFields = [["peakPower","maximumSplDb","ratedMaximumSplDb","horizontalCoverageDeg","verticalCoverageDeg","sourcePage"],["peakPower","maximumSplDb","ratedMaximumSplDb","sourcePage"],["maximumSplDb","horizontalCoverageDeg","verticalCoverageDeg","sourcePage"],["maximumSplDb","sourcePage"],["peakPower","maximumSplDb","horizontalCoverageDeg","verticalCoverageDeg","sourcePage"],["horizontalCoverageDeg","verticalCoverageDeg","bands","sourcePage","note"],["maximumSplDb","ratedMaximumSplDb","horizontalCoverageDeg","verticalCoverageDeg","bands","sourcePage","note"],["peakPower","maximumSplDb","ratedMaximumSplDb","horizontalCoverageDeg","verticalCoverage","sourcePage"],["horizontalCoverageDeg","verticalCoverageDeg","sourcePage"],["maximumSplDb","ratedMaximumSplDb","horizontalCoverageDeg","verticalCoverageDeg","sourcePage"],["sourcePage"],["peakPower","maximumSplDb","horizontalCoverageDeg","verticalCoverageDeg","sourcePage","note"],["peakPower","maximumSplDb","sourcePage"],["peakPower","sourcePage"],["horizontalCoverageDeg","verticalCoverage","bands","sourcePage","note"],["maximumSplDb","speakerType","drivers","directivityAdjustmentDeg","cutoutDiameterMm","dimensions","weightKg","sourcePage","note"],["maximumPower","maximumSplDb","maximumSplToleranceDb","sensitivityToleranceDb","speakerType","drivers","cutoutDiameterMm","dimensions","weightKg","sourcePage","note"]]
 const speakerSpecifications = Object.fromEntries([
   ["KA-2100H",0,[2800,139,133,110,10,{"file":"KA-2100H、KA-2100HS中文说明书(2).pdf","page":2}]],
@@ -47,8 +48,8 @@ const speakerSpecifications = Object.fromEntries([
   ["LA-1800W",1,[2400,134,128,{"file":"itc产品说明书 LA-1800W LA-2800W中文说明书-V0.2.pdf","page":2}]],
   ["LA-2650H",0,[1200,132,126,100,10,{"file":"itc-产品说明书 LA-2650H  LA-2650HS .pdf","page":2}]],
   ["LA-2650HS",1,[2000,132,126,{"file":"itc-产品说明书 LA-2650H  LA-2650HS .pdf","page":2}]],
-  ["LA-2800",7,[2000,133,127,90,"随阵列尺寸和倾斜角度变化",{"file":"LA-1800、LA-2800中文说明书-V0.8@20241111.pdf","page":2}]],
-  ["LA-2800W",7,[2000,133,127,90,"随阵列尺寸和倾斜角度变化",{"file":"itc产品说明书 LA-1800W LA-2800W中文说明书-V0.2.pdf","page":2}]],
+  ["LA-2800",7,[2000,133,127,90,$0,{"file":"LA-1800、LA-2800中文说明书-V0.8@20241111.pdf","page":2}]],
+  ["LA-2800W",7,[2000,133,127,90,$0,{"file":"itc产品说明书 LA-1800W LA-2800W中文说明书-V0.2.pdf","page":2}]],
   ["T-206CK",2,[106,60,60,{"file":"T-206CK中文说明书-V0.3.pdf","page":2}]],
   ["TK-M10",2,[123,90,70,{"file":"itc产品说明书 TK-M10@V20231228.pdf","page":2}]],
   ["TK-M10A",2,[123,90,70,{"file":"itc产品说明书 TK-M10A中文说明书.pdf","page":2}]],
@@ -144,11 +145,11 @@ const speakerSpecifications = Object.fromEntries([
   ["TS-TY0650",3,[106,{"file":"TS-TY0650中文说明书-V0.3.pdf","page":2}]],
   ["TS-TY1200",3,[111,{"file":"itc产品说明书 TS-TY1200.pdf","page":2}]],
   ["TW-804K",2,[127,120,70,{"file":"itc产品说明书 TW-804K.pdf","page":2}]],
-  ["TX-1508",5,[60,30,{"LF":{"ratedPower":400,"impedance":8},"MHF":{"ratedPower":200,"impedance":16}},{"file":"itc产品说明书 TX-1508中文说明书-V0.4.pdf","page":2},"双功放分通道，现有条目只对应LF。"]],
-  ["TX-1510",14,[110,"随线阵尺寸和倾斜角度变化",{"LF":{"ratedPower":800,"impedance":4},"MHF":{"ratedPower":600,"impedance":16}},{"file":"itc产品说明书 TX-1510中文说明书.pdf","page":2},"双功放分通道，现有条目只对应LF。"]],
+  ["TX-1508",5,[60,30,{"LF":{"ratedPower":400,"impedance":8},"MHF":{"ratedPower":200,"impedance":16}},{"file":"itc产品说明书 TX-1508中文说明书-V0.4.pdf","page":2},$1]],
+  ["TX-1510",14,[110,"随线阵尺寸和倾斜角度变化",{"LF":{"ratedPower":800,"impedance":4},"MHF":{"ratedPower":600,"impedance":16}},{"file":"itc产品说明书 TX-1510中文说明书.pdf","page":2},$1]],
   ["TX-2180",10,[{"file":"itc产品说明书 TX-2180中英说明书-V0.3(铝板改小).pdf","page":2}]],
-  ["TS-208R",15,[112,"同轴扬声器","6.5 英寸中低音 × 1 + 1.5 英寸高音 × 1",12,250,"Ø280 × 190 mm",3.2,{"file":"itc产品说明书 TS-208R@V20231228.pdf","page":2},"高音单元指向可调 ±12°，不是整箱水平/垂直覆盖角；说明书未提供峰值或最大功率。"]],
-  ["TS-208RH",16,[400,115,3,3,"同轴扬声器","8 英寸低音 × 1 + 1.5 英寸高音 × 1",245,"Ø280 × 115 mm",3.5,{"file":"itc产品说明书 TS-208RH中文说明书-V0.5.pdf","page":2},"说明书标注最大功率 400 W、灵敏度与最大声压级容差均为 ±3 dB；未提供整箱覆盖角。"]],
+  ["TS-208R",15,[112,$2,"6.5 英寸中低音 × 1 + 1.5 英寸高音 × 1",12,250,"Ø280 × 190 mm",3.2,{"file":"itc产品说明书 TS-208R@V20231228.pdf","page":2},"高音单元指向可调 ±12°，不是整箱水平/垂直覆盖角；说明书未提供峰值或最大功率。"]],
+  ["TS-208RH",16,[400,115,3,3,$2,"8 英寸低音 × 1 + 1.5 英寸高音 × 1",245,"Ø280 × 115 mm",3.5,{"file":"itc产品说明书 TS-208RH中文说明书-V0.5.pdf","page":2},"说明书标注最大功率 400 W、灵敏度与最大声压级容差均为 ±3 dB；未提供整箱覆盖角。"]],
 ].map(([model, schema, values]) => {
   const item = {}
   speakerSpecificationsFields[schema].forEach((key, index) => { item[key] = values[index] })

@@ -14,7 +14,7 @@ assert.equal(require.cache[aliasIndexPath], undefined, 'empty catalog filtering 
 
 const source = require('../pages/products/data/model-cross-reference')
 const packedRows = require('../data/model-alias-search-index')
-const { buildPackedIndex } = require('./generate-model-alias-search-index.cjs')
+const { buildPackedIndex, renderPackedIndexModule } = require('./generate-model-alias-search-index.cjs')
 const expected = new Map()
 const isSearchable = (value) => value !== null && value !== undefined
   && String(value).trim() !== '' && String(value).trim() !== '/'
@@ -41,6 +41,34 @@ const expectedRows = [...expected].map(([model, aliases]) => (
   [model, ...aliases.filter((alias) => alias !== model)].join('|')
 )).join('\n')
 assert.equal(packedRows, expectedRows, 'packed rows must match every source model value and historical target')
+const compressedModuleSource = renderPackedIndexModule(packedRows)
+const rawModuleSource = `module.exports = ${JSON.stringify(packedRows)}\n`
+assert(Buffer.byteLength(compressedModuleSource) < Buffer.byteLength(rawModuleSource),
+  'same-column prefixes must reduce the generated module size')
+const evaluatedCompressedModule = { exports: {} }
+new Function('module', 'exports', compressedModuleSource)(evaluatedCompressedModule, evaluatedCompressedModule.exports)
+assert.equal(evaluatedCompressedModule.exports, packedRows, 'compressed output must restore the exact packed string')
+
+const lowercaseRows = buildPackedIndex({
+  records: { MODEL: [{ values: [['lower-model', 'lower-alias']] }] },
+})
+assert.equal(renderPackedIndexModule(lowercaseRows), `module.exports = ${JSON.stringify(lowercaseRows)}\n`,
+  'leading lowercase source values must use the original string representation')
+
+const sharedPrefix = 'LONG-PREFIX-123456789012345678901234567890-'
+const variableRows = [
+  `MODEL-A|CHANNEL-RED|${sharedPrefix}A|EXTRA`,
+  `MODEL-B|CHANNEL-BLUE|${sharedPrefix}B`,
+  'MODEL-C|CHANNEL-GREEN',
+  `MODEL-D|CHANNEL-RED|${sharedPrefix}C`,
+].join('\n')
+const evaluatedVariableModule = { exports: {} }
+new Function('module', 'exports', renderPackedIndexModule(variableRows))(
+  evaluatedVariableModule, evaluatedVariableModule.exports,
+)
+assert.equal(evaluatedVariableModule.exports, variableRows,
+  'compressed rows must restore varying field counts and prefixes longer than 25 characters')
+
 for (const separator of ['|', '\r', '\n']) {
   assert.throws(() => buildPackedIndex({ records: { ['BAD' + separator + 'MODEL']: [] } }), /原型号.*保留分隔符/,
     'canonical models containing an index separator must be rejected')

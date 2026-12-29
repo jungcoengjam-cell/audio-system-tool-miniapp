@@ -4,9 +4,18 @@ const { MAX_JPEG_BYTES, MAX_PAGES } = require('../pages/records/report-pdf')
 
 let controller
 global.Page = (config) => { controller = config }
+const reportFiles = new Map()
 global.wx = {
   env: { USER_DATA_PATH: '/local' },
   getImageInfo() {}, createSelectorQuery() {}, canvasToTempFilePath() {}, showToast() {},
+  getFileSystemManager: () => ({
+    writeFile({ filePath, data, success }) { reportFiles.set(filePath, Buffer.from(data)); success?.({}) },
+    appendFile({ filePath, data, success }) {
+      reportFiles.set(filePath, Buffer.concat([reportFiles.get(filePath) || Buffer.alloc(0), Buffer.from(data)]))
+      success?.({})
+    },
+    unlink({ filePath, success }) { reportFiles.delete(filePath); success?.({}) },
+  }),
 }
 require('../pages/records/report')
 
@@ -126,7 +135,8 @@ async function verifyExport() {
   page.generateReportPdf()
   await page._pdfPromise
   assert.match(page.data.pdfLimitText, /32 MiB/)
-  assert.deepEqual(removed.slice(-2), ['/page-0.jpg', '/page-1.jpg'])
+  assert.ok(removed.includes('/page-0.jpg') && removed.includes('/page-1.jpg'))
+  assert.ok(removed.some((path) => path.endsWith('.pdf')), 'over-limit generation removes its partial PDF')
   page.backToSelection()
   assert.equal(page.data.includeWiringDetails, true)
   page.generateReport()
@@ -137,7 +147,13 @@ async function verifyExport() {
   valid.getReportFileInfo = () => 5
   valid.readReportFile = page.readReportFile
   valid.removeReportFile = page.removeReportFile
-  valid.writeReportFile = (_, bytes) => { assert.ok(Buffer.from(bytes).includes('/Count 2')) }
+  valid._pdfChunks = []
+  valid.writeReportFile = (_, bytes, append = false) => {
+    if (!append) valid._pdfChunks = []
+    assert.equal(append, valid._pdfChunks.length > 0, 'PDF file writes a fresh header then appends each segment')
+    valid._pdfChunks.push(Buffer.from(bytes))
+    if (!append) assert.ok(Buffer.from(bytes).includes('/Count 2'))
+  }
   valid.generateReportPdf()
   valid.backToSelection()
   await valid._pdfPromise
@@ -147,6 +163,7 @@ async function verifyExport() {
   valid.generateReportPdf()
   await valid._pdfPromise
   assert.match(valid.data.reportPdfPath, /\.pdf$/)
+  assert.ok(Buffer.concat(valid._pdfChunks).includes(Buffer.from('%%EOF\n')))
   assert.deepEqual(converted.slice(-2), ['/page-0', '/page-1'])
   assert.equal(valid.data.currentPageNumber, 2)
 }

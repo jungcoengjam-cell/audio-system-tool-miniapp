@@ -99,8 +99,10 @@ function buildSplReportLayout(context, payload) {
   const distanceTitleLines = wrapMeasuredText(context, '不同距离声压级', CONTENT_WIDTH, 32, 'bold')
   const distanceCellGap = 12
   const distanceCellWidth = (CONTENT_WIDTH - distanceCellGap) / 2
-  const distanceCellHeight = 84 + (payload.distanceRows.some(row =>
-    wrapMeasuredText(context, `${row.distanceMeters} m`, distanceCellWidth - 36, 24, 'bold').length > 1) ? 32 : 0)
+  const distanceRowLabelLines = payload.distanceRows.map(row => (
+    wrapMeasuredText(context, `${row.distanceMeters} m`, distanceCellWidth - 36, 24, 'bold')
+  ))
+  const distanceCellHeight = 84 + (distanceRowLabelLines.some(lines => lines.length > 1) ? 32 : 0)
   const distanceRows = payload.distanceRows.map((row, index) => ({
     ...row,
     x: SIDE_MARGIN + CARD_PADDING + ((index % 2) * (distanceCellWidth + distanceCellGap)),
@@ -108,7 +110,7 @@ function buildSplReportLayout(context, payload) {
       + (distanceTitleLines.length * 40) + 10,
     width: distanceCellWidth,
     height: distanceCellHeight,
-    labelLines: wrapMeasuredText(context, `${row.distanceMeters} m`, distanceCellWidth - 36, 24, 'bold'),
+    labelLines: distanceRowLabelLines[index],
     valueLines: wrapMeasuredText(context, `${row.spl} dB SPL`, distanceCellWidth - 36, 30, 'bold'),
   }))
   const distanceGridHeight = Math.max(0,
@@ -130,8 +132,8 @@ function calculateSplReportHeight(payload, context) {
   return buildSplReportLayout(context, payload).height
 }
 
-function drawSplReport(context, payload, height, theme = 'light') {
-  const layout = buildSplReportLayout(context, payload)
+function drawSplReport(context, payload, height, theme = 'light', preparedLayout) {
+  const layout = preparedLayout || buildSplReportLayout(context, payload)
   const colors = plotColors(theme)
   context.setFillStyle(colors.background)
   context.fillRect(0, 0, REPORT_WIDTH, height || layout.height)
@@ -287,6 +289,7 @@ module.exports = {
   REPORT_CANVAS_ID,
   REPORT_WIDTH,
   SPL_REPORT_DESIGN_VERSION,
+  buildSplReportLayout,
   buildSplReportPayload,
   buildSplReportSignature,
   calculateSplReportHeight,

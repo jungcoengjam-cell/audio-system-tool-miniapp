@@ -38,7 +38,7 @@
     <view wx:elif="{{projectItems.length === 0}}" class="project-state">还没有项目，可新建项目保存当前配置。</view>
     <text wx:if="{{projectSaveError}}" class="form-error">{{projectSaveError}}</text>
     <scroll-view wx:if="{{projectItems.length > 0}}" class="project-list project-select-list" scroll-y enhanced show-scrollbar="{{projectItems.length > 1}}" aria-label="项目列表">
-      <view wx:for="{{projectItems}}" wx:key="id" class="project-row project-select-row result-row" data-id="{{item.id}}" bindtap="chooseProject"><view class="result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view><text class="field-arrow">›</text></view>
+      <view wx:for="{{projectItems}}" wx:key="id" class="project-row project-select-row result-row" data-id="{{item.id}}" bindtap="chooseProject"><view class="result-row-name"><include src="../../templates/project-venue-name.wxml" /></view><text class="field-arrow">›</text></view>
     </scroll-view>
     <text wx:if="{{projectItems.length > 1 && !projectKeyboardActive}}" class="project-select-hint">上下滑动查看更多</text>
     </view>

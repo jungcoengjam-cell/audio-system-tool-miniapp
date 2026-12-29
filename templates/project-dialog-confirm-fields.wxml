@@ -1,0 +1,14 @@
+      <view class="project-target-summary">
+        <view class="project-target-label">保存到</view>
+        <view class="project-target-name">{{projectTarget.name}}</view>
+      </view>
+      <view class="project-metadata-field">
+        <view class="project-metadata-label">配置名称</view>
+        <input id="projectConfigName" class="project-config-name" type="text" value="{{projectConfigName}}" maxlength="60" placeholder="为本项目命名此配置" placeholder-class="project-config-placeholder result-placeholder" data-field="projectConfigName" data-step="confirm" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectConfigNameInput" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" cursor-spacing="12" />
+        <view wx:if="{{projectNameError}}" class="project-field-error">{{projectNameError}}</view>
+      </view>
+      <view class="project-metadata-field">
+        <view class="project-metadata-label">现场备注（选填）</view>
+        <textarea id="projectConfigNote" class="project-config-note" value="{{projectConfigNote}}" maxlength="200" placeholder="填写安装位置或现场条件" placeholder-class="project-config-placeholder result-placeholder" data-field="projectConfigNote" data-step="confirm" data-dialog-revision="{{projectDialogRevision}}" data-focus-episode="{{projectFocusEpisode}}" bindinput="onProjectConfigNoteInput" bindfocus="beginProjectInputFocus" bindblur="endProjectInputFocus" bindkeyboardheightchange="onProjectKeyboardHeightChange" adjust-position="{{false}}" fixed="{{true}}" cursor-spacing="12" auto-height="{{false}}" />
+        <view wx:if="{{projectNoteError}}" class="project-field-error">{{projectNoteError}}</view>
+      </view>

@@ -203,7 +203,6 @@ function testProjectsRecoveryAndClipboard() {
   }
   const projects = loadPage('pages/projects/projects.js', { 'utils/records.js': recordsMock })
   projects.refresh = () => {}
-  projects.refreshFiltered = () => {}
   projects.onShow()
   projects.data.tabs = ['项目', '收藏']
   projects.data.tabIndex = 0

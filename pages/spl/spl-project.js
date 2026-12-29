@@ -38,6 +38,13 @@ function createSplProjectMethods(runtime = {}) {
 
   const PROJECT_CONFIG_NOTE_LIMIT = 200
 
+  function getMatchingEditorRecordId(page, payload) {
+    const session = page._resultEditorSession
+    if (!session?.recordId) return ''
+    return Boolean(session.preferences?.coverage) === Boolean(payload?.preferences?.coverage)
+      ? session.recordId : ''
+  }
+
   function getProjectEventNumber(event, key) {
     const raw = event?.currentTarget?.dataset?.[key] ?? event?.target?.dataset?.[key]
     const value = Number(raw)
@@ -67,7 +74,9 @@ function createSplProjectMethods(runtime = {}) {
     },
 
     openProjectSheet() {
-      if (!this.data.canUseResultActions || this.data.isCalculationPending
+      const isCoverage = this.data.covering
+      if ((isCoverage ? !this.data.coverageCanUse
+        : (!this.data.canUseResultActions || this.data.isCalculationPending))
         || this.data.projectSheetVisible || this.data.shareSheetVisible
         || this.data.selectorVisible || this._projectSavePending) return false
       const payload = this.getRecordPayload()
@@ -135,7 +144,8 @@ function createSplProjectMethods(runtime = {}) {
       this.invalidateProjectSave({ updateView: false })
       this._lastProjectTarget = { id: project.id, name: project.name }
       const frozen = this._projectSnapshotForSave
-      const metadata = getProjectRecordMetadataState(frozen.payload, project.id, this._resultEditorSession?.recordId)
+      const metadata = getProjectRecordMetadataState(frozen.payload, project.id,
+        getMatchingEditorRecordId(this, frozen.payload))
       const keyboard = this.resetProjectKeyboardState({ hideKeyboard: true, updateView: false })
       this.setData({
         projectStep: 'details',
@@ -317,7 +327,8 @@ function createSplProjectMethods(runtime = {}) {
         const target = projects.find((item) => item.id === targetId)
         if (!target) return { ok: false, message: '所选项目已不存在，请重新选择。', clearTarget: true }
         if (target.name !== targetName) return { ok: false, message: '项目名称已变化，请重新选择。', clearTarget: true }
-        try { return { ok: true, target, metadata: getProjectRecordMetadataState(frozen.payload, targetId, this._resultEditorSession?.recordId) } }
+        try { return { ok: true, target, metadata: getProjectRecordMetadataState(frozen.payload, targetId,
+          getMatchingEditorRecordId(this, frozen.payload)) } }
         catch (error) { return { ok: false, message: '读取项目配置失败，请重试。' } }
       }
       const handleFreshFailure = (state) => fail(state.message, state.clearTarget
@@ -353,7 +364,9 @@ function createSplProjectMethods(runtime = {}) {
         try {
           wx.showModal({
             title: '更新已保存配置？',
-            content: '该项目中已存在相同声压级参数的配置。确认后将更新名称或备注，并刷新保存时间。',
+            content: frozen.payload.preferences?.coverage
+              ? '该项目中已存在相同声场布置的配置。确认后将更新名称或备注，并刷新保存时间。'
+              : '该项目中已存在相同声压级参数的配置。确认后将更新名称或备注，并刷新保存时间。',
             confirmText: '确认更新',
             cancelText: '取消',
             success: ({ confirm }) => {

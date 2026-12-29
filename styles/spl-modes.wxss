@@ -1,0 +1,12 @@
+.spl-mode-switch{position:relative;isolation:isolate;box-sizing:border-box;display:flex;width:100%;gap:0;margin:8px 0 12px;padding:3px;border-radius:999px;background:var(--theme-control)}
+.spl-mode-thumb{position:absolute;z-index:0;top:3px;left:3px;width:calc(50% - 3px);height:44px;border-radius:999px;background:var(--theme-surface);box-shadow:0 1px 4px var(--theme-shadow);pointer-events:none;transform:translateX(0);transition:transform .2s cubic-bezier(.2,.8,.2,1)}
+.spl-mode-switch-covering .spl-mode-thumb{transform:translateX(100%)}
+.spl-mode-switch .spl-mode-button.spl-mode-button{position:relative;z-index:1;box-sizing:border-box;display:flex;flex:1;align-items:center;justify-content:center;width:50%;min-width:0;max-width:none;min-height:44px;margin:0;padding:0 8px;border:0;border-radius:999px;background:transparent;color:var(--theme-text-secondary);font-size:14px;font-weight:500;line-height:1.25;text-align:center}
+.spl-mode-switch .spl-mode-button.spl-mode-button::after{border:0}
+.spl-mode-switch .spl-mode-button.spl-mode-button-active{background:transparent;color:var(--theme-accent-text);font-weight:600}
+.spl-mode-enter{animation:spl-mode-fade .16s ease-out both}
+.spl-mode-hidden{animation:none}
+.spl-coverage-stage{min-height:calc(100vh - 74px)}
+.spl-coverage-loading{min-height:120px;display:flex;align-items:center;justify-content:center;color:var(--theme-text-secondary);font-size:14px}
+@keyframes spl-mode-fade{from{opacity:.72}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.spl-mode-thumb,.spl-mode-enter{transition:none;animation:none}}

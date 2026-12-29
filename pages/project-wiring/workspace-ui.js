@@ -361,19 +361,22 @@ function createWorkspaceUI(base) {
       return accepted
     },
 
-    refreshWorkspace(onRendered) {
+    refreshWorkspace(onRendered, options = {}) {
       const profilingEnabled = isPerformanceMeasurementEnabled()
       const finishRefresh = profilingEnabled ? startMeasurement('D1.workspace.refresh-to-callback') : null
-      const workspace = buildWorkspace(this._schedule, { normalized: true })
-      workspace.lines.forEach((line) => {
+      const schedule = this._schedule
+      const cachedWorkspace = options.activeListOnly && this._workspace && this._workspaceSchedule === schedule
+      const workspace = cachedWorkspace ? this._workspace : buildWorkspace(schedule, { normalized: true })
+      const showLines = !options.activeListOnly || this.data.workspaceTab === 'lines'
+      if (!options.activeListOnly || showLines && !cachedWorkspace) workspace.lines.forEach((line) => {
         line.circleNumeric = /^\d{1,4}$/.test(line.circleLabel)
         line.fromEndpointLabel = endpointLabel(line, 'from')
         line.toEndpointLabel = endpointLabel(line, 'to')
       })
       const query = text(this.data.searchText).trim().toLocaleLowerCase()
       const openSwipeKey = this._workspaceOpenSwipe && this._workspaceOpenSwipe.key
-      const related = workspace.devices.find((device) => device.key === this.data.relatedDeviceKey)
-      const filtered = Boolean(query || this.data.uncheckedOnly || related)
+      const related = showLines ? workspace.devices.find((device) => device.key === this.data.relatedDeviceKey) : null
+      const filtered = showLines && Boolean(query || this.data.uncheckedOnly || related)
       const filterKey = filtered ? JSON.stringify([query, this.data.uncheckedOnly, related?.key]) : ''
       if (this._filterKey !== filterKey) {
         this._filterKey = filterKey
@@ -381,7 +384,7 @@ function createWorkspaceUI(base) {
       }
       const collapsed = filtered ? this._filteredCollapsed : this._collapsedGroups
       const uncheckedCounts = { pending: 0, connected: 0 }
-      const groups = workspace.groups.map((group, groupIndex) => {
+      const groups = showLines ? workspace.groups.map((group, groupIndex) => {
         const groupView = {
           ...group,
           headerRouteLabel: routeLabel(group),
@@ -413,8 +416,9 @@ function createWorkspaceUI(base) {
         groupView.matchedCount = groupView.lines.length
         delete groupView.directions
         return groupView
-      }).filter((group) => group.lines.length).map((group, groupIndex) => ({ ...group, groupIndex }))
-      const devices = workspace.devices.filter((device) => !query || [device.name, device.typeLabel, device.locationLabel]
+      }).filter((group) => group.lines.length).map((group, groupIndex) => ({ ...group, groupIndex })) : []
+      const showDevices = !options.activeListOnly || this.data.workspaceTab === 'devices'
+      const devices = showDevices ? workspace.devices.filter((device) => !query || [device.name, device.typeLabel, device.locationLabel]
         .some((value) => text(value).toLocaleLowerCase().includes(query)))
         .map((device, deviceIndex) => ({
           ...device,
@@ -422,11 +426,11 @@ function createWorkspaceUI(base) {
           swipeKey: `device:${device.id}`,
           swipeOpen: openSwipeKey === `device:${device.id}`,
           swipeOffset: openSwipeKey === `device:${device.id}` ? this._workspaceOpenSwipe.offset : 0,
-        }))
+        })) : []
       this.addWorkspaceRetiringRow(devices, groups)
       applyDirectionHeadings(groups)
       let lineAnchor = ''
-      if (this._entryLineId) {
+      if (!options.activeListOnly && this._entryLineId) {
         for (const group of groups) {
           const target = group.lines.find((line) => line.id === this._entryLineId || encodeURIComponent(line.id) === this._entryLineId)
           if (!target) continue
@@ -438,8 +442,9 @@ function createWorkspaceUI(base) {
         this._entryLineId = ''
       }
       this._workspace = workspace
-      const sourceChoices = endpointChoices('from', this.data.draft, workspace.devices)
-      const destinationChoices = endpointChoices('to', this.data.draft, workspace.devices)
+      this._workspaceSchedule = schedule
+      const sourceChoices = options.activeListOnly ? [] : endpointChoices('from', this.data.draft, workspace.devices)
+      const destinationChoices = options.activeListOnly ? [] : endpointChoices('to', this.data.draft, workspace.devices)
       const retiring = this._workspaceRetiringRow
       const retiringGhostRendered = Boolean(retiring && retiring.projectId === this.projectId && (retiring.type === 'device'
         ? devices.some((device) => device.id === retiring.item.id && device.retiring)
@@ -449,17 +454,19 @@ function createWorkspaceUI(base) {
             && (group.retiring || group.lines.some((line) => line.id === retiring.item.id && line.retiring)))))
       const retiringPhaseAtRender = retiring && retiring.phase
       const retiringTokenAtRender = retiring && retiring.token
-      const payload = { devices, groups, uncheckedCounts, lineFiltered: filtered, relatedDeviceKey: related?.key || '',
-        relatedDeviceName: related?.choiceLabel || related?.name || '', lineAnchor: '', deviceCount: workspace.devices.length, scheduleRevision: this._schedule.revision,
-        deviceChoices: sourceChoices, fromDeviceChoices: sourceChoices, toDeviceChoices: destinationChoices,
-        fromDeviceIndex: resolveEndpointChoiceIndex(sourceChoices, 'from', this.data.draft),
-        toDeviceIndex: resolveEndpointChoiceIndex(destinationChoices, 'to', this.data.draft) }
-      if (this.data.detailVisible && this.data.detailLine) {
+      const payload = options.activeListOnly
+        ? { ...(showLines ? { groups, uncheckedCounts, lineFiltered: filtered,
+          relatedDeviceKey: related?.key || '', relatedDeviceName: related?.choiceLabel || related?.name || '', lineAnchor: '' }
+          : { devices }) }
+        : { devices, groups, uncheckedCounts, lineFiltered: filtered, relatedDeviceKey: related?.key || '',
+          relatedDeviceName: related?.choiceLabel || related?.name || '', lineAnchor: '', deviceCount: workspace.devices.length, scheduleRevision: this._schedule.revision,
+          deviceChoices: sourceChoices, fromDeviceChoices: sourceChoices, toDeviceChoices: destinationChoices,
+          fromDeviceIndex: resolveEndpointChoiceIndex(sourceChoices, 'from', this.data.draft),
+          toDeviceIndex: resolveEndpointChoiceIndex(destinationChoices, 'to', this.data.draft) }
+      if (!options.activeListOnly && this.data.detailVisible && this.data.detailLine) {
         payload.detailLine = workspace.lines.find((line) => line.id === this.data.detailLine.id) || null
         if (!payload.detailLine) payload.detailVisible = false
       }
-      const payloadMeasurement = profilingEnabled ? measureJsonPayloadBytes('D1.workspace.setData-payload', payload) : null
-      const finishSetData = profilingEnabled ? startMeasurement('D1.workspace.setData-callback') : null
       const sameProjectReturnFinish = profilingEnabled ? this._d1SameProjectReturnFinish : null
       const onRenderedCallback = () => {
         if (lineAnchor) this.setData({ lineAnchor })
@@ -480,7 +487,53 @@ function createWorkspaceUI(base) {
           this.scheduleWorkspaceRowExitAfterRender(retiring.token)
         }
       }
-      this.setData(payload, profilingEnabled ? () => onRenderedCallback() : onRenderedCallback)
+      if (showLines) {
+        const previous = this.data.groups || []
+        const sameGroups = previous.length === groups.length
+          && previous.every((group, index) => group.key === groups[index].key)
+        if (sameGroups && this._workspaceRenderedTab === 'lines') {
+          delete payload.groups
+          groups.forEach((group, index) => {
+            const prior = previous[index]
+            const sameLineOrder = prior.lines.length === group.lines.length
+              && prior.lines.every((line, lineIndex) => line.id === group.lines[lineIndex].id)
+            if (!sameLineOrder) {
+              payload[`groups[${index}]`] = group
+            } else {
+              group.lines.forEach((line, lineIndex) => {
+                const priorLine = prior.lines[lineIndex]
+                const keys = Object.keys(priorLine)
+                if (keys.length !== Object.keys(line).length || keys.some((key) => priorLine[key] !== line[key])) {
+                  payload[`groups[${index}].lines[${lineIndex}]`] = line
+                }
+              })
+              Object.keys(group).forEach((key) => {
+                if (key !== 'lines' && prior[key] !== group[key]) payload[`groups[${index}].${key}`] = group[key]
+              })
+            }
+          })
+        }
+        if (this.data.lineFiltered === payload.lineFiltered) delete payload.lineFiltered
+        if (this.data.relatedDeviceKey === payload.relatedDeviceKey) delete payload.relatedDeviceKey
+        if (this.data.relatedDeviceName === payload.relatedDeviceName) delete payload.relatedDeviceName
+        if (this.data.lineAnchor === payload.lineAnchor) delete payload.lineAnchor
+        if (this.data.uncheckedCounts && this.data.uncheckedCounts.pending === uncheckedCounts.pending
+          && this.data.uncheckedCounts.connected === uncheckedCounts.connected) delete payload.uncheckedCounts
+      } else if (options.activeListOnly) {
+        const previous = this.data.devices || []
+        if (this._workspaceRenderedTab === 'devices' && previous.length === devices.length
+          && previous.every((device, index) => {
+            const next = devices[index]
+            const keys = Object.keys(device)
+            return keys.length === Object.keys(next).length && keys.every((key) => device[key] === next[key])
+          })) delete payload.devices
+      }
+      this._workspaceRenderedTab = this.data.workspaceTab
+      const payloadMeasurement = profilingEnabled ? measureJsonPayloadBytes('D1.workspace.setData-payload', payload) : null
+      const finishSetData = profilingEnabled ? startMeasurement('D1.workspace.setData-callback') : null
+      const finishCallback = profilingEnabled ? () => onRenderedCallback() : onRenderedCallback
+      if (Object.keys(payload).length) this.setData(payload, finishCallback)
+      else onRenderedCallback()
     },
 
     scheduleWorkspaceRowExitAfterRender(token) {
@@ -642,7 +695,7 @@ function createWorkspaceUI(base) {
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
       this.setData({ searchText: event && event.detail ? inputValue(event) : this.data.searchText })
-      this.refreshWorkspace()
+      this.refreshWorkspace(undefined, { activeListOnly: true })
     },
 
     onSearchInput(event) {
@@ -657,8 +710,8 @@ function createWorkspaceUI(base) {
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
       this.setData({ searchText: inputValue(event) })
-      if (finishSearchInput) this.refreshWorkspace(() => finishSearchInput({ status: 1 }))
-      else this.refreshWorkspace()
+      if (finishSearchInput) this.refreshWorkspace(() => finishSearchInput({ status: 1 }), { activeListOnly: true })
+      else this.refreshWorkspace(undefined, { activeListOnly: true })
     },
 
     clearSearch() {
@@ -669,7 +722,7 @@ function createWorkspaceUI(base) {
       this.closeWorkspaceSwipeRow()
       this.clearWorkspaceRetiringRow()
       this.setData({ searchText: '' })
-      this.refreshWorkspace()
+      this.refreshWorkspace(undefined, { activeListOnly: true })
     },
 
     toggleGroup(event) {

@@ -34,7 +34,7 @@ function createQuickPanelMethods() {
         this.beginSheetClose('quick', 'quickPanelClosing', finish)
       }
     },
-    renderQuickBatch(targetId, groupIndex, reverse, selectedFixtureId = '') {
+    renderQuickBatch(targetId, groupIndex, reverse, selectedFixtureId = '', incremental = false) {
       const { groups, rows } = this.getQuickModel()
       const targets = rows.filter(row => row.id !== 'ground')
       const targetIndex = targets.findIndex(row => row.id === targetId)
@@ -44,7 +44,14 @@ function createQuickPanelMethods() {
       const pending = group.fixtures.filter(f => !f.placed)
       if (this._quickPanelPlacement?.targetId !== targetId || this._quickPanelPlacement?.groupId !== group.id) {
         if (this._quickPanelPlacement && this._quickSession?.panelPlacement === this._quickPanelPlacement) this._quickSession.active = false
-        this._quickPanelPlacement = { targetId, groupId: group.id }
+        const ordered = pending.concat(group.fixtures.filter(f => f.placed))
+        for (const other of groups) {
+          if (other.id !== group.id) ordered.push(...other.fixtures.filter(f => f.placed && f.targetId === targetId))
+        }
+        this._quickPanelPlacement = {
+          targetId, groupId: group.id,
+          fixtureIds: ordered.map(f => f.id),
+        }
       }
       const previewItems = row.fixtures.map(f => this.quickPreviewItem(f, f.t))
       const previous = this.data.quickView
@@ -52,23 +59,56 @@ function createQuickPanelMethods() {
       if (!previewItems.some(item => item.id === selectedFixtureId)) selectedFixtureId = ''
       const overview = this.buildQuickPreviewState(row, previewItems, selectedFixtureId,
         previous?.targetId === targetId ? previous : null)
-      const fixtures = group.fixtures.map(({ id, address, checked, placed, location, targetId: fixtureTargetId }) => ({
-        id, address, checked, placed, location: location.split(' · ')[0],
-        groupId: group.id, groupTitle: group.title, onCurrentRod: placed && fixtureTargetId === targetId,
-      }))
-      groups.filter(item => item.id !== group.id).forEach(item => item.fixtures
-        .filter(fixture => fixture.placed && fixture.targetId === targetId)
-        .forEach(fixture => fixtures.push({
-          id: fixture.id, address: fixture.address, checked: fixture.checked, placed: true,
-          location: fixture.location.split(' · ')[0],
-          groupId: item.id, groupTitle: item.title, onCurrentRod: true,
-        })))
+      const fixturesById = new Map()
+      groups.forEach(item => item.fixtures.forEach(fixture => fixturesById.set(fixture.id, { fixture, group: item })))
+      const fixtures = this._quickPanelPlacement.fixtureIds.map(id => {
+        const { fixture, group: owner } = fixturesById.get(id)
+        return {
+          id, address: fixture.address, checked: fixture.checked, placed: fixture.placed,
+          location: fixture.location.split(' · ')[0], groupId: owner.id, groupTitle: owner.title,
+          onCurrentRod: fixture.placed && fixture.targetId === targetId,
+          withdrawn: !fixture.placed && owner.id !== group.id,
+        }
+      })
+      const canIncrement = incremental && previous?.targetId === targetId && previous.groupId === group.id
+        && previous.fixtures.length === fixtures.length
+      if (canIncrement) {
+        const patch = {}
+        fixtures.forEach((fixture, index) => {
+          const oldFixture = previous.fixtures[index]
+          for (const key of ['placed', 'location', 'onCurrentRod', 'withdrawn']) {
+            if (oldFixture[key] !== fixture[key]) patch['quickView.fixtures[' + index + '].' + key] = fixture[key]
+          }
+        })
+        if (previous.pendingCount !== pending.length) patch['quickView.pendingCount'] = pending.length
+        if (previewItems.length < previous.previewItems.length) {
+          patch['quickView.previewItems'] = previewItems
+        } else {
+          previewItems.forEach((item, index) => {
+            const oldItem = previous.previewItems[index]
+            if (!oldItem || oldItem.id !== item.id) patch['quickView.previewItems[' + index + ']'] = item
+            else if (oldItem.t !== item.t) patch['quickView.previewItems[' + index + '].t'] = item.t
+          })
+        }
+        const overviewFields = [
+          'selectedRodCount', 'currentRodSelectedAddress', 'previewViewportLeft', 'previewViewportWidth',
+          'previewScrollLeft', 'previewScrollIntoView', 'selectedFixtureId', 'placementPreviewEmptyText',
+        ]
+        overviewFields.forEach(key => {
+          if (previous[key] !== overview[key]) patch['quickView.' + key] = overview[key]
+        })
+        if (previous.addressScrollIntoView) patch['quickView.addressScrollIntoView'] = ''
+        const canUndoPlacement = this._quickUndo?.[this._quickUndo.length - 1]?.panelPlacement === this._quickPanelPlacement
+        if (previous.canUndoPlacement !== canUndoPlacement) patch['quickView.canUndoPlacement'] = canUndoPlacement
+        if (Object.keys(patch).length) this.setData(patch)
+        return
+      }
       this.setData({
         quickPanel: 'batch', quickPanelClosing: false,
         quickView: {
           ...overview,
           targetId, targetIndex, targetOptions: targets.map(({ id, name }) => ({ id, name })),
-          targetName: targets[targetIndex].name, reverse, groupIndex,
+          targetName: targets[targetIndex].name, reverse, groupIndex, groupId: group.id,
           directions: ['正序', '反向'],
           canUndoPlacement: this._quickUndo?.[this._quickUndo.length - 1]?.panelPlacement === this._quickPanelPlacement,
           addressScrollIntoView: '',
@@ -131,7 +171,7 @@ function createQuickPanelMethods() {
       const view = this.data.quickView
       const id = String(event.currentTarget.dataset.id || '')
       const fixture = view.fixtures.find(item => item.id === id)
-      if (!fixture) return
+      if (!fixture || fixture.withdrawn) return
       if (fixture.placed) {
         if (!fixture.onCurrentRod) return wx.showToast({ title: '已在' + fixture.location, icon: 'none' })
         if (!this.commitQuick({ [id]: null }, false, true)) return wx.showToast({ title: '撤出未保存', icon: 'none' })
@@ -141,10 +181,10 @@ function createQuickPanelMethods() {
           change.removedSessionIds = [id]
         }
         this.setData({ quickUndoHint: '已撤出 1 台 · 可恢复' })
-        return this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse)
+        return this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, '', true)
       }
       if (this.applyQuickBatch(view.targetId, [id], view.reverse, this._quickPanelPlacement)) {
-        this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, id)
+        this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, id, true)
       } else wx.showToast({ title: '布灯未保存', icon: 'none' })
     },
     placeAllQuickFixtures() {
@@ -153,14 +193,14 @@ function createQuickPanelMethods() {
       const ids = view.fixtures.filter(f => !f.placed && f.groupId === this._quickPanelPlacement.groupId).map(f => f.id)
       if (!ids.length) return
       if (this.applyQuickBatch(view.targetId, ids, view.reverse, this._quickPanelPlacement)) {
-        this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, ids[0])
+        this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, ids[0], true)
       } else wx.showToast({ title: '布灯未保存', icon: 'none' })
     },
     undoQuickPanelPlacement() {
       const view = this.data.quickView
       if (this.data.quickPanel !== 'batch' || this.data.quickPanelClosing || !this.data.quickUndoVisible
         || !this._quickPanelPlacement || this._quickUndo?.[this._quickUndo.length - 1]?.panelPlacement !== this._quickPanelPlacement) return
-      if (this.undoQuick()) this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse)
+      if (this.undoQuick()) this.renderQuickBatch(view.targetId, view.groupIndex, view.reverse, '', true)
       else wx.showToast({ title: '撤销未保存', icon: 'none' })
     },
     onQuickTargetChange(event) {

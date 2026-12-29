@@ -27,6 +27,29 @@ function getCameraFavoriteResultDisplayText(favorite) {
     .join(lineEnding)
 }
 
+function oneDecimal(value) {
+  return Number(value).toFixed(1)
+}
+
+function formatCoveragePreferenceRows(preferences) {
+  const scene = preferences.coverage
+  const rows = [
+    { label: '场地尺寸', value: `${oneDecimal(scene.length)} × ${oneDecimal(scene.width)} m` },
+    { label: '前后排 / 耳高', value: `${oneDecimal(scene.front)}–${oneDecimal(scene.rear)} m · ${oneDecimal(scene.ear)} m` },
+    { label: '目标声压 / 模拟电平', value: `${oneDecimal(scene.target)} dB SPL · ${scene.systemLevelDb} dB` },
+    { label: '听音点', value: `x=${oneDecimal(scene.seatX)} m · y=${oneDecimal(scene.seatY)} m` },
+  ]
+  if (scene.speakers.length) {
+    scene.speakers.forEach((speaker) => {
+      rows.push({
+        label: `音箱 #${speaker.id}`,
+        value: `${speaker.model} · ${speaker.group} · ${speaker.on ? '启用' : '关闭'} · x=${oneDecimal(speaker.x)} m, y=${oneDecimal(speaker.y)} m · 高 ${oneDecimal(speaker.height)} m · 朝向 ${oneDecimal(speaker.yaw)}° / 下倾 ${oneDecimal(speaker.tilt)}°`,
+      })
+    })
+  } else rows.push({ label: '音箱布置', value: '暂无音箱' })
+  return rows
+}
+
 Page({
   data: {
     favorite: null,
@@ -69,10 +92,13 @@ Page({
     }
     const metadata = getModuleMetadata(favorite.module)
     const loadCheck = checkFavoriteLoad(favorite)
+    const isCoverageRecord = favorite.module === 'spl' && favorite.preferences?.coverage?.version === 1
     const projectNames = (favorite.originProjectIds || []).map((id) => (
       snapshot.projects.find((project) => project.id === id)?.name
     )).filter(Boolean)
-    const parameterRows = formatPreferenceRows(favorite.preferences, favorite.module)
+    const parameterRows = isCoverageRecord && loadCheck.canLoad
+      ? formatCoveragePreferenceRows(favorite.preferences)
+      : formatPreferenceRows(favorite.preferences, favorite.module)
     const parametersText = pretty(favorite.preferences)
     const resultDisplay = favorite.module === 'camera'
       ? { resultDisplayText: getCameraFavoriteResultDisplayText(favorite) }
@@ -80,8 +106,8 @@ Page({
     this.setData({
       favorite: {
         ...favorite,
-        moduleLabel: metadata?.label || favorite.module,
-        trustLabel: metadata?.trustLabel || '历史计算结果',
+        moduleLabel: isCoverageRecord ? '声场覆盖' : metadata?.label || favorite.module,
+        trustLabel: isCoverageRecord ? '自由场直达声场模拟' : metadata?.trustLabel || '历史计算结果',
         parameterRows,
         parametersText,
         ...resultDisplay,
@@ -162,4 +188,4 @@ Page({
   },
 })
 
-module.exports = { checkFavoriteLoad, formatTime }
+module.exports = { checkFavoriteLoad, formatTime, formatCoveragePreferenceRows }

@@ -54,6 +54,8 @@ try {
   assert.equal(page.data.quickView.previewScrollIntoView, 'quick-preview-' + groupB[1].stableId)
   assert.equal(page.data.quickView.groupIndex, 0, 'Locating another group does not change the active group')
   assert.equal(revision(), beforeOpen, 'Tapping the preview only locates the fixture')
+  const batchIds = [...groupA, ...groupB].map(fixture => fixture.stableId)
+  assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds)
   for (const fixture of groupB) {
     const before = revision()
     page.onQuickFixtureTap(runtime.event({ id: fixture.stableId }))
@@ -61,8 +63,14 @@ try {
     assert.equal(page._layout.positionsById[fixture.stableId], undefined)
     assert.equal(page.data.quickView.groupIndex, 0)
     assert.deepEqual(page._scheme.checksById, original.checksById, 'Withdrawal keeps check marks')
+    assert.deepEqual(page.data.quickView.fixtures.map(item => item.id), batchIds, 'Other-group cells stay in place after withdrawal')
+    assert.equal(page.data.quickView.fixtures.find(item => item.id === fixture.stableId).withdrawn, true)
+    page.onQuickFixtureTap(runtime.event({ id: fixture.stableId }))
+    assert.equal(revision(), before + 1, 'Tapping a withdrawn other-group cell must not write')
     page.undoQuickPanelPlacement()
     assert.deepEqual(page._layout.positionsById, original.layout.positionsById, 'Undo restores the exact position')
+    assert.deepEqual(page.data.quickView.fixtures.map(item => item.id), batchIds, 'Undo restores the other-group cell in place')
+    assert.equal(Boolean(page.data.quickView.fixtures.find(item => item.id === fixture.stableId).withdrawn), false)
   }
 
   const beforeAll = revision()
@@ -149,33 +157,56 @@ try {
     }
     page.openQuickPanel(rodId, moved)
     page.onQuickModeChange(dragRuntime.event({ mode: 'batch' }))
+    const placedIds = fixtures.slice(0, 16).map(fixture => fixture.stableId)
+    const batchIds = [next, last, ...placedIds]
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds,
+      'Unplaced addresses precede placed addresses in group order')
     page.onQuickFixtureTap(dragRuntime.event({ id: moved }))
     assert.equal(page._layout.positionsById[moved], undefined, 'A placed address withdraws the manually positioned fixture')
     assert.deepEqual(page._scheme.checksById, checks)
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds, 'Withdrawal keeps address cells in place')
+    assert.equal(page.data.quickView.fixtures.find(fixture => fixture.id === moved).placed, false)
+    assert.equal(page.data.quickView.pendingCount, 3)
     page.undoQuickPanelPlacement()
     assert.deepEqual(page._layout.positionsById, original, 'Undo restores the exact manual position')
+    assert.equal(page.data.quickView.fixtures.find(fixture => fixture.id === moved).placed, true)
+    assert.equal(page.data.quickView.pendingCount, 2)
     assertOriginal()
     page.onQuickFixtureTap(dragRuntime.event({ id: next }))
     assert(page._layout.positionsById[next])
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds, 'Placement keeps address cells in place')
+    assert.equal(page.data.quickView.fixtures.find(fixture => fixture.id === next).placed, true)
+    assert.equal(page.data.quickView.pendingCount, 1)
     assertOriginal()
     page.placeAllQuickFixtures()
     assert(page._layout.positionsById[last])
     assert(page._layout.positionsById[next].t < page._layout.positionsById[last].t)
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds, 'Placing all keeps address cells in place')
+    assert.equal(page.data.quickView.pendingCount, 0)
     assertOriginal()
     page.undoQuickPanelPlacement()
     assert.equal(page._layout.positionsById[last], undefined)
+    assert.equal(page.data.quickView.fixtures.find(fixture => fixture.id === last).placed, false)
+    assert.equal(page.data.quickView.pendingCount, 1)
     assertOriginal()
     page.undoQuickPanelPlacement()
     assert.deepEqual(page._layout.positionsById, original)
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds,
+      'Undo keeps address cells in place')
+    assert.equal(page.data.quickView.pendingCount, 2)
     page.closeQuickPanel(true)
     page.openQuickPanel(rodId, moved)
     page.onQuickModeChange(dragRuntime.event({ mode: 'batch' }))
     page.setQuickDirection(dragRuntime.event({ reverse: 1 }))
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds, 'Direction keeps address cells in place')
     page.placeAllQuickFixtures()
     assert(page._layout.positionsById[last].t < page._layout.positionsById[next].t, 'New fixtures follow reverse direction')
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), batchIds)
+    assert.equal(page.data.quickView.pendingCount, 0)
     assertOriginal()
     page.undoQuickPanelPlacement()
     assert.deepEqual(page._layout.positionsById, original)
+    assert.equal(page.data.quickView.pendingCount, 2)
     page.onQuickFixtureTap(dragRuntime.event({ id: moved }))
     page.closeQuickPanel(true)
     page.onHide()
@@ -185,6 +216,12 @@ try {
     delete withoutMoved[moved]
     assert.deepEqual(page._layout.positionsById, withoutMoved, 'Withdrawal persists after reopening')
     assert.deepEqual(reopened.checksById, checks, 'Withdrawal and reopening retain verification')
+    page.openQuickPanel(rodId, moved)
+    page.onQuickModeChange(dragRuntime.event({ mode: 'batch' }))
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id), [moved, next, last, ...placedIds.slice(0, 15)],
+      'Reopening batch sorts by the latest placement state')
+    assert.equal(page.data.quickView.pendingCount, 3)
+    page.closeQuickPanel(true)
     console.log('DMX manually positioned fixture regression passed')
   } finally {
     dragRuntime.dispose()
@@ -251,6 +288,9 @@ try {
       }
     }
     openBatch()
+    assert.deepEqual(page.data.quickView.fixtures.map(fixture => fixture.id),
+      [...ids.slice(4), ...ids.slice(0, 4), others[0].stableId],
+      'Other groups on the current rod follow the active group')
     page.onQuickGroupChange(orderRuntime.event({}, { value: 1 }))
     const beforeElsewhere = orderRuntime.workspace.readLightingWorkspace(contextId).revision
     for (const fixture of others.slice(1)) page.onQuickFixtureTap(orderRuntime.event({ id: fixture.stableId }))

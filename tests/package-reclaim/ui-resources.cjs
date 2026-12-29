@@ -3,6 +3,7 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const expandWxss = require('../helpers/expand-wxss.cjs')
+const expandIncludes = require('../helpers/expand-wxml.cjs')
 
 const root = path.resolve(__dirname, '../..')
 const baseline = require('./ui-test-first.json')
@@ -262,9 +263,7 @@ function withoutResultPanelRoles(source, relativePath) {
 }
 
 function normalizeSplScrollablePreviewForHistoricalHash(source) {
-  const current = `      <scroll-view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" class="share-image-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-        <image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" aria-label="声压级结果图片" bindtap="previewResultReportImage"></image>
-      </scroll-view>`
+  const current = `      <scroll-view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" class="share-image-scroll" scroll-y enhanced show-scrollbar="{{false}}"><image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" aria-label="{{covering ? '声场覆盖' : '声压级'}}结果图片" bindtap="previewResultReportImage"></image></scroll-view>`
   const historical = `      <view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" id="splShareImageFrame" class="share-image-frame" style="{{shareImageFrameStyle}}">
         <image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="{{shareImageStyle}}" aria-label="声压级结果图片" bindload="onResultReportImageLoad" bindtap="previewResultReportImage"></image>
       </view>`
@@ -273,6 +272,30 @@ function normalizeSplScrollablePreviewForHistoricalHash(source) {
   assert.equal(source.split(historical).length - 1, 0,
     'normalized SPL markup must not retain the old measured aspectFit preview block')
   return source.replace(current, historical)
+}
+
+function normalizeSplCoverageReportPendingState(source, relativePath) {
+  if (relativePath !== 'pages/spl/spl.wxml') return source
+  const current = '(isCalculationPending&&!covering)'
+  assert.equal(source.split(current).length - 1, 3,
+    'SPL share, save, and retry controls must keep the estimate calculation guard')
+  return source.split(current).join('isCalculationPending')
+}
+
+function withoutApprovedSplModeControls(source, relativePath) {
+  if (relativePath !== 'pages/spl/spl.wxml') return source
+  const modeControls = `      <view class="spl-mode-switch {{covering ? 'spl-mode-switch-covering' : ''}}" role="group" aria-label="声压工具模式"><view class="spl-mode-thumb" aria-hidden="true"></view><button class="spl-mode-button {{!covering ? 'spl-mode-button-active' : ''}}" aria-pressed="{{!covering}}" bindtap="backToEstimate">声压估算</button><button class="spl-mode-button {{covering ? 'spl-mode-button-active' : ''}}" aria-pressed="{{covering}}" bindtap="openCoverage">声场覆盖</button></view><view class="{{covering ? 'spl-mode-hidden' : 'spl-mode-enter'}}" hidden="{{covering}}">
+`
+  const coverageStage = `</view><view class="spl-coverage-stage {{covering ? 'spl-mode-enter' : 'spl-mode-hidden'}}" hidden="{{!covering}}"><view wx:if="{{covering && !coverageReady}}" class="spl-coverage-loading" role="status" aria-live="polite">正在准备声场排布…</view><coverage-panel wx:if="{{coverageRequested}}" hidden="{{!covering}}" active="{{covering}}" actions-visible="{{covering && resultActionsVisible}}" source="{{coverageSource}}" bind:ready="onCoverageReady" bind:actions="toggleCoverageActions" bind:dismiss="hideResultActions" bind:scenechange="onCoverageSceneChange" id="coveragePanel"><template wx:if="{{covering}}" is="splResultActions" data="{{resultActionsVisible,canUse:coverageCanUse,canReset:coverageCanReset,isResetPending,isGeneratingResultReport,isCheckingResultReportCache,currentFavorite,covering}}" /></coverage-panel></view>`
+  assert.equal(source.split(modeControls).length - 1, 1,
+    'SPL must retain the exact same-page mode controls and hidden estimate panel')
+  assert.equal(source.split(coverageStage).length - 1, 1,
+    'coverage stage must retain its exact lazy mount, panel bindings, and shared action template')
+  assert.equal((source.match(/<template name="splResultActions">/g) || []).length, 1,
+    'SPL must keep exactly one shared four-action template in the approved markup')
+  source = source.replace(modeControls, '')
+  source = source.replace(coverageStage, '\n')
+  return source
 }
 
 const projectNoteTextareaContracts = [
@@ -287,7 +310,7 @@ const projectNoteTextareaContracts = [
 
 function assertProjectNoteTextareaFixed() {
   for (const [relativePath, fieldAttribute, inputHandler] of projectNoteTextareaContracts) {
-    const source = read(relativePath)
+    const source = expandIncludes(read(relativePath), path.join(root, relativePath))
     const notes = [...source.matchAll(/<textarea\b[^>]*>/g)]
       .filter(([tag]) => new RegExp(`\\b${fieldAttribute}="projectConfigNote"`).test(tag))
     assert.equal(notes.length, 1, `${relativePath} must keep one projectConfigNote textarea`)
@@ -688,14 +711,6 @@ function withoutPanelClosePresentation(source, relativePath) {
   return normalized
 }
 
-function expandIncludes(source, fromFile, stack = []) {
-  return source.replace(/<include\s+src="([^"]+)"\s*\/>/g, (_match, includePath) => {
-    const resolved = path.resolve(path.dirname(fromFile), includePath)
-    assert(resolved.startsWith(`${root}${path.sep}`), `WXML include escapes workspace: ${includePath}`)
-    assert(!stack.includes(resolved), `WXML include cycle: ${includePath}`)
-    return expandIncludes(fs.readFileSync(resolved, 'utf8'), resolved, [...stack, resolved])
-  })
-}
 
 for (const [relativePath, expectedHash] of Object.entries({
   ...baseline.expandedWxmlSha256,
@@ -717,7 +732,8 @@ for (const [relativePath, expectedHash] of Object.entries({
   assertResultPanelRoles(hashInput, relativePath)
   hashInput = withoutVenueHints(hashInput, relativePath)
   if (relativePath === 'pages/cable/cable.wxml') {
-    const overlay = read('pages/cable/cable-overlays.wxml')
+    const overlayPath = 'pages/cable/cable-overlays.wxml'
+    const overlay = expandIncludes(read(overlayPath), path.join(root, overlayPath))
     const pageController = read('pages/cable/cable.js')
     const projectController = read('pages/cable/cable-project.js')
     assert(pageController.includes("require('./cable-project')")
@@ -867,6 +883,16 @@ for (const [relativePath, expectedHash] of Object.entries({
     const styles = read('pages/spl/spl.wxss')
     const controller = read('pages/spl/spl.js')
     const report = read('pages/spl/spl-report.js')
+    const coverageWxml = read('pages/products/coverage/index.wxml')
+    const backToEstimate = controller.match(/backToEstimate\(\) \{([\s\S]*?)\n  \},/)?.[1] || ''
+    withoutApprovedSplModeControls(source, relativePath)
+    assert(source.indexOf('class="spl-mode-switch ') < source.indexOf('<view class="result-pane">')
+      && controller.includes('covering: true') && controller.includes('coverageRequested: true')
+      && backToEstimate.includes('this.setData({ covering: false }')
+      && backToEstimate.includes('if (!this.resultReportSignature)')
+      && backToEstimate.includes("resultReportImagePath: ''")
+      && !coverageWxml.includes('spl-mode-switch') && !/role="tablist"|role="tab"|aria-selected=/.test(source + coverageWxml),
+    'SPL must retain its result without tabs and switch coverage within the same page')
     const actions = [...source.matchAll(/<button\b[^>]*class="action-button"[^>]*>([\s\S]*?)<\/button>/g)]
     const actionNames = actions.map(([button]) => button.match(/bindtap="([^"]+)"/)?.[1] || '')
     assert.equal(actions.length, 4, 'SPL action rail must keep exactly four actions')
@@ -882,8 +908,8 @@ for (const [relativePath, expectedHash] of Object.entries({
     }
     assert(!source.includes('copyResult') && !/setClipboardData|复制/.test(source),
       'SPL page must not expose the removed copy-result UI')
-    assert(source.includes('canvas-id="resultReportCanvas"')
-      && source.includes('class="result-report-canvas-offscreen"'),
+    assert(expanded.includes('canvas-id="resultReportCanvas"')
+      && expanded.includes('class="result-report-canvas-offscreen"'),
     'SPL must retain its offscreen result-report canvas')
     const resultCard = source.indexOf('class="result-card"')
     const title = source.indexOf('<view class="result-label">理论声压级</view>')
@@ -934,6 +960,7 @@ for (const [relativePath, expectedHash] of Object.entries({
     'blank count placeholder must map through the UI adapter while numeric countIndex stays unchanged')
     assert(source.includes('class="share-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}"')
       && source.includes('class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}"')
+      && source.includes('aria-label="{{covering ? \'声场覆盖\' : \'声压级\'}}结果图片"')
       && source.includes('bindtap="previewResultReportImage"')
       && !source.includes('share-image-frame')
       && controller.includes("require('../../utils/report-image-actions')")
@@ -944,6 +971,10 @@ for (const [relativePath, expectedHash] of Object.entries({
       && !controller.includes('shareImageFrameStyle')
       && styles.includes('.share-image{display:block;max-width:100%;max-height:none;flex:none}'),
     'SPL preview must keep a full-height scrollable image, avoid CSS height clamping, and retain native image preview')
+    assert(source.includes('<button class="share-retry" disabled="{{isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="retryResultReport">')
+      && source.includes('<button class="share-action share-action-primary" disabled="{{!resultReportImagePath || isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="shareResultReportImage">')
+      && source.includes('<button class="share-action" disabled="{{!resultReportImagePath || isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="saveResultReportImage">'),
+    'SPL estimate sharing, saving, and retry stay blocked during pending calculation while coverage export remains available')
     assert(summary.includes('wx:for="{{result.plotPoints}}" wx:key="distanceMeters"')
       && summary.includes('left:{{item.x}}%;top:{{item.y}}%')
       && summary.includes('class="plot-reading">{{item.spl}}</text>')
@@ -972,7 +1003,9 @@ for (const [relativePath, expectedHash] of Object.entries({
     'SPL local report must use the 750px cable-report side margin and card padding')
     const approvedSplHash = baseline.approvedSplPreviewExpandedWxmlSha256
     assert.match(approvedSplHash || '', /^[0-9a-f]{64}$/, 'missing approved SPL refactor WXML hash')
-    const splMarkupWithoutAliasHint = withoutSplModelAliasHint(hashInput)
+    const splMarkupWithoutModeControls = withoutApprovedSplModeControls(hashInput, relativePath)
+    const splMarkupWithoutCoverageSharePendingState = normalizeSplCoverageReportPendingState(splMarkupWithoutModeControls, relativePath)
+    const splMarkupWithoutAliasHint = withoutSplModelAliasHint(splMarkupWithoutCoverageSharePendingState)
     const splMarkupWithoutPickerClasses = withoutSplDevicePickerClasses(splMarkupWithoutAliasHint)
     const splMarkupWithoutAnimationTokens = withoutSplSelectorAnimationClasses(splMarkupWithoutPickerClasses)
     const splMarkupWithoutClosePresentation = withoutPanelClosePresentation(splMarkupWithoutAnimationTokens, relativePath)
@@ -1008,8 +1041,8 @@ for (const [relativePath, expectedHash] of Object.entries({
     'gain overlays must support native back lifecycle and a fallback mask')
     assert(source.includes('<include src="./gain-overlays.wxml" />'),
       'gain page must use its local overlay contract')
-    assert(source.includes('class="result-report-canvas-offscreen"')
-      && source.includes('canvas-id="resultReportCanvas"'),
+    assert(expanded.includes('class="result-report-canvas-offscreen"')
+      && expanded.includes('canvas-id="resultReportCanvas"'),
     'gain page must keep its local report canvas')
     assert(!source.includes('bindtap="calculate"')
       && !source.includes('calculate-button')
@@ -1221,7 +1254,17 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert(panels.startsWith('<template name="placementPreview">')
       && panels.includes('<template name="quickPanel">'),
     'the reusable placement preview stays available to both management and quick panel templates')
-    hashInput = hashInput.replace(quickImport, panels)
+    let historicalPanels = panels
+    for (const [current, historical] of [
+      ["(item.placed || item.withdrawn ? 'qp-locked' : '')", "(item.placed ? 'qp-locked' : '')"],
+      ['bindtap="onQuickFixtureTap" aria-disabled="{{item.withdrawn}}"', 'bindtap="onQuickFixtureTap"'],
+      ["(item.withdrawn ? '已撤出' : item.onCurrentRod ? '本杆", "(item.onCurrentRod ? '本杆"],
+      ["{{item.withdrawn ? '已撤出' : item.placed ? item.location : '待布'}}", "{{item.placed ? item.location : '待布'}}"],
+    ]) {
+      assert.equal(historicalPanels.split(current).length - 1, 1, 'quick batch must retain the exact withdrawn state: ' + current)
+      historicalPanels = historicalPanels.replace(current, historical)
+    }
+    hashInput = hashInput.replace(quickImport, historicalPanels)
     assert(/<scroll-view\b[^>]*class="\{\{selectedRodId \? 'placement-preview-strip' : 'ground-preview-strip'\}\}"[^>]*scroll-x\b[^>]*bindscroll="onPreviewScroll"/.test(panels)
       && panels.includes('wx:for="{{selectedRodId ? previewItems : groundPreviewItems}}"')
       && panels.includes('class="overview-viewport"')
@@ -1251,8 +1294,8 @@ for (const [relativePath, expectedHash] of Object.entries({
       && /prefers-reduced-motion:reduce[^}]*\.qp-undo/.test(panelStyles)
       && panels.includes('wx:if="{{isQuick && selectedRodId && !selectedRodCount}}" class="placement-preview-strip qp-preview-empty"')
       && panels.includes('点地址上杆，再点撤出')
-      && panels.includes("item.onCurrentRod ? 'qp-on-rod' : (item.placed ? 'qp-locked' : '')")
-      && panels.includes("item.onCurrentRod ? '本杆已布，点按撤出' : (item.placed ? '已在其他位置，' + item.location : '待布，点按上杆')")
+      && historicalPanels.includes("item.onCurrentRod ? 'qp-on-rod' : (item.placed ? 'qp-locked' : '')")
+      && historicalPanels.includes("item.onCurrentRod ? '本杆已布，点按撤出' : (item.placed ? '已在其他位置，' + item.location : '待布，点按上杆')")
       && panels.includes("item.checked ? '，已核对' : ''")
       && /\.qp-on-rod\{[^}]*background:var\(--theme-accent-soft\)/.test(panelStyles)
       && /\.qp-sheet \.placement-preview-strip\{height:48px;margin:3px 0 2px\}/.test(panelStyles)

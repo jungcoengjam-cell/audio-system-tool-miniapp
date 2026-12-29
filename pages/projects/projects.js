@@ -36,6 +36,15 @@ function filterRows(rows, query, moduleKey) {
   })
 }
 
+function filterProjectRows(rows, query, projectFilter) {
+  return filterRows(rows, query, '').filter((project) => {
+    if (projectFilter === 'calculation') return project.recordCount > 0
+    if (projectFilter === 'wiring') return project.wiringCount > 0
+    if (projectFilter === 'lighting') return project.lightingCount > 0
+    return true
+  })
+}
+
 Page({
   data: {
     tabs: ['项目', '收藏'],
@@ -132,13 +141,7 @@ Page({
         label: getModuleMetadata(key)?.label || key,
       })),
     ]
-    const filteredProjects = filterRows(projects, this.data.searchText, '')
-      .filter((project) => {
-        if (this.data.projectFilter === 'calculation') return project.recordCount > 0
-        if (this.data.projectFilter === 'wiring') return project.wiringCount > 0
-        if (this.data.projectFilter === 'lighting') return project.lightingCount > 0
-        return true
-      })
+    const filteredProjects = filterProjectRows(projects, this.data.searchText, this.data.projectFilter)
     const favoriteFilter = favoriteModules.some((item) => item.key === this.data.favoriteFilter)
       ? this.data.favoriteFilter : 'all'
     const filteredFavorites = filterRows(favorites, this.data.searchText, favoriteFilter)
@@ -156,17 +159,12 @@ Page({
     return true
   },
 
-  refreshFiltered() {
-    const projects = this._allProjects || []
-    const favorites = this._allFavorites || []
-    const filteredProjects = filterRows(projects, this.data.searchText, '').filter((project) => {
-      if (this.data.projectFilter === 'calculation') return project.recordCount > 0
-      if (this.data.projectFilter === 'wiring') return project.wiringCount > 0
-      if (this.data.projectFilter === 'lighting') return project.lightingCount > 0
-      return true
-    })
-    const filteredFavorites = filterRows(favorites, this.data.searchText, this.data.favoriteFilter)
-    this.setData({ projects: filteredProjects, favorites: filteredFavorites })
+  refreshFiltered(patch = {}) {
+    const next = { ...this.data, ...patch }
+    if (next.tabIndex === 0) {
+      const projects = filterProjectRows(this._allProjects || [], next.searchText, next.projectFilter)
+      this.setData({ ...patch, projects })
+    } else this.setData({ ...patch, favorites: filterRows(this._allFavorites || [], next.searchText, next.favoriteFilter) })
   },
 
   onTabTap(event) {
@@ -181,31 +179,31 @@ Page({
   },
 
   onSearchInput(event) {
-    this.setData({ searchText: event.detail.value || '' }, () => this.refreshFiltered())
+    this.refreshFiltered({ searchText: event.detail.value || '' })
   },
 
   clearSearch() {
-    this.setData({ searchText: '' }, () => this.refreshFiltered())
+    this.refreshFiltered({ searchText: '' })
   },
 
   clearProjectSearchAndFilter() {
-    this.setData({ searchText: '', projectFilter: 'all' }, () => this.refreshFiltered())
+    this.refreshFiltered({ searchText: '', projectFilter: 'all' })
   },
 
   onProjectFilterTap(event) {
     const projectFilter = String(event.currentTarget.dataset.key || 'all')
     const changed = this.data.projectFilters.some((item) => item.key === projectFilter)
       && projectFilter !== this.data.projectFilter
-    this.setData({ projectFilter }, () => this.refreshFiltered())
     if (changed) vibrate('light')
+    this.refreshFiltered({ projectFilter })
   },
 
   onFavoriteFilterTap(event) {
     const favoriteFilter = String(event.currentTarget.dataset.key || 'all')
     const changed = this.data.favoriteModules.some((item) => item.key === favoriteFilter)
       && favoriteFilter !== this.data.favoriteFilter
-    this.setData({ favoriteFilter }, () => this.refreshFiltered())
     if (changed) vibrate('light')
+    this.refreshFiltered({ favoriteFilter })
   },
 
   retryWorkspace() {

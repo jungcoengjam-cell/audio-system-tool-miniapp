@@ -1,4 +1,9 @@
 {
-  "usingComponents": {},
-  "navigationBarTitleText": "声压级估算"
+  "usingComponents": {
+    "coverage-panel": "/pages/products/coverage/index"
+  },
+  "componentPlaceholder": {
+    "coverage-panel": "view"
+  },
+  "navigationBarTitleText": "声压级"
 }

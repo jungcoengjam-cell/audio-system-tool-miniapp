@@ -10,6 +10,7 @@ const { readToolVisibility, setToolVisible, resetToolVisibility } = require('../
 const TOOL_PREFERENCE_KEYS = [
   'audioTool.limiter.preferences',
   'audioTool.spl.preferences',
+  'audioTool.spl.coverage.preferences',
   'audioTool.cable.preferences',
   'audioTool.camera.preferences',
   'audioTool.ledScreen.preferences',

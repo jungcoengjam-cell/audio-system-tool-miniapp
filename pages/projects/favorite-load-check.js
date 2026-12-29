@@ -31,7 +31,13 @@ function checkFavoriteLoad(favorite) {
       return { canLoad: false, reason: `音箱型号“${preferences.speakerModel || '未记录'}”当前不可用，已阻止静默替换。` }
     }
   }
-  if (favorite.module === 'spl'
+  if (favorite.module === 'spl' && Object.prototype.hasOwnProperty.call(preferences, 'coverage')) {
+    const coverage = preferences.coverage
+    if (!isPlainObject(coverage) || coverage.version !== 1 || !Array.isArray(coverage.speakers)
+      || !coverage.speakers.every(isPlainObject)) {
+      return { canLoad: false, reason: '保存的声场覆盖布置版本、音箱型号或场地参数当前无法识别，已保留完整历史结果。' }
+    }
+  } else if (favorite.module === 'spl'
     && !selectableSpeakers.some((item) => item.model === preferences.speakerModel && Number.isFinite(item.sensitivityDb))) {
     return { canLoad: false, reason: `音箱型号“${preferences.speakerModel || '未记录'}”当前不可用于声压计算。` }
   }

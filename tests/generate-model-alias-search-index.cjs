@@ -59,6 +59,34 @@ function buildPackedIndex(data) {
   )).join('\n')
 }
 
+function renderPackedIndexModule(packedIndex) {
+  const rows = packedIndex.split('\n').map(row => row.split('|'))
+  if (rows.some(fields => fields.some(field => /^[a-z]/.test(field)))) {
+    return `module.exports = ${JSON.stringify(packedIndex)}\n`
+  }
+
+  let previous = []
+  const encoded = rows.map(fields => {
+    const encodedFields = fields.map((field, index) => {
+      const prior = previous[index]
+      if (prior === undefined) return field
+      let prefixLength = 0
+      const limit = Math.min(field.length, prior.length, 25)
+      while (prefixLength < limit && field[prefixLength] === prior[prefixLength]) prefixLength += 1
+      return prefixLength >= 2
+        ? String.fromCharCode(97 + prefixLength) + field.slice(prefixLength)
+        : field
+    })
+    previous = fields
+    return encodedFields.join('|')
+  }).join('\n')
+
+  return `const encoded=${JSON.stringify(encoded)}
+let previous=[]
+module.exports=encoded.split('\\n').map(row=>{const fields=row.split('|');for(let index=0;index<fields.length;index++){const field=fields[index];const prefix=field.charCodeAt(0)-97;if(prefix>=2&&prefix<=25)fields[index]=previous[index].slice(0,prefix)+field.slice(1)}previous=fields;return fields.join('|')}).join('\\n')
+`
+}
+
 function renderReferences(data, packedIndex) {
   // The index lists record models first in source order, then historical-only models.
   // Keep both columns of each pair, including blanks and distinct billing models.
@@ -78,6 +106,12 @@ function renderReferences(data, packedIndex) {
       return [row, layouts.indexOf(layout)]
     })
   })
+  const renderedColumnGroups = Object.entries(data.columnGroups).map(([name, groupRows]) => {
+    const tuples = groupRows.map(({ brand, identifierColumn, modelColumn, identifierLabel, modelLabel }) => (
+      [brand, identifierColumn, modelColumn, identifierLabel, modelLabel]
+    ))
+    return `${JSON.stringify(name)}:restoreColumnGroups(${JSON.stringify(tuples)})`
+  })
 
   return `// Generated from docs/catalog-source/model-cross-reference.json by tests/generate-model-alias-search-index.cjs.
 const names = require('../../../data/model-alias-search-index').split('\\n')
@@ -94,9 +128,10 @@ rows.forEach((references, index) => {
     return { sheet, row, values: pairs.map(([id, model]) => [columns[id], columns[model]]) }
   })
 })
+const restoreColumnGroups = function (rows) {return rows.map(([brand, identifierColumn, modelColumn, identifierLabel, modelLabel]) => ({brand, identifierColumn, modelColumn, identifierLabel, modelLabel}))}
 module.exports = {
   source: ${JSON.stringify(data.source)},
-  columnGroups: ${JSON.stringify(data.columnGroups)},
+  columnGroups: {${renderedColumnGroups.join(',')}},
   records,
   historical: ${JSON.stringify(data.historical)},
 }
@@ -106,9 +141,11 @@ module.exports = {
 if (require.main === module) {
   const packedIndex = buildPackedIndex(source)
   const references = renderReferences(source, packedIndex)
+  const indexModule = renderPackedIndexModule(packedIndex)
   const mode = process.argv[2]
   if (mode === '--check') {
-    if (require(outputPath) !== packedIndex || fs.readFileSync(referencePath, 'utf8') !== references
+    if (require(outputPath) !== packedIndex || fs.readFileSync(outputPath, 'utf8') !== indexModule
+      || fs.readFileSync(referencePath, 'utf8') !== references
       || JSON.stringify(require(referencePath)) !== JSON.stringify(source)) {
       process.stderr.write('型号对照表或搜索索引已过期；运行 node tests/generate-model-alias-search-index.cjs 重建。\n')
       process.exitCode = 1
@@ -116,7 +153,7 @@ if (require.main === module) {
       process.stdout.write(`型号对照索引一致（${packedIndex.split('\n').length} 个型号）。\n`)
     }
   } else if (mode === undefined) {
-    fs.writeFileSync(outputPath, `module.exports = ${JSON.stringify(packedIndex)}\n`, 'utf8')
+    fs.writeFileSync(outputPath, indexModule, 'utf8')
     fs.writeFileSync(referencePath, references, 'utf8')
     process.stdout.write(`已写入型号对照表与索引（${packedIndex.split('\n').length} 个型号）。\n`)
   } else {
@@ -125,4 +162,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { buildPackedIndex }
+module.exports = { buildPackedIndex, renderPackedIndexModule }

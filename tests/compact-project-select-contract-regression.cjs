@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const expandIncludes = require('./helpers/expand-wxml.cjs')
 
 const ROOT = path.resolve(__dirname, '..')
 
@@ -267,7 +268,7 @@ function assertListBranch(source, branch, spec) {
 }
 
 function assertStandardPage(spec) {
-  const source = read(spec.file)
+  const source = expandIncludes(read(spec.file), path.join(ROOT, spec.file))
   const root = assertRootModifier(source, spec)
   if (spec.keyboardClass) {
     assert.ok((attr(root, 'class') || '').includes(`'${spec.keyboardClass}'`), `${spec.name}: save sheet must expose its keyboard-state class`)

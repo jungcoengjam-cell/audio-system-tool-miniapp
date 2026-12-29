@@ -112,6 +112,23 @@ for (const field of ['what', 'method', 'inputs', 'sourceSummary', 'limits']) {
   assert.ok(wxml.includes(`data-basis-field="${field}"`), `full explanation exposes ${field} for field-level DOM checks`)
 }
 assert.ok(wxml.includes('class="basis-equation-box basis-copy-flow"'), 'quick formula rows remain grouped in the equation panel')
+const paragraphRows = [
+  'presentation.article.quickMethodRows',
+  'item.valueRows',
+  'presentation.article.quickSourceRows',
+  'presentation.article.completeExplanation.methodRows',
+  'presentation.article.completeExplanation.inputRows',
+  'presentation.article.completeExplanation.sourceRows',
+  'presentation.article.completeExplanation.limitRows',
+]
+const rowTemplates = [...wxml.matchAll(/<template is="basis-copy-rows" data="\{\{rows: ([^}]+)\}\}"\/>/g)].map(([, binding]) => binding)
+assert.deepEqual(rowTemplates, [paragraphRows[0] + ', equation: true', ...paragraphRows.slice(1)],
+  'each reading section binds its own rows and only the quick method uses equation styling')
+assert.equal((wxml.match(/<template is="basis-copy-rows"/g) || []).length, paragraphRows.length)
+assert.match(wxml, /<view wx:for="\{\{rows\}\}" wx:key="id" class="basis-copy-paragraph\{\{equation \? ' basis-equation-row' : ''\}\}">/,
+  'the shared row preserves paragraph keys and the equation-row class')
+assert.match(wxml, /<block wx:for="\{\{item\.segments\}\}" wx:for-item="segment" wx:key="id">/,
+  'each row renders its own keyed text and formula segments')
 assert.ok(wxml.includes('data-basis-formula-id="{{segment.id}}"'), 'formula spans expose stable IDs for visual checks')
 assert.ok(wxml.includes('aria-label="{{segment.text}}"') && wxml.includes('{{segment.displayText}}'),
   'formula display uses only a soft-break copy while its accessible label keeps the source text')

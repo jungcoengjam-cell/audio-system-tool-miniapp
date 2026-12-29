@@ -62,14 +62,23 @@ assert(cameraWxml.includes('id="cameraInputTabs"')
   && cameraWxml.includes('id="cameraModelPicker"')
   && cameraWxml.includes('bindtap="openCameraSelector"'),
 'catalog camera selection and grouped inputs should remain reachable')
-assert(cameraWxml.includes('data-field="groundWidthText"')
-  && cameraWxml.includes('data-field="groundDepthText"')
-  && cameraWxml.includes('data-field="subjectHeightText"')
-  && cameraWxml.includes('data-field="planeWidthText"')
-  && cameraWxml.includes('data-field="planeHeightText"')
-  && cameraWxml.includes('data-field="planeBottomHeightText"')
-  && cameraWxml.includes('data-field="fixedCameraHeightText"'),
-  'ground, target-plane, and existing-height inputs should remain in the current library flow')
+const dimensionTemplate = cameraWxml.match(/<template name="camera-dimension-field">([\s\S]*?)<\/template>/)?.[1] || ''
+for (const binding of ['value="{{value}}"', 'data-field="{{field}}"', 'disabled="{{legacyCustomUnsupported}}"',
+  'bindinput="onFieldInput"', 'bindblur="onFieldBlur"', "{{inputErrors[field] ? 'input-wrap-error' : ''}}",
+  'wx:if="{{inputErrors[field]}}" class="input-error">{{inputErrors[field]}}']) {
+  assert(dimensionTemplate.includes(binding), `camera dimension template is missing ${binding}`)
+}
+const dimensionCalls = [...cameraWxml.matchAll(/<template is="camera-dimension-field"[^>]*\/>/g)].map(([call]) => call)
+const dimensionFields = ['groundWidthText', 'groundDepthText', 'subjectHeightText',
+  'planeWidthText', 'planeHeightText', 'planeBottomHeightText']
+assert.equal(dimensionCalls.length, dimensionFields.length)
+dimensionFields.forEach((field, index) => {
+  const call = dimensionCalls[index]
+  assert(call.includes(`field: '${field}'`) && call.includes(`value: ${field},`)
+    && call.includes('inputErrors') && call.includes('legacyCustomUnsupported'),
+  `${field} must retain its value, errors and disabled state`)
+})
+assert(cameraWxml.includes('data-field="fixedCameraHeightText"'), 'the existing-height input remains directly bound')
 assert(cameraWxml.includes('水平距离从镜头中心量到实际拍摄区前沿；区域按宽度中心线居中。')
   && cameraWxml.includes('水平距离从镜头中心量到目标平面。'),
   'input guidance should retain the established horizontal-distance references')

@@ -1,3 +1,11 @@
+<template name="camera-dimension-field">
+  <view class="field field-third">
+    <view class="field-label">{{label}}</view>
+    <view class="input-wrap {{inputErrors[field] ? 'input-wrap-error' : ''}}"><input type="digit" value="{{value}}" disabled="{{legacyCustomUnsupported}}" data-field="{{field}}" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view>
+    <view wx:if="{{inputErrors[field]}}" class="input-error">{{inputErrors[field]}}</view>
+  </view>
+</template>
+
 <view class="page-root camera-page camera-theme-{{theme}} {{resultReportPreviewClosing ? 'camera-report-preview-closing' : ''}}" style="{{resultReportPreviewStyle}}">
   <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}" aria-label="摄像机安装计算">
     <view class="page-content camera-page-content">
@@ -91,17 +99,17 @@
             </view>
             <block wx:if="{{sceneModeIndex == 0}}">
               <view class="field-grid field-grid-three compact-dimension-grid">
-                <view class="field field-third"><view class="field-label">区域宽度</view><view class="input-wrap {{inputErrors.groundWidthText ? 'input-wrap-error' : ''}}"><input type="digit" value="{{groundWidthText}}" disabled="{{legacyCustomUnsupported}}" data-field="groundWidthText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view><view wx:if="{{inputErrors.groundWidthText}}" class="input-error">{{inputErrors.groundWidthText}}</view></view>
-                <view class="field field-third"><view class="field-label">区域纵深</view><view class="input-wrap {{inputErrors.groundDepthText ? 'input-wrap-error' : ''}}"><input type="digit" value="{{groundDepthText}}" disabled="{{legacyCustomUnsupported}}" data-field="groundDepthText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view><view wx:if="{{inputErrors.groundDepthText}}" class="input-error">{{inputErrors.groundDepthText}}</view></view>
-                <view class="field field-third"><view class="field-label">最高点离地</view><view class="input-wrap {{inputErrors.subjectHeightText ? 'input-wrap-error' : ''}}"><input type="digit" value="{{subjectHeightText}}" disabled="{{legacyCustomUnsupported}}" data-field="subjectHeightText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view><view wx:if="{{inputErrors.subjectHeightText}}" class="input-error">{{inputErrors.subjectHeightText}}</view></view>
+                <template is="camera-dimension-field" data="{{field: 'groundWidthText', value: groundWidthText, label: '区域宽度', inputErrors, legacyCustomUnsupported}}"/>
+                <template is="camera-dimension-field" data="{{field: 'groundDepthText', value: groundDepthText, label: '区域纵深', inputErrors, legacyCustomUnsupported}}"/>
+                <template is="camera-dimension-field" data="{{field: 'subjectHeightText', value: subjectHeightText, label: '最高点离地', inputErrors, legacyCustomUnsupported}}"/>
               </view>
               <view class="field-tip">水平距离从镜头中心量到实际拍摄区前沿；区域按宽度中心线居中。</view>
             </block>
             <block wx:else>
               <view class="field-grid field-grid-three compact-dimension-grid">
-                <view class="field field-third"><view class="field-label">目标宽度</view><view class="input-wrap {{inputErrors.planeWidthText ? 'input-wrap-error' : ''}}"><input type="digit" value="{{planeWidthText}}" disabled="{{legacyCustomUnsupported}}" data-field="planeWidthText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view><view wx:if="{{inputErrors.planeWidthText}}" class="input-error">{{inputErrors.planeWidthText}}</view></view>
-                <view class="field field-third"><view class="field-label">目标高度</view><view class="input-wrap {{inputErrors.planeHeightText ? 'input-wrap-error' : ''}}"><input type="digit" value="{{planeHeightText}}" disabled="{{legacyCustomUnsupported}}" data-field="planeHeightText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view><view wx:if="{{inputErrors.planeHeightText}}" class="input-error">{{inputErrors.planeHeightText}}</view></view>
-                <view class="field field-third"><view class="field-label">底边离地</view><view class="input-wrap {{inputErrors.planeBottomHeightText ? 'input-wrap-error' : ''}}"><input type="digit" value="{{planeBottomHeightText}}" disabled="{{legacyCustomUnsupported}}" data-field="planeBottomHeightText" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>m</text></view><view wx:if="{{inputErrors.planeBottomHeightText}}" class="input-error">{{inputErrors.planeBottomHeightText}}</view></view>
+                <template is="camera-dimension-field" data="{{field: 'planeWidthText', value: planeWidthText, label: '目标宽度', inputErrors, legacyCustomUnsupported}}"/>
+                <template is="camera-dimension-field" data="{{field: 'planeHeightText', value: planeHeightText, label: '目标高度', inputErrors, legacyCustomUnsupported}}"/>
+                <template is="camera-dimension-field" data="{{field: 'planeBottomHeightText', value: planeBottomHeightText, label: '底边离地', inputErrors, legacyCustomUnsupported}}"/>
               </view>
               <view class="field-tip">水平距离从镜头中心量到目标平面。</view>
             </block>

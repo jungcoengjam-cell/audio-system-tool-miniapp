@@ -131,7 +131,10 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // Previous frozen digest: d265f20fe394b68860cc5c4c786151ba2878a4035875ebd7cf9bb4106768be22
 // Canvas display uses the measured dimensions and the drawer lift.
 // Previous frozen digest: 457d5a1794430e6b852d6211bd3518fdf47560e3e1c55e7599f68b9c28676485
-const FROZEN_TRACE_SHA256 = '0196552caedda17af279d4e86d3f280c0a2265501697943cd960147b18b8de16'
+// The address-page WXSS and quick-panel WXML changes affect only their source hashes.
+// Replacing those hashes with HEAD values reproduced all 16 traces and the previous digest.
+// Previous frozen digest: 0196552caedda17af279d4e86d3f280c0a2265501697943cd960147b18b8de16
+const FROZEN_TRACE_SHA256 = '4e162722f40b115a2f85c78f1a82f728b5050c4297e609bf6b963a9d80b28fa2'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'

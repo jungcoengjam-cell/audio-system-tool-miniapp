@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict')
 const { createRuntime, clone } = require('./dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
+const aliasApi = require('../utils/model-alias-search')
 
 const bytes = value => Buffer.byteLength(JSON.stringify(value))
 const chipFields = ['accessibleLabel', 'addressText', 'checked', 'color', 'id', 'placed', 'placedElsewhere', 'placedTextColor', 'shortRodName']
@@ -81,4 +82,40 @@ for (const count of [100, 200]) {
     assert.deepEqual(exported.fixtures.map(item => item.stableId), rows.map(row => row.id))
     assert.equal(exported.fixtures.at(-1).fixtureModel, 'TL-SL323')
   } finally { runtime.dispose() }
+}
+
+{
+  const pageFactoryPath = require.resolve('../pages/dmx-layout/page-factory')
+  const originalFindModelAliasMatches = aliasApi.findModelAliasMatches
+  const runtime = createRuntime()
+  let aliasLookupCalls = 0
+  try {
+    aliasApi.findModelAliasMatches = (model, query) => {
+      aliasLookupCalls += 1
+      return originalFindModelAliasMatches(model, query)
+    }
+    delete require.cache[pageFactoryPath]
+    runtime.seed(['A', 'B', 'C'].map((targetUniverse, index) => ({
+      name: '舞台灯组 ' + (index + 1), fixtureSource: 'library', fixtureModel: 'TL-SL323',
+      channelCount: '2', libraryChannelCount: '2', fixtureCount: String(index === 2 ? 100 : 200), targetUniverse,
+    })))
+    const page = runtime.make('portrait')
+    page.openPlacementPanel(page._layout.internalRods[0].id)
+    assert.equal(page._fixtures.length, 500)
+    const search = (value, expectedRows) => {
+      aliasLookupCalls = 0
+      page.onPlacementFilterInput(runtime.event({}, { value }))
+      const rows = page.data.placementGroups.flatMap((group) => group.fixtures)
+      assert.equal(rows.length, expectedRows, value + ': visible fixture count is unchanged')
+      assert.equal(aliasLookupCalls, 1, value + ': aliases are looked up once for the one distinct fixture model')
+    }
+    search('no-such-fixture', 0)
+    search('SH-200CS', 500)
+    search('A001', 1)
+    console.log('PASS 500 fixture placement search performs one alias lookup per distinct model')
+  } finally {
+    aliasApi.findModelAliasMatches = originalFindModelAliasMatches
+    delete require.cache[pageFactoryPath]
+    runtime.dispose()
+  }
 }

@@ -25,7 +25,7 @@ function page(module, preferences) {
 
 function canvas() {
   return new Proxy({
-    texts: [], paths: [], fills: [], images: [], arcs: [], dashes: [], gradients: [],
+    texts: [], paths: [], fills: [], images: [], arcs: [], dashes: [], gradients: [], measurements: [],
     drawImage(...args) { this.images.push(args) },
     arc(...args) { this.arcs.push(args) },
     setLineDash(pattern) { this.dashes.push(pattern) },
@@ -36,6 +36,7 @@ function canvas() {
       return { addColorStop(offset, color) { stops.push([offset, color]) } }
     },
     measureText(text) {
+      this.measurements.push(String(text))
       const size = Number(this.font.match(/([\d.]+)px/)[1])
       return { width: [...text].reduce((w, c) => w + (c.codePointAt(0) < 256 ? 0.57 : 1) * size, 0) }
     },
@@ -49,13 +50,72 @@ function canvas() {
 }
 
 function pdf(record) {
-  const ctx = canvas()
-  const build = buildReportImageTasks({ type: 'calculation', record }, '', ctx)
+  const measureContext = canvas()
+  const build = buildReportImageTasks({ type: 'calculation', record }, '', measureContext)
   assert(build.ok, build.error)
   const task = build.tasks[0]
+  const ctx = canvas()
   task.drawSegment(ctx, 0, task.height)
   assert(ctx.texts.every(([, x, y]) => x >= 0 && x < 750 && y > 0 && y <= task.height))
   return ctx
+}
+
+function assertPreparedReportFlow(moduleName, preferences, expectedDrawMeasures) {
+  const tool = page(moduleName, preferences)
+  const report = reports[moduleName]()
+  const record = moduleName === 'limiter'
+    ? tool.buildResultReportRecord()
+    : tool.getRecordPayload()
+  const payload = moduleName === 'spl'
+    ? report.buildSplReportPayload(tool.data)
+    : buildResultReportPayload(record)
+  if (moduleName === 'limiter') payload.power = tool.data.result
+  if (moduleName === 'gainStructure') {
+    payload.resultNature = report.getCanonicalResultNature(record.resultText)
+    payload.gain = tool.data.result
+  }
+
+  const baselineMeasure = canvas()
+  const baselineHeight = moduleName === 'spl'
+    ? report.calculateSplReportHeight(payload, baselineMeasure)
+    : report.calculateResultReportHeight(payload, baselineMeasure)
+  const baselineDraw = canvas()
+  if (moduleName === 'spl') report.drawSplReport(baselineDraw, payload, baselineHeight)
+  else report.drawResultReport(baselineDraw, payload, baselineHeight)
+
+  const pageMeasure = canvas()
+  const priorWx = global.wx
+  global.wx = {
+    ...priorWx,
+    createCanvasContext: () => pageMeasure,
+    canvasToTempFilePath() {},
+  }
+  let drawing
+  try {
+    drawing = tool.generateResultReportImage({ prepare: true })
+  } finally {
+    global.wx = priorWx
+  }
+  assert(drawing && typeof drawing.draw === 'function', `${moduleName} page prepares a report drawing`)
+  assert.equal(drawing.height, baselineHeight, `${moduleName} page keeps the calculated canvas height`)
+  const pageDraw = canvas()
+  drawing.draw(pageDraw)
+  for (const key of ['texts', 'paths', 'images', 'arcs', 'dashes', 'gradients']) {
+    assert.deepEqual(pageDraw[key], baselineDraw[key], `${moduleName} prepared page preserves ${key}`)
+  }
+  assert(pageMeasure.measurements.length + pageDraw.measurements.length
+    < baselineMeasure.measurements.length + baselineDraw.measurements.length,
+  `${moduleName} prepared page measures its layout only once`)
+  assert.equal(pageDraw.measurements.length, expectedDrawMeasures,
+    `${moduleName} draw retains only its measured dynamic labels`)
+
+  const projectMeasure = canvas()
+  const projectPlan = buildReportImageTasks({ type: 'calculation', record: tool.getRecordPayload() }, '', projectMeasure)
+  assert(projectPlan.ok, projectPlan.error)
+  const projectDraw = canvas()
+  projectPlan.tasks[0].drawSegment(projectDraw, 0, projectPlan.tasks[0].height)
+  assert.equal(projectDraw.measurements.length, expectedDrawMeasures,
+    `${moduleName} project snapshot draw reuses its calculated layout`)
 }
 
 function compare(tool) {
@@ -249,4 +309,17 @@ test('增益链保留记录的 dBu 精度，衰减、直通及驱动不足方向
     assert.equal(output.arcs.length, direction < 0 ? 3 : 2)
     assert.equal(output.images[0][2] > output.images[1][2], direction < 0)
   }
+})
+
+test('三类报告预生成复用 layout/model，保留工具页与项目图输出', () => {
+  assertPreparedReportFlow('spl', {
+    speakerModel: 'TS-803C', speakerCount: 1, distanceText: '12', summationMode: 'distributed',
+  }, 0)
+  assertPreparedReportFlow('limiter', {
+    amplifierModel: 'TC-2350B', speakerModel: 'TS-803C', count: 1,
+    wiring: 'parallel', mode: 'stereo', sensitivityVoltage: 1, highPassFrequency: 80,
+  }, 7)
+  assertPreparedReportFlow('gainStructure', {
+    amplifierModel: 'TC-2200B', stageValue: 1, mode: 'stereo', loadImpedance: null, targetPeakDbfs: -6,
+  }, 2)
 })

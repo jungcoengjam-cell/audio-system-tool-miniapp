@@ -148,8 +148,8 @@ function cancelCloseTimer(page) {
 }
 
 function pageCanSave(page) {
-  return Boolean(page && page.data && page.data.supported && page.data.model
-    && page.data.model.status === 'ready' && page.data.model.connections?.length
+  return Boolean(page && page.data && page.data.supported && page._wiringModel
+    && page._wiringModel.status === 'ready' && page._wiringModel.connections?.length
     && page._pageVisible !== false && !page._pageUnloaded)
 }
 

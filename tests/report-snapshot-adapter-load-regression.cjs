@@ -125,4 +125,16 @@ unrelatedPaths.forEach((relativePath) => {
     `planning a limiter report must not load unrelated ${relativePath}`)
 })
 
+const reportModules = require(reportModulesPath)
+for (const name of ['spl', 'cable']) {
+  const previouslyLoaded = new Set(rendererPaths.filter(relativePath => require.cache[modulePath(relativePath)]))
+  reportModules[name]()
+  assert.ok(require.cache[modulePath(`pages/${name}/${name}-report.js`)], `${name} loads its own renderer`)
+  for (const relativePath of rendererPaths) {
+    if (!previouslyLoaded.has(relativePath) && relativePath !== `pages/${name}/${name}-report.js`) {
+      assert.equal(require.cache[modulePath(relativePath)], undefined, `${name} must not load ${relativePath}`)
+    }
+  }
+}
+
 console.log('Report snapshot adapter lazy-load regression passed: adapter-only import, branch failure isolation, and cached renderer reuse.')

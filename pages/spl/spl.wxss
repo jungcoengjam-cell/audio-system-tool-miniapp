@@ -2,6 +2,7 @@
 @import "../common/report-sheet.wxss";
 @import "../../styles/device-picker-shared.wxss";
 @import "../../styles/tool-ui-tokens.wxss";
+@import "../../styles/spl-modes.wxss";
 @import "../../styles/calculator-bookmark-masks.wxss";
 .page-root,.page-scroll{box-sizing:border-box;width:100%;min-height:100vh;background:var(--theme-page-bg);color:var(--theme-text)}
 .page-root{overflow:visible}

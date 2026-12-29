@@ -1,4 +1,4 @@
-<canvas id="resultReportCanvas" canvas-id="resultReportCanvas" class="result-report-canvas-offscreen" width="{{resultReportCanvasWidth}}" height="{{resultReportCanvasHeight}}" style="width:{{resultReportCanvasWidth}}px;height:{{resultReportCanvasHeight}}px;"></canvas>
+<include src="./result-report-canvas.wxml" />
 
 <view wx:if="{{resultReportPreviewVisible}}" class="result-report-preview-overlay result-sheet-overlay" bindtap="closeResultReportPreview" catchtouchmove="preventTouchMove">
   <view class="result-report-preview-sheet result-sheet result-share" catchtap="stopTap">

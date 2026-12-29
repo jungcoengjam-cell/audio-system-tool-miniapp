@@ -15,7 +15,7 @@
         <scroll-view wx:if="{{filteredProjects.length}}" class="camera-project-list project-select-list" scroll-y enhanced show-scrollbar="{{filteredProjects.length > 1}}" aria-label="项目列表">
         <view wx:for="{{filteredProjects}}" wx:key="id" class="camera-project-row project-select-row result-row" data-id="{{item.id}}" bindtap="selectCameraProjectTarget">
           <view class="camera-project-row-copy">
-            <view class="camera-project-row-name result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view>
+            <view class="camera-project-row-name result-row-name"><include src="../../templates/project-venue-name.wxml" /></view>
           </view>
           <view class="camera-project-row-arrow">›</view>
         </view>

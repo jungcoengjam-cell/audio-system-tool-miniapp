@@ -21,7 +21,7 @@
             <view wx:else class="unsupported-state">
               <view class="unsupported-mark">↔</view>
               <view class="unsupported-title">此组合暂未提供接法</view>
-              <view class="unsupported-reason">{{model.reason || '请重新选择两端接口。'}}</view>
+              <view class="unsupported-reason">{{unsupportedReason || '请重新选择两端接口。'}}</view>
               <view class="unsupported-tip">请分别选择输出端与输入端，查看可用的接口和信号类型。</view>
             </view>
             <view wx:if="{{supported && wiringGuide}}" class="wiring-route-guide">{{wiringGuide}}</view>

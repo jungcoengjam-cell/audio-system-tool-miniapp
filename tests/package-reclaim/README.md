@@ -10,4 +10,4 @@ Before changing `data/stage-lighting.js`, captured the original 149 catalog rows
 
 `docs/catalog-source/stage-lighting.json` is the only maintained catalog. The generator derives ordered property schemas from each ordinary object and emits the compact `data/stage-lighting.js` representation. Run `node tests/package-reclaim/generate-stage-lighting.cjs` to regenerate and `node tests/package-reclaim/generate-stage-lighting.cjs --check` to verify byte-for-byte freshness without writing.
 
-The current generated module is 39,301 bytes; the original module was 68,713 bytes, a source-file reduction of 29,412 bytes. This is not the accepted package reclaim measurement; only `tests/release-check.js` release accounting determines package savings.
+The current generated module is 30,110 bytes; the original module was 68,713 bytes, a source-file reduction of 38,603 bytes. This is not the accepted package reclaim measurement; only `tests/release-check.js` release accounting determines package savings.

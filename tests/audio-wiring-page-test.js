@@ -1,5 +1,7 @@
 const assert = require('assert')
 const fs = require('fs')
+const path = require('path')
+const { performance } = require('node:perf_hooks')
 
 let pageDefinition = null
 global.Page = (definition) => { pageDefinition = definition }
@@ -69,6 +71,7 @@ function createRuntime(options = {}) {
   const runtime = {
     toasts: [], clipboard: [], saves: [], shares: [], previews: [], reportExports: [], reportTexts: [], reportLineWidths: [],
     reportDrawCallbacks: [], reportContextIds: [], removedThemeHandlers: [], pendingClipboardCallbacks: [],
+    setDataPatches: [],
     screenQueries: 0, screenDraws: 0, screenTexts: [], transforms: [], screenCanvasCalls: [], scaleCalls: 0,
     reportCanvasCalls: [],
     screenPhotoDraws: 0, reportPhotoDraws: 0, imageInfoReads: [],
@@ -330,6 +333,7 @@ function createPage(runtime, options = {}) {
     setData(changes, callback) {
       this.data = { ...this.data, ...changes }
       this.mutationCount += 1
+      runtime.setDataPatches.push(changes)
       if (Object.prototype.hasOwnProperty.call(changes, 'supported')) {
         if (changes.supported) {
           if (!runtime.canvasAttached) runtime.attachScreenCanvas()
@@ -439,6 +443,99 @@ function choose(page, side, id) {
   return selected
 }
 
+function summarizeSetDataPatches(patches) {
+  const sizes = patches.map((patch) => Buffer.byteLength(JSON.stringify(patch)))
+  return {
+    calls: sizes.length,
+    bytes: sizes.reduce((total, size) => total + size, 0),
+    maxBytes: sizes.length ? Math.max(...sizes) : 0,
+    modelBytes: patches.reduce((total, patch) => total + (Object.prototype.hasOwnProperty.call(patch, 'model')
+      ? Buffer.byteLength(JSON.stringify({ model: patch.model })) : 0), 0),
+  }
+}
+
+async function runPagePerformanceProbe() {
+  const modelApi = require('../pages/audio-wiring/wiring-model')
+  const pairs = []
+  for (const output of modelApi.OUTPUT_OPTIONS) {
+    for (const input of modelApi.INPUT_OPTIONS) {
+      if (modelApi.getWiringModel(output.id, input.id).supported) pairs.push([output.id, input.id])
+    }
+  }
+  assert.strictEqual(pairs.length, 63, 'the page probe exercises all 63 supported combinations')
+
+  const runtime = createRuntime()
+  const page = createPage(runtime)
+  const initialPatchStats = summarizeSetDataPatches(runtime.setDataPatches.splice(0))
+  runtime.screenCanvasCalls.length = 0
+  runtime.screenTexts.length = 0
+  runtime.screenImages = []
+  runtime.screenClips = []
+  if (global.gc) global.gc()
+  const elapsedMs = []
+  let totalSetDataCalls = 0
+  let totalSetDataBytes = 0
+  let maxSetDataBytes = 0
+  let totalModelBytes = 0
+  let totalCanvasDrawCalls = 0
+  let closedSelectors = 0
+  let peakHeapUsed = process.memoryUsage().heapUsed
+
+  for (const [outputId, inputId] of pairs) {
+    const start = performance.now()
+    choose(page, 'output', outputId)
+    choose(page, 'input', inputId)
+    await new Promise((resolve) => setImmediate(resolve))
+    elapsedMs.push(performance.now() - start)
+    const model = page._wiringModel || page.data.model
+    assert(model && model.supported, `${outputId} → ${inputId} stays supported through the real page methods`)
+    assert.strictEqual(page.data.selectorVisible, false, `${outputId} → ${inputId} closes both selectors`)
+    assert.strictEqual(page.data.outputId, outputId)
+    const canonicalInputId = inputId === 'rcaStereo' ? 'rcaMono' : inputId === 'tsStereo' ? 'tsMono' : inputId
+    assert.strictEqual(page.data.inputId, canonicalInputId, 'page keeps its established canonical visible input id')
+    closedSelectors += 2
+
+    const patchStats = summarizeSetDataPatches(runtime.setDataPatches.splice(0))
+    totalSetDataCalls += patchStats.calls
+    totalSetDataBytes += patchStats.bytes
+    totalModelBytes += patchStats.modelBytes
+    maxSetDataBytes = Math.max(maxSetDataBytes, patchStats.maxBytes)
+    totalCanvasDrawCalls += runtime.screenDraws + runtime.screenCanvasCalls.length + runtime.screenTexts.length
+
+    runtime.screenDraws = 0
+    runtime.screenCanvasCalls.length = 0
+    runtime.screenTexts.length = 0
+    runtime.screenImages = []
+    runtime.screenClips = []
+    runtime.storageWrites.length = 0
+    if (global.gc) global.gc()
+    peakHeapUsed = Math.max(peakHeapUsed, process.memoryUsage().heapUsed)
+  }
+
+  elapsedMs.sort((a, b) => a - b)
+  const percentile = (fraction) => elapsedMs[Math.min(elapsedMs.length - 1, Math.ceil(elapsedMs.length * fraction) - 1)]
+  const result = {
+    pageModule: process.env.AUDIO_WIRING_PAGE_SNAPSHOT_ROOT ? 'perf-before snapshot' : 'current',
+    supportedPairs: pairs.length,
+    selectorOpenCloseCycles: closedSelectors,
+    initialSetData: initialPatchStats,
+    pairSetData: {
+      calls: totalSetDataCalls,
+      bytes: totalSetDataBytes,
+      maxPatchBytes: maxSetDataBytes,
+      modelBytes: totalModelBytes,
+    },
+    selectionMs: {
+      median: percentile(0.5),
+      p95: percentile(0.95),
+    },
+    canvasCalls: totalCanvasDrawCalls,
+    peakHeapUsedBytes: peakHeapUsed,
+    environment: 'Node real Page definition with mocked WeChat APIs and Canvas, not device measurements',
+  }
+  process.stdout.write(`${JSON.stringify(result)}\n`)
+}
+
 function assertOnePairSuffix(label, context) {
   assert.strictEqual((String(label).match(/×2/g) || []).length, 1, `${context} shows ×2 once`)
 }
@@ -470,6 +567,11 @@ function testWiringPreferencesAndFirstUse() {
   const { buildWiringText } = require('../pages/audio-wiring/wiring-model')
   const runtime = createRuntime()
   const page = createPage(runtime)
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(page.data, 'model'), false,
+    'the complete connection model stays out of the view data payload')
+  assert(page._wiringModel && page._wiringModel.supported,
+    'the page instance retains the complete working model for drawing, copy, and project actions')
+  assert.strictEqual(page.data.unsupportedReason, '')
   assert.strictEqual(page.data.outputId, 'xlrBalanced')
   assert.strictEqual(page.data.inputId, 'terminalBalanced')
   assert.deepStrictEqual(page.data.manualSelected, { output: false, input: false })
@@ -479,7 +581,7 @@ function testWiringPreferencesAndFirstUse() {
   page.copyConnection()
   assert.strictEqual(runtime.clipboard.length, 1, 'the example can still be copied under the existing ready-model rule')
   assert.strictEqual(runtime.clipboard.at(-1),
-    `默认示例，先核对实际两端接口。\n\n${buildWiringText(page.data.model)}`,
+    `默认示例，先核对实际两端接口。\n\n${buildWiringText(page._wiringModel)}`,
     'default clipboard text carries the example notice before the unchanged connection text')
   const defaultReport = startReport(page, runtime)
   assert(runtime.reportPhotoDraws >= 2,
@@ -500,14 +602,14 @@ function testWiringPreferencesAndFirstUse() {
     'a changed example notice invalidates the old report image')
   page.copyConnection()
   assert.strictEqual(runtime.clipboard.at(-1),
-    `仍有接口为默认示例，请核对实际两端接口。\n\n${buildWiringText(page.data.model)}`,
+    `仍有接口为默认示例，请核对实际两端接口。\n\n${buildWiringText(page._wiringModel)}`,
     'one-endpoint selection carries the remaining example notice in copied text')
   choose(page, 'input', 'terminalBalanced')
   assert.deepStrictEqual(page.data.manualSelected, { output: true, input: true })
   assert.strictEqual(page.data.resultReportImagePath, '',
     'removing the last example notice invalidates the cached report')
   page.copyConnection()
-  assert.strictEqual(runtime.clipboard.at(-1), buildWiringText(page.data.model),
+  assert.strictEqual(runtime.clipboard.at(-1), buildWiringText(page._wiringModel),
     'two manually checked endpoints copy only the original connection text')
 
   choose(page, 'output', 'stereo35')
@@ -582,7 +684,7 @@ function testWiringPreferencesAndFirstUse() {
   assert.strictEqual(restoredPage.data.supported, true)
   assert.strictEqual(restoredPage.data.showRestoredHint, true)
 
-  assert.deepStrictEqual(restoredPage.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(restoredPage._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>L·T', 'R>R·T', 'S>L·S', 'S>R·S'], 'restored stereo-to-mono keeps the L/R split')
   const copiesBeforeRestoreAttempt = restoredRuntime.clipboard.length
   restoredPage.copyConnection()
@@ -597,7 +699,7 @@ function testWiringPreferencesAndFirstUse() {
   assert.strictEqual(choose(stereo635Page, 'output', 'stereo635'), true)
   assert.strictEqual(choose(stereo635Page, 'input', 'stereo635'), true)
   assert.strictEqual(stereo635Page.data.wiringStatus, 'ready')
-  assert.deepStrictEqual(stereo635Page.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`), ['T>T', 'R>R', 'S>S'])
+  assert.deepStrictEqual(stereo635Page._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`), ['T>T', 'R>R', 'S>S'])
   assert(stereo635Page.data.outputEndpoint.displayConnectorType.includes('大三芯 TRS · 立体声'))
   assert(stereo635Page.data.inputEndpoint.displayConnectorType.includes('大三芯 TRS · 立体声'))
   assert.deepStrictEqual(runtime.storage.get(storageKey), stored,
@@ -608,7 +710,7 @@ function testWiringPreferencesAndFirstUse() {
   const stereo635Restored = createPage(stereo635RestoreRuntime)
   assert.strictEqual(stereo635Restored.data.outputId, 'stereo635', 'new endpoint IDs restore through v1 preferences')
   assert.strictEqual(stereo635Restored.data.inputId, 'stereo635')
-  assert.deepStrictEqual(stereo635Restored.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(stereo635Restored._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>T', 'R>R', 'S>S'])
 
   const stereo35InputRuntime = createRuntime()
@@ -616,14 +718,14 @@ function testWiringPreferencesAndFirstUse() {
   assert.strictEqual(choose(stereo35InputPage, 'output', 'stereo35'), true)
   assert.strictEqual(choose(stereo35InputPage, 'input', 'stereo35'), true)
   assert.strictEqual(stereo35InputPage.data.wiringStatus, 'ready')
-  assert.deepStrictEqual(stereo35InputPage.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(stereo35InputPage._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>T', 'R>R', 'S>S'])
   assert.strictEqual(stereo35InputPage.data.inputEndpoint.displayConnectorType, '3.5 mm 立体声')
   const stereo35InputRestored = createPage(createRuntime({
     storage: { [storageKey]: stereo35InputRuntime.storage.get(storageKey) },
   }))
   assert.strictEqual(stereo35InputRestored.data.inputId, 'stereo35')
-  assert.deepStrictEqual(stereo35InputRestored.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(stereo35InputRestored._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>T', 'R>R', 'S>S'])
 
   const maliciousColdReturn = {
@@ -640,7 +742,7 @@ function testWiringPreferencesAndFirstUse() {
   assert.strictEqual(coldRestorePage.data.wiringStatus, 'ready',
     'restored supported IDs immediately rebuild their fixed plan without a choice state')
   assert.strictEqual(coldRestorePage.data.supported, true)
-  assert.strictEqual(coldRestorePage.data.model.connections.length, 3,
+  assert.strictEqual(coldRestorePage._wiringModel.connections.length, 3,
     'a balanced mono source restores as one current RCA head')
   assert.strictEqual(getPreferenceWriteCount(coldRestoreRuntime), 0,
     'reading a legacy double-head preference does not migrate or rewrite storage')
@@ -661,7 +763,7 @@ function testWiringPreferencesAndFirstUse() {
   assert(restoredReadyPage.data.showRestoredHint)
   restoredReadyPage.copyConnection()
   assert.strictEqual(restoredReadyRuntime.clipboard.at(-1),
-    `已恢复上次接口，请按本次设备核对。\n\n${buildWiringText(restoredReadyPage.data.model)}`,
+    `已恢复上次接口，请按本次设备核对。\n\n${buildWiringText(restoredReadyPage._wiringModel)}`,
     'restored clipboard text carries the current-equipment notice')
   const restoredReadyReportStart = restoredReadyRuntime.reportTexts.length
   const restoredReadyReport = startReport(restoredReadyPage, restoredReadyRuntime)
@@ -908,7 +1010,7 @@ function testWiringRecordActionsAndRestore() {
     'reopening derives fixed stereo split identity from the restored endpoint IDs')
   assert.strictEqual(restoredPage.data.wiringStatus, 'ready',
     'the fixed stereo split is ready without a stored user choice')
-  assert.deepStrictEqual(restoredPage.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(restoredPage._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>L·T', 'R>R·T', 'S>L·S', 'S>R·S'])
   restoredPage.onUnload()
   assert.strictEqual(resultRecordContext.getSession(sessionId), null,
@@ -968,7 +1070,7 @@ function testWiringResetInvalidatesPendingWork() {
   choose(page, 'output', 'stereo35')
   choose(page, 'input', 'tsMono')
   const { getWiringHitAreas } = require('../pages/audio-wiring/wiring-renderer')
-  const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
+  const areas = getWiringHitAreas(page._wiringModel, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
     { layout: 'solder-wiring', selectedId: '', showTitle: false })
   assert(areas.length)
   const linePoint = pointOnArea(areas[0])
@@ -997,7 +1099,9 @@ function testWiringResetInvalidatesPendingWork() {
   assert.strictEqual(page.data.face, 'solder')
   assert.strictEqual(page.data.showRestoredHint, false)
   assert.strictEqual(page.data.supported, false, 'reset should leave both interfaces unselected')
-  assert.strictEqual(page.data.model, null)
+  assert.strictEqual(page._wiringModel, null)
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(page.data, 'model'), false)
+  assert.strictEqual(page.data.unsupportedReason, '')
   assert.strictEqual(page.data.hasBothEndpoints, false)
   assert.strictEqual(page.data.wiringStatus, 'incomplete')
   const storedPreferences = runtime.storage.get('audioWiringPreferencesV1')
@@ -1022,7 +1126,7 @@ function testWiringResetInvalidatesPendingWork() {
   assert.strictEqual(reopenedPage.data.inputId, '', 'persisted reset should reopen with no input selected')
   assert.deepStrictEqual(reopenedPage.data.outputEndpoint, {},
     'persisted reset should reopen with the output card prompt instead of an unknown placeholder')
-  assert.strictEqual(reopenedPage.data.model, null)
+  assert.strictEqual(reopenedPage._wiringModel, null)
   choose(reopenedPage, 'input', 'xlrBalanced')
   assert.strictEqual(reopenedPage.data.outputId, '', 'selecting only an input must leave output unselected')
   assert.deepStrictEqual(reopenedPage.data.outputEndpoint, {},
@@ -1133,7 +1237,7 @@ function testFixedStereoRecordIdentityAndLegacyLookup() {
   choose(page, 'output', 'stereo35')
   choose(page, 'input', 'tsMono')
   assert.strictEqual(page.data.wiringStatus, 'ready')
-  assert.deepStrictEqual(page.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(page._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>L·T', 'R>R·T', 'S>L·S', 'S>R·S'])
   const current = page.getRecordPayload()
   assert.deepStrictEqual(current.preferences.selections, { sourceChannel: 'both' },
@@ -1570,9 +1674,9 @@ function testSupportedOptionsAndCopy(page, runtime) {
     const pair = output.id + '|' + input.id
     assert.strictEqual(page.data.wiringStatus, 'ready', pair)
     assert.strictEqual(page.data.supported, true, pair)
-    assert(page.data.model.connections.length > 0, pair + ' has a fixed wiring plan')
+    assert(page._wiringModel.connections.length > 0, pair + ' has a fixed wiring plan')
     assert.deepStrictEqual(page.data.selections, getFixedWiringSelections(output.id, input.id), pair)
-    assert.deepStrictEqual(page.data.model.requirements, [], pair + ' has no confirmation requirements')
+    assert.deepStrictEqual(page._wiringModel.requirements, [], pair + ' has no confirmation requirements')
     supportedCount += 1
   }))
   assert.strictEqual(supportedCount, 49, 'the visible 7 × 7 selector combinations are ready')
@@ -1585,11 +1689,11 @@ function testSupportedOptionsAndCopy(page, runtime) {
   assert.strictEqual(page.data.inputEndpoint.channelCount, 2,
     'a stereo output automatically selects two physical RCA inputs')
   assert(!page.data.outputSignalPortLabel.includes('LINE'))
-  assert(page.data.model.output.signalLabel.includes('L/R'))
+  assert(page._wiringModel.output.signalLabel.includes('L/R'))
   page.copyConnection()
-  assert.strictEqual(runtime.clipboard.at(-1), buildWiringText(page.data.model))
+  assert.strictEqual(runtime.clipboard.at(-1), buildWiringText(page._wiringModel))
 
-  const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
+  const areas = getWiringHitAreas(page._wiringModel, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
     { layout: 'solder-wiring', showTitle: false })
   assert(Array.isArray(areas[0].pathPoints) && areas[0].pathPoints.length >= 2,
     'Canvas exposes the complete physical wire path as its hit target')
@@ -1607,14 +1711,14 @@ function testFixedWiringRules(page, runtime) {
   assert.strictEqual(page.data.wiringStatus, 'ready')
   assert.strictEqual(page.data.supported, true)
   assert.deepStrictEqual(page.data.selections, { outputMode: 'coldReturn' })
-  assert.deepStrictEqual(page.data.model.connections.map((wire) => wire.fromPin + '>' + wire.toPin), ['2>T', '3>S', '1>S'])
+  assert.deepStrictEqual(page._wiringModel.connections.map((wire) => wire.fromPin + '>' + wire.toPin), ['2>T', '3>S', '1>S'])
   assert(page.data.criticalNotes.some((note) => note.includes('输入端汇接')))
   const staleColdOpen = getWiringModel('xlrBalanced', 'tsMono', { outputMode: 'coldOpen' })
   assert.strictEqual(staleColdOpen.status, 'ready')
   assert.deepStrictEqual(staleColdOpen.connections.map((wire) => wire.fromPin + '>' + wire.toPin), ['2>T', '3>S', '1>S'])
   assert.deepStrictEqual(staleColdOpen.requirements, [])
   page.copyConnection()
-  const coldReturnText = buildWiringText(page.data.model)
+  const coldReturnText = buildWiringText(page._wiringModel)
   assert.strictEqual(runtime.clipboard.at(-1), coldReturnText)
   assert.strictEqual(coldReturnText.split('\n').filter((line) => line.startsWith('- ')).length, 3)
 
@@ -1629,17 +1733,17 @@ function testFixedWiringRules(page, runtime) {
   assert.strictEqual(page.data.resultReportImagePath, '/tmp/cold-return.png')
   page.closeResultReportPreview(true)
 
-  const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
+  const areas = getWiringHitAreas(page._wiringModel, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
     { layout: 'solder-wiring', showTitle: false })
   const point = pointOnArea(areas[0])
   page.onDiagramTap({ detail: point })
   assert(page.data.selectedConnection)
 
-  const canvasConnection = page.data.model.connections[1]
-  const originalConnections = JSON.stringify(page.data.model.connections)
+  const canvasConnection = page._wiringModel.connections[1]
+  const originalConnections = JSON.stringify(page._wiringModel.connections)
   const writesBeforeCanvasSelection = getPreferenceWriteCount(runtime)
   const vibrationsBeforeCanvasSelection = runtime.vibrations
-  const canvasAreas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
+  const canvasAreas = getWiringHitAreas(page._wiringModel, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
     { layout: 'solder-wiring', selectedId: '', showTitle: false })
   const canvasArea = canvasAreas.find((area) => area.id === canvasConnection.id)
   assert(canvasArea, 'every visible connection has a Canvas hit target')
@@ -1656,13 +1760,13 @@ function testFixedWiringRules(page, runtime) {
     'Canvas wire selection and toggle keep the established light haptic feedback')
   assert.strictEqual(getPreferenceWriteCount(runtime), writesBeforeCanvasSelection,
     'wire selection does not change saved endpoint preferences')
-  assert.strictEqual(JSON.stringify(page.data.model.connections), originalConnections,
+  assert.strictEqual(JSON.stringify(page._wiringModel.connections), originalConnections,
     'wire selection preserves the fixed electrical mapping and connection order')
 
   choose(page, 'input', 'rcaMono')
   assert.strictEqual(page.data.wiringStatus, 'ready')
   assert.deepStrictEqual(page.data.selections, { outputMode: 'coldReturn' })
-  assert.strictEqual(page.data.model.connections.length, 3,
+  assert.strictEqual(page._wiringModel.connections.length, 3,
     'a balanced mono output uses one physical RCA input without a double-head selector option')
   assert.strictEqual(getWiringModel('xlrBalanced', 'rcaMono', { outputMode: 'coldOpen' }).status, 'ready',
     'stale cold-open values cannot alter the fixed route')
@@ -1696,8 +1800,8 @@ function testFixedWiringRules(page, runtime) {
   choose(page, 'input', 'tsMono')
   assert.strictEqual(page.data.wiringStatus, 'ready')
   assert.deepStrictEqual(page.data.selections, { sourceChannel: 'both' })
-  assert.deepStrictEqual(page.data.model.unconnectedPins, [])
-  assert.deepStrictEqual(page.data.model.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
+  assert.deepStrictEqual(page._wiringModel.unconnectedPins, [])
+  assert.deepStrictEqual(page._wiringModel.connections.map((wire) => `${wire.fromPin}>${wire.toPin}`),
     ['T>L·T', 'R>R·T', 'S>L·S', 'S>R·S'])
 
   choose(page, 'output', 'rcaMono')
@@ -1705,12 +1809,12 @@ function testFixedWiringRules(page, runtime) {
   assert.strictEqual(page.data.wiringStatus, 'ready')
   assert.strictEqual(page.data.inputId, 'tsMono', 'legacy dual-input option events resolve to the physical TS input')
   assert.deepStrictEqual(page.data.selections, {})
-  assert.strictEqual(page.data.model.connections.length, 2)
+  assert.strictEqual(page._wiringModel.connections.length, 2)
   choose(page, 'output', 'xlrBalanced')
   choose(page, 'input', 'rcaStereo')
   assert.strictEqual(page.data.inputId, 'rcaMono', 'legacy double-RCA events resolve to the physical RCA input')
   assert.deepStrictEqual(page.data.selections, { outputMode: 'coldReturn' })
-  assert.strictEqual(page.data.model.connections.length, 3)
+  assert.strictEqual(page._wiringModel.connections.length, 3)
   assert.strictEqual(runtime.storage.get('audioWiringPreferencesV1').inputId, 'rcaMono',
     'a deliberate legacy event writes the current canonical preference')
   choose(page, 'input', 'terminalBalanced')
@@ -1734,7 +1838,7 @@ function testFixedWiringRules(page, runtime) {
 function testScreenCanvasApiAndResize(page, runtime) {
   assert(runtime.screenDraws > 0, 'the 2D screen renderer should draw the initial diagram')
   const { getModelPhotoSpecs } = require('../pages/audio-wiring/wiring-photos')
-  const photoSpecs = getModelPhotoSpecs(page.data.model)
+  const photoSpecs = getModelPhotoSpecs(page._wiringModel)
   const photoSpecsByPath = new Map(photoSpecs.map((spec) => [spec.path, spec]))
   assert(runtime.screenPhotoDraws > 0, 'the default solder diagram draws its complete endpoint photos')
   assert((runtime.screenImages || []).every((args) => args.length === 5),
@@ -1822,7 +1926,7 @@ function testLegacyDualInputPreferenceAliases() {
     const expectedConnectionCount = ['stereo35', 'stereo635'].includes(output.id)
       ? 4
       : ['xlrBalanced', 'trsBalanced', 'terminalBalanced'].includes(output.id) ? 3 : 2
-    assert.strictEqual(page.data.model.connections.length, expectedConnectionCount,
+    assert.strictEqual(page._wiringModel.connections.length, expectedConnectionCount,
       `${output.id} restores ${legacyId} using the current single- or dual-head routing`)
     assert.strictEqual(page.data.inputEndpoint.channelCount === 2,
       ['stereo35', 'stereo635'].includes(output.id),
@@ -2386,13 +2490,13 @@ function testReportUsesCurrentView() {
   const { getReportHeight, getWiringHitAreas } = require('../pages/audio-wiring/wiring-renderer')
   const runtime = createRuntime()
   const page = createPage(runtime)
-  const areas = getWiringHitAreas(page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
+  const areas = getWiringHitAreas(page._wiringModel, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
     { layout: 'solder-wiring', selectedId: '', showTitle: false })
   assert(areas.length > 0)
   const point = pointOnArea(areas[0])
   page.onDiagramTap({ detail: point })
   assert.strictEqual(page.data.selectedId, areas[0].id)
-  const expectedHeight = getReportHeight(720, page.data.model, {
+  const expectedHeight = getReportHeight(720, page._wiringModel, {
     layout: 'solder-wiring', compact: true, viewMode: 'connectors', face: 'solder',
     selectedId: areas[0].id, theme: 'light',
     preferenceNotice: '默认示例，先核对实际两端接口。',
@@ -2405,12 +2509,12 @@ function testReportUsesCurrentView() {
   const exportedText = runtime.reportTexts.join('').replace(/\s/g, '')
   const normalizeReportText = (value) => String(value).replace(/\s/g, '')
   assert(exportedText.includes(normalizeReportText('接线参考 · 焊接端示意'))
-    && exportedText.includes(normalizeReportText(`输出端：${page.data.model.output.label}`))
-    && exportedText.includes(normalizeReportText(`输入端：${page.data.model.input.label}`)),
+    && exportedText.includes(normalizeReportText(`输出端：${page._wiringModel.output.label}`))
+    && exportedText.includes(normalizeReportText(`输入端：${page._wiringModel.input.label}`)),
   'the compact report names both endpoints and the unified solder diagram')
   assert(!exportedText.includes('适用说明') && !exportedText.includes('参考与适用边界'),
     'the compact report omits the long notes and sources sections')
-  page.data.model.criticalNotes.forEach((note) => assert(exportedText.includes(note),
+  page._wiringModel.criticalNotes.forEach((note) => assert(exportedText.includes(note),
     `the compact report retains critical note: ${note}`))
   assert(runtime.reportLineWidths.some((width) => width > 2.2), 'report diagram carries the selected connection highlight')
   assert(!runtime.reportTexts.some((value) => value.includes('接线对应') || value.includes('对应关系')),
@@ -2480,7 +2584,7 @@ function testModalAndLateInteractionCallbacks() {
 
   page.closeEndpointSelector(true)
   const areas = require('../pages/audio-wiring/wiring-renderer').getWiringHitAreas(
-    page.data.model, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
+    page._wiringModel, page.data.diagramCanvasWidth, page.data.diagramCanvasHeight,
     { layout: 'solder-wiring', showTitle: false },
   )
   const point = pointOnArea(areas[0])
@@ -2670,9 +2774,16 @@ function testLateReportImageInfoCannotRenderBehindSelector() {
 }
 
 async function run() {
+  const pageModulePath = process.env.AUDIO_WIRING_PAGE_SNAPSHOT_ROOT
+    ? path.join(path.resolve(process.env.AUDIO_WIRING_PAGE_SNAPSHOT_ROOT), 'pages/audio-wiring/index.js')
+    : require.resolve('../pages/audio-wiring/index')
+  require(pageModulePath)
+  if (process.env.AUDIO_WIRING_PERF_ONLY === '1') {
+    await runPagePerformanceProbe()
+    return
+  }
   await testScreenPhotoCacheRetriesAfterSynchronousSrcFailure()
   await testReportPhotoPathsAreNormalizedAndValidated()
-  require('../pages/audio-wiring/index')
   await testPhotoRotationCanvasForwarding()
   testWiringPreferencesAndFirstUse()
   testLegacyDualInputPreferenceAliases()

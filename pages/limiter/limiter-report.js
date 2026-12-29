@@ -580,8 +580,8 @@ function strokeRoundedRect(context, command) {
   context.stroke()
 }
 
-function drawResultReport(context, payload, height, theme = 'light') {
-  const model = buildReportModel(payload, context)
+function drawResultReport(context, payload, height, theme = 'light', preparedModel) {
+  const model = preparedModel || buildReportModel(payload, context)
   if (model.height > height) {
     throw new RangeError('结果图片高度与实际文字排版不匹配。')
   }
@@ -603,4 +603,4 @@ function drawResultReport(context, payload, height, theme = 'light') {
   })
 }
 
-module.exports = { calculateResultReportHeight, drawResultReport, restorePower }
+module.exports = { buildReportModel, calculateResultReportHeight, drawResultReport, restorePower }

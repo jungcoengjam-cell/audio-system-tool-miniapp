@@ -60,7 +60,7 @@
     <view wx:if="{{projectSaveError}}" class="form-error" role="alert">{{projectSaveError}}</view>
     <scroll-view wx:if="{{projectItems.length}}" class="project-list project-select-list" scroll-y enhanced show-scrollbar="{{projectItems.length > 1}}" aria-label="项目列表">
       <button wx:for="{{projectItems}}" wx:key="id" class="project-row project-select-row result-row {{projectTargetId === item.id ? 'project-row-selected' : ''}}" data-id="{{item.id}}" aria-pressed="{{projectTargetId === item.id}}" bindtap="chooseProject">
-        <view class="result-row-name"><view class="{{item.venueHint ? 'project-venue-title' : ''}}">{{item.name}}</view><view wx:if="{{item.venueHint}}" class="project-venue-hint">{{item.venueHint}}</view></view><text class="field-arrow">›</text>
+        <view class="result-row-name"><include src="../../templates/project-venue-name.wxml" /></view><text class="field-arrow">›</text>
       </button>
     </scroll-view>
     <text wx:if="{{projectItems.length > 1 && !projectKeyboardActive}}" class="project-select-hint">上下滑动查看更多</text>

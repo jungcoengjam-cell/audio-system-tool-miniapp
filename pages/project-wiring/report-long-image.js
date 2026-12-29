@@ -118,10 +118,6 @@ function setCanvasSize(pageContext, width, height) {
   })
 }
 
-function toArrayBuffer(bytes) {
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
-}
-
 function writeUint32(target, offset, value) {
   target[offset] = (value >>> 24) & 0xff
   target[offset + 1] = (value >>> 16) & 0xff
@@ -154,10 +150,10 @@ function pngHeader(width, height) {
   return header
 }
 
-function createDeflateWriter() {
+function createDeflateWriter(maxRawByteCount) {
   let bitValue = 0
   let bitCount = 0
-  let output = null
+  const output = new Uint8Array(Math.max(64, Math.ceil(((maxRawByteCount + 1) * 9) / 8) + 32))
   let outputOffset = 0
 
   const writeByte = (value) => {
@@ -192,10 +188,6 @@ function createDeflateWriter() {
   }
 
   return {
-    beginSegment(rawByteCount) {
-      output = new Uint8Array(Math.max(64, Math.ceil(((rawByteCount + 1) * 9) / 8) + 32))
-      outputOffset = 0
-    },
     beginBlock(finalBlock) {
       writeBits(finalBlock ? 1 : 0, 1)
       writeBits(1, 2) // BTYPE=01: fixed Huffman codes.
@@ -240,8 +232,7 @@ function createDeflateWriter() {
       }
     },
     takeSegmentBytes() {
-      const bytes = output.slice(0, outputOffset)
-      output = null
+      const bytes = output.subarray(0, outputOffset)
       outputOffset = 0
       return bytes
     },
@@ -274,14 +265,13 @@ function createAdler32() {
 }
 
 function createPngEncoder(width) {
-  const deflater = createDeflateWriter()
-  const adler = createAdler32()
   const row = new Uint8Array((width * 3) + 1)
+  const deflater = createDeflateWriter(row.length * LONG_IMAGE_SEGMENT_HEIGHT)
+  const adler = createAdler32()
   let started = false
 
   return {
     encodeSegment(rgba, segmentHeight, finalSegment) {
-      deflater.beginSegment(row.length * segmentHeight)
       deflater.beginBlock(finalSegment)
       for (let y = 0; y < segmentHeight; y += 1) {
         row[0] = 1 // PNG Sub filter.
@@ -417,7 +407,7 @@ async function longImage(options, width, height, fileSystem) {
     path = uniqueFilePath(wxApi.env.USER_DATA_PATH)
     const encoder = createPngEncoder(width)
     writeStarted = true
-    await callApi(fileSystem, 'writeFile', { filePath: path, data: toArrayBuffer(pngHeader(width, height)) })
+    await callApi(fileSystem, 'writeFile', { filePath: path, data: pngHeader(width, height).buffer })
     ensureCurrent(isCurrent)
 
     for (let top = 0; top < height; top += LONG_IMAGE_SEGMENT_HEIGHT) {
@@ -435,13 +425,13 @@ async function longImage(options, width, height, fileSystem) {
       const rgba = normalizePixelData(image, width, segmentHeight)
       if (!rgba || rgba.length !== width * segmentHeight * 4) throw new Error('画布像素数据长度无效')
       const idat = encoder.encodeSegment(rgba, segmentHeight, top + segmentHeight === height)
-      await callApi(fileSystem, 'appendFile', { filePath: path, data: toArrayBuffer(idat) })
+      await callApi(fileSystem, 'appendFile', { filePath: path, data: idat.buffer })
       ensureCurrent(isCurrent)
     }
 
     await callApi(fileSystem, 'appendFile', {
       filePath: path,
-      data: toArrayBuffer(pngChunk('IEND', new Uint8Array(0))),
+      data: pngChunk('IEND', new Uint8Array(0)).buffer,
     })
     ensureCurrent(isCurrent)
 
