@@ -29,10 +29,15 @@ Page({
     const visibility = readToolVisibility()
     const hidden = new Set(visibility.ok ? visibility.hiddenIds : [])
     const basisTools = getBasisTools().filter(tool => !hidden.has(tool.id))
+    const visibilityError = visibility.ok ? '' : visibility.error
+    const currentTools = this.data.basisTools
+    if (this.data.visibilityReady && visibilityError === this.data.visibilityError
+      && basisTools.length === currentTools.length
+      && basisTools.every((tool, index) => tool.id === currentTools[index].id)) return
     this.setData({
       basisTools,
       basisGroups: groupBasisTools(basisTools),
-      visibilityError: visibility.ok ? '' : visibility.error,
+      visibilityError,
       visibilityReady: true,
     })
   },

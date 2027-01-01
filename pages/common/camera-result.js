@@ -5,22 +5,27 @@ function formatNumber(value) {
   return Number(value).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')
 }
 
-function buildCalculationProcess(result) {
+function buildCalculationProcess(result, previousPlaneText = false) {
   const presentation = result.presentation || {}
   const presentedDistanceMeters = getPresentedMinimumDistanceMeters(result)
   const presentedDistanceText = presentation.distanceText || `${presentedDistanceMeters} m`
   const presentedHeightText = presentation.heightText || String(result.cameraHeightMeters)
   const presentedPitchLabel = presentation.pitchLabel || result.aimText || '未校核'
   if (result.framingVersion === 2) {
+    const plane = result.sceneMode === 'plane' && !previousPlaneText
+      && presentation.statusKind !== 'legacy-snapshot'
     return {
       rows: [
-        { title: '确定真实目标边界', formula: '场地纵深保持输入值，投影目标各角点到相机取景截面',
+        { title: '确定真实目标边界', formula: plane
+          ? '目标平面边界保持输入值，投影目标各角点到相机取景截面'
+          : '场地纵深保持输入值，投影目标各角点到相机取景截面',
           substitution: `宽 ${result.widthMeters} m，${result.sceneMode === 'ground' ? `纵深 ${result.depthMeters} m` : `高 ${result.heightMeters} m`}`,
           value: '使用镜头中心与俯仰基底' },
         { title: '加入取景余量', formula: '投影包络总宽、总高分别 × (1 + 余量)，两侧均分',
           substitution: `1 + ${result.marginPercent}%`, value: `每侧 ${result.marginPercent / 2}%` },
-        { title: '求解前沿退距', formula: result.horizontalOnly ? '扩张后的水平投影包络不超过镜头水平视场角'
-          : '扩张后的水平、垂直投影包络同时位于镜头视场角内',
+        { title: plane ? '求解目标面水平距离' : '求解前沿退距',
+          formula: result.horizontalOnly ? '扩张后的水平投影包络不超过镜头水平视场角'
+            : '扩张后的水平、垂直投影包络同时位于镜头视场角内',
           substitution: (presentation.statusKind === 'legacy-snapshot' ? '' : `镜头高 ${presentedHeightText} m，${presentedPitchLabel}；`)
             + `水平 ${result.horizontalFov}°${result.horizontalOnly ? '；垂直未校核' : `，垂直 ${result.verticalFov}°`}`,
           value: presentedDistanceText },
@@ -214,13 +219,16 @@ function decorateCameraResult(result, camera, fov, { viewIndex, sceneMode, heigh
   result.calculationVisual = calculationProcess.visual
 }
 
-function buildCameraResultText(result) {
+function buildCameraResultText(result, { legacyPlaneCalculationText = false } = {}) {
   const presentation = result.presentation || {}
   const legacy = presentation.statusKind === 'legacy-snapshot'
   const presentedDistanceMeters = result.presentedMinimumDistanceMeters ?? getPresentedMinimumDistanceMeters(result)
   const presentedDistanceText = presentation.distanceText || `${presentedDistanceMeters} m`
   const presentedHeightText = presentation.heightDisplayText || `${result.cameraHeightMeters} m`
   const presentedAimText = presentation.aimValue || result.aimValue || result.aimText || '未校核'
+  const calculationRows = legacyPlaneCalculationText
+    ? buildCalculationProcess(result, true).rows
+    : result.calculationRows
   const sceneRows = result.sceneMode === 'ground'
     ? [
       `拍摄区域：宽 ${result.widthMeters} m × 纵深 ${result.depthMeters} m；人物最高 ${result.subjectHeightMeters} m`,
@@ -251,7 +259,7 @@ function buildCameraResultText(result) {
     `目标最低所需视场角：水平 ${result.requiredHorizontalFov}°${result.horizontalOnly ? '｜垂直未校核' : `｜垂直 ${result.requiredVerticalFov}°`}`,
     `距离判定：${result.distanceConstraintText}`,
     '计算过程：',
-    ...result.calculationRows.map((row, index) => `${index + 1}. ${row.title}：${row.formula}；代入 ${row.substitution}；结果 ${row.value}`),
+    ...calculationRows.map((row, index) => `${index + 1}. ${row.title}：${row.formula}；代入 ${row.substitution}；结果 ${row.value}`),
     `计算结论：${result.calculationConclusion}`,
     ...(legacy ? [] : [`展示状态：${presentation.statusText || result.presentationStatusText || '未校核'}`]),
     `资料来源：${result.sourceText}`,

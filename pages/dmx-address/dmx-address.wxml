@@ -1,7 +1,7 @@
 <view class="page-root" style="--home-nav:{{navigationHeight}}px;--overlay-safe-top:{{overlaySafeTop}}px;--overlay-safe-bottom:{{overlaySafeBottom}}px;--overlay-max-height:{{overlayMaxHeight}}px;--overlay-center-top:{{overlayCenterTop}}px;--overlay-search-max-height:{{overlaySearchMaxHeight}}px;--overlay-search-sheet-height:{{overlaySearchSheetHeight}}px;--overlay-pending-max-height:{{overlayPendingMaxHeight}}px;--overlay-add-max-height:{{overlayAddMaxHeight}}px;--overlay-save-max-height:{{overlaySaveMaxHeight}}px;--overlay-guide-height:{{overlayGuideHeight}}px;--overlay-report-height:{{overlayReportHeight}}px;--overlay-save-list-max-height:{{overlaySaveListMaxHeight}}px">
 <view class="home-stage {{floatingVisible && !floatingClosing ? 'home-stage-behind' : ''}}" aria-hidden="{{floatingVisible}}">
 <view class="page-header" style="height:{{navigationHeight}}px;padding-top:{{statusBarHeight}}px">
-<view class="header-back" style="top:{{shareTop}}px" bindtap="onHeaderBack" aria-label="返回">‹</view>
+<view class="header-back" style="top:{{shareTop}}px" bindtap="onHeaderBack" role="button" aria-label="返回">‹</view>
 <view class="page-title" style="top:{{shareTop}}px">灯具编址</view>
 </view>
 <view class="overview">
@@ -34,14 +34,16 @@
 <view id="fixture-card-{{groupIndex}}" class="fixture-card {{restoredGroupId == group._lightingGroupId ? 'fixture-card-restored' : ''}} {{floatingVisible && floatingGroup.groupIndex == groupIndex ? 'fixture-card-hidden' : ''}} {{selecting ? (pickedGroups[group._lightingGroupId] ? 'picked' : 'selecting') : ''}}" data-index="{{groupIndex}}" style="--group-color:{{group.color}};--group-tint:{{group.chipTint}}" bindtap="openFloatingCard" role="button" aria-pressed="{{pickedGroups[group._lightingGroupId]}}" aria-label="{{group.numberText + ' ' + group.primaryName + ' ' + (group.modelName || '') + '，已核对 ' + group.checkedCount + '/' + group.fixtureCountValue}}" hover-class="fixture-card-pressed" hover-start-time="0" hover-stay-time="100">
 <view class="tile-stats">
 <view class="group-number"><view class="group-dot"/>{{group.numberText}}</view>
-<text><text wx:if="{{group.fixtureCountValue < 100 && windowWidth > 350}}">已核 </text>{{group.checkedCount}}/{{group.fixtureCountValue}}</text>
+<text class="tile-check-count"><text>已核 </text>{{group.checkedCount}}/{{group.fixtureCountValue}}</text>
 </view>
+<view class="fixture-card-art">
 <view class="fixture-thumb"><image class="fixture-sprite" src="{{group.spriteSrc}}" style="transform:translateX({{group.spriteOffset}})"/></view>
+<view wx:if="{{selecting}}" class="pick-mark" aria-hidden="true">{{pickedGroups[group._lightingGroupId] ? '✓' : ''}}</view>
+</view>
 <view class="tile-name">{{group.primaryName}}</view>
 <view class="tile-model">{{group.modelName || '历史灯具'}}</view>
 <view wx:for="{{group.rangeLines}}" wx:key="*this" class="tile-range">{{item}}</view>
 <view wx:if="{{!group.rangeLines.length}}" class="tile-model">地址待计算</view>
-<view wx:if="{{selecting}}" class="pick-mark">{{pickedGroups[group._lightingGroupId] ? '✓' : ''}}</view>
 </view>
 </view>
 <view wx:if="{{!groupCards.length}}" class="empty-state">从灯具库选择型号，开始编址。</view>
@@ -79,7 +81,7 @@
 
 <view wx:if="{{fixtureSearchOpen || fixtureBatchOpen}}" class="fixture-search-overlay main-modal-backdrop {{fixturePickerClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCloseFixturePicker"/>
 <view wx:if="{{fixtureSearchOpen || fixtureBatchOpen}}" class="fixture-search-sheet main-modal-bottom-sheet device-picker-scope {{fixturePickerClosing ? 'main-modal-card-closing' : ''}}">
-<view class="sheet-title-row device-picker-header"><text class="device-picker-title">{{fixtureBatchOpen ? '批量添加灯组' : (fixtureSearchGroupIndex < 0 ? '添加灯组' : '选择灯具型号')}}</text><view class="sheet-dismiss device-picker-dismiss" bindtap="onUserCloseFixturePicker">完成</view></view>
+<view class="sheet-title-row device-picker-header"><text class="device-picker-title">{{fixtureBatchOpen ? '批量添加灯组' : (fixtureSearchGroupIndex < 0 ? '添加灯组' : '选择灯具型号')}}</text><view class="sheet-dismiss device-picker-dismiss" bindtap="onUserCloseFixturePicker" role="button">完成</view></view>
 <view class="fixture-search-box device-picker-search-control"><text class="search-glyph">⌕</text><input class="device-picker-search-input" data-gesture-ignore="true" value="{{fixtureSearchKeyword}}" placeholder="搜索名称或型号" confirm-type="search" bindinput="onFixtureSearchInput" bindconfirm="flushFixtureSearch"/><view wx:if="{{fixtureSearchKeyword}}" class="search-clear" bindtap="clearFixtureSearch">清除</view></view>
 <scroll-view class="fixture-category-scroll device-picker-category-scroll" scroll-x enhanced show-scrollbar="{{false}}"><view class="fixture-category-list"><view wx:for="{{fixtureSearchCategories}}" wx:key="label" class="fixture-category device-picker-category {{fixtureSearchCategory == item.label ? 'fixture-category-active device-picker-category-active' : ''}}" data-category="{{item.label}}" bindtap="selectFixtureCategory">{{item.label}}<text>{{item.count}}</text></view></view></scroll-view>
 <view class="fixture-search-count device-picker-count">已展示 {{fixtureSearchResults.length}} / {{fixtureSearchTotal}} 款灯具<text wx:if="{{fixtureBatchOpen}}"> · 已选 {{batchSelectedItems.length}} 款 / {{batchSelectedTotal}} 台</text></view>
@@ -94,7 +96,7 @@
 
 <view wx:if="{{pendingChange}}" class="pending-overlay main-modal-backdrop {{pendingChangeClosing ? 'main-modal-closing' : ''}}" bindtap="onUserCancelPendingChange"/>
 <view wx:if="{{pendingChange && pendingChange.kind != 'add'}}" class="pending-sheet main-modal-bottom-sheet {{pendingChange.kind == 'delete' ? 'pending-sheet-delete' : ''}} {{pendingChangeClosing ? 'main-modal-card-closing' : ''}}">
-<view class="sheet-title-row"><text>{{pendingChange.title}}</text><view wx:if="{{pendingChange.kind != 'delete'}}" class="sheet-dismiss" bindtap="onUserCancelPendingChange">取消</view></view>
+<view class="sheet-title-row"><text>{{pendingChange.title}}</text><view wx:if="{{pendingChange.kind != 'delete'}}" class="sheet-dismiss" bindtap="onUserCancelPendingChange" role="button">取消</view></view>
 <scroll-view class="pending-content-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <block wx:if="{{pendingChange.kind == 'delete'}}">
 <view class="pd-card" style="--group-color:{{pendingChange.deletePreview.color}};--group-tint:{{pendingChange.deletePreview.chipTint}}">

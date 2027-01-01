@@ -4,10 +4,9 @@ const assert = require('node:assert/strict')
 const Module = require('node:module')
 
 const recordsPath = require.resolve('../utils/records')
-const wiringPath = require.resolve('../utils/project-wiring')
 const metadataPath = require.resolve('../utils/record-modules')
 const registryPath = require.resolve('../utils/tool-registry')
-const storageModules = new Set([recordsPath, wiringPath])
+const storageModules = new Set([recordsPath])
 for (const file of [...storageModules, metadataPath, registryPath]) {
   assert.equal(require.cache[file], undefined, 'This boundary check must start with a cold module cache')
 }
@@ -45,6 +44,8 @@ const metadata = require(metadataPath)
 const records = require(recordsPath)
 assert.strictEqual(records.MODULES, metadata.MODULES, 'Existing records consumers must receive the same metadata objects')
 assert.strictEqual(records.getModuleMetadata, metadata.getModuleMetadata, 'The legacy records lookup must remain the same API')
+assert.equal(records.getProjectWiring, undefined, 'Retired project wiring reads must not remain in the records API')
+assert.equal(records.saveProjectWiring, undefined, 'Retired project wiring writes must not remain in the records API')
 for (const [key, value] of Object.entries(metadata.MODULES)) {
   assert.strictEqual(records.getModuleMetadata(key), value)
   const tool = registry.getTool(key)
@@ -57,4 +58,4 @@ for (const key of ['__unknown__', 'constructor', 'toString', '__proto__']) {
   assert.equal(records.getModuleMetadata(key), undefined, 'Unknown and inherited keys must not become record modules')
 }
 
-console.log('record-module-boundary: storage-free tool catalog, shared metadata identity and legacy lookup passed')
+console.log('record-module-boundary: storage-free catalog, shared metadata and retired wiring API checks passed')

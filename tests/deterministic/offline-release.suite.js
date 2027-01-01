@@ -61,12 +61,11 @@ module.exports = function register({ test, assert }) {
     }
   }, { classification: 'implementation bug', basis: 'Every effective shipped JS and JSON file is scanned for prohibited imports and executable runtime network calls; source URLs used as metadata are allowed.' })
 
-  test('existing release checks include audio and project wiring coverage', () => {
+  test('release checks include audio coverage and explicit project wiring retirement', () => {
     const source = fs.readFileSync(path.join(root, 'tests/release-check.js'), 'utf8')
     for (const filename of [
       'audio-wiring-model-test.js', 'audio-wiring-page-test.js', 'audio-wiring-renderer-test.js',
-      'project-wiring-model-test.js', 'project-wiring-storage-test.js', 'project-wiring-page-test.js',
-      'project-wiring-report-test.js', 'project-wiring-entry-test.js',
+      'project-wiring-retirement.cjs', 'project-wiring-entry-test.js',
     ]) assert(source.includes(filename), 'release-check.js is missing ' + filename)
-  }, { classification: 'implementation bug', basis: 'The legacy release run must retain established audio-wiring and project-wiring coverage.' })
+  }, { classification: 'implementation bug', basis: 'The release run must retain established audio-wiring coverage and verify retired project wiring routes, files, and entry points.' })
 }

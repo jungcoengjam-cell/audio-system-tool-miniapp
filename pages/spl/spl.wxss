@@ -19,12 +19,13 @@
 .result-label{margin-bottom:4px;font-size:16px;font-weight:600;line-height:1.4;color:var(--theme-text)}
 .result-subtitle{color:var(--theme-text-secondary);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
 .spl-summary{color:var(--theme-text);font-size:15px;line-height:22px}
-.spl-primary{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;margin-bottom:18px}
+.spl-primary{display:flex;align-items:baseline;justify-content:flex-start;flex-wrap:wrap;gap:4px 12px;margin-bottom:12px}
 .spl-value{color:var(--theme-accent-text);font-size:44px;font-weight:600;letter-spacing:-1px;line-height:52px;white-space:nowrap}
 .spl-unit{margin-left:7px;color:var(--theme-text-secondary);font-size:16px;line-height:22px;font-weight:400;letter-spacing:0}
-.spl-distance{display:flex;gap:9px;align-items:center;margin-left:auto;font-size:17px;font-weight:600;color:var(--theme-accent-text);overflow-wrap:anywhere}
+.spl-distance{display:flex;gap:6px;align-items:center;font-size:15px;font-weight:600;color:var(--theme-accent-text);overflow-wrap:anywhere}
+.plot-caption{color:var(--theme-text-secondary);font-size:12px;line-height:1.35}
 .plot-key-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--theme-accent-text);box-shadow:0 0 0 3px rgba(0,122,255,.12)}
-.plot-range{font-size:13px;color:var(--theme-text-secondary);margin:-10px 0 14px}
+.plot-range{font-size:12px;color:var(--theme-text-secondary);line-height:1.35}
 
 /* 1–20 m 线性横轴，曲线与标记共用 66px 高的对数纵轴。 */
 .plot-frame{height:129px;box-sizing:border-box;padding:24px 18px 0}
@@ -201,7 +202,7 @@
 @media(max-width:350px){
   .spl-metrics,.spl-references{font-size:14px;column-gap:3px}
   .spl-metrics{grid-template-columns:auto auto auto}
-  .spl-distance{font-size:16px}
+  .spl-distance{font-size:14px}
   .note-line{font-size:13px}
 }
 @media(max-height:560px){

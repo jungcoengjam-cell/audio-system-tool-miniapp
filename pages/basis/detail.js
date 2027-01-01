@@ -1,7 +1,6 @@
 'use strict'
 
 const { getBasisTool } = require('../../utils/tool-registry')
-const { vibrate } = require('../../utils/haptics')
 const { buildBasisPresentation } = require('./presentation')
 
 const { navigateToolLink } = require('../common/tool-links')
@@ -9,9 +8,8 @@ const { navigateToolLink } = require('../common/tool-links')
 Page({
   data: {
     basisTool: null,
-    presentation: null,
+    article: null,
     notFound: false,
-    activeTab: 'quick',
     figureSrc: '',
     figureUsingFallback: false,
     figureImageFailed: false,
@@ -26,9 +24,8 @@ Page({
     if (!basisTool) {
       this.setData({
         basisTool: null,
-        presentation: null,
+        article: null,
         notFound: true,
-        activeTab: 'quick',
         figureSrc: '',
         figureUsingFallback: false,
         figureImageFailed: false,
@@ -39,11 +36,16 @@ Page({
     }
     const presentation = buildBasisPresentation(basisTool)
     this.setData({
-      basisTool,
-      presentation,
+      basisTool: {
+        id: basisTool.id,
+        title: basisTool.title,
+        category: basisTool.category,
+        icon: basisTool.icon,
+        path: basisTool.path,
+      },
+      article: presentation.article,
       notFound: false,
-      activeTab: 'quick',
-      figureSrc: presentation.figure ? presentation.figure.src : '',
+      figureSrc: presentation.article.figure ? presentation.article.figure.src : '',
       figureUsingFallback: false,
       figureImageFailed: false,
       figureZoomOpen: false,
@@ -59,21 +61,9 @@ Page({
     if (this.data.figureZoomOpen) this.closeFigureZoom()
   },
 
-  selectReadingTab(event) {
-    const tab = String(event.currentTarget.dataset.readingTab || '')
-    if (!['quick', 'figure', 'full'].includes(tab) || tab === this.data.activeTab) return
-    this.invalidateFigureZoomMeasurement()
-    this.setData({
-      activeTab: tab,
-      figureZoomOpen: false,
-      figureZoomFrame: null,
-    })
-    vibrate('light')
-  },
-
   onFigureImageError(event) {
     const imageSrc = String(event.currentTarget.dataset.imageSrc || '')
-    const figure = this.data.presentation && this.data.presentation.figure
+    const figure = this.data.article && this.data.article.figure
     if (!figure || !imageSrc || imageSrc !== this.data.figureSrc) return
 
     if (!this.data.figureUsingFallback && figure.fallbackSrc) {
@@ -90,7 +80,7 @@ Page({
   },
 
   retryFigureImage() {
-    const figure = this.data.presentation && this.data.presentation.figure
+    const figure = this.data.article && this.data.article.figure
     if (!figure) return
     this.setData({
       figureSrc: figure.src,
@@ -100,7 +90,7 @@ Page({
   },
 
   openFigureZoom() {
-    if (!this.data.presentation || !this.data.presentation.figure) return
+    if (!this.data.article || !this.data.article.figure) return
     if (this.data.figureImageFailed) {
       if (typeof wx.showToast === 'function') wx.showToast({ title: '图示暂不可查看，可重新加载', icon: 'none' })
       return

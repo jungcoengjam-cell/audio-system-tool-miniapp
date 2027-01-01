@@ -391,24 +391,15 @@ const invalidEmpty = makeEmptyEntry(-1)
 const invalid = read(projectId, { [projectId]: invalidEmpty })
 assert.equal(invalid.ok, false, 'empty content must not suppress invalid-entry checks')
 
-const project = { id: projectId, name: '单线路项目', venueName: '', projectDate: '', engineer: '' }
-const schedule = {
-  version: 1,
-  revision: 2,
-  nextNumber: 2,
-  devices: [],
-  lines: [{
-    id: 'line-1',
-    code: 'L1',
-    fromDevice: '调光台',
-    toDevice: '调光柜',
-    spec: 'DMX512',
-    lengthText: '12',
-  }],
+const project = {
+  id: projectId, name: '仅有历史布线的项目', venueName: '', projectDate: '', engineer: '',
+  wiringSchedule: {
+    version: 1, revision: 2, nextNumber: 2, devices: [],
+    lines: [{ id: 'line-1', code: 'L1', fromDevice: '调光台', toDevice: '调光柜', spec: 'DMX512', lengthText: '12' }],
+  },
 }
 const recordsApi = {
   getWorkspaceSnapshot: () => ({ ok: true, projects: [project], records: [] }),
-  getProjectWiring: () => ({ ok: true, schedule }),
   getProjectRecordView: (record) => record,
 }
 const emptyWorkspaceContexts = { [projectId]: makeEmptyEntry(12, { positionsById: {} }) }
@@ -430,26 +421,13 @@ const emptyWorkspaceSource = loadWithContexts(emptyWorkspaceContexts)
 assert.equal(noLightingSource.ok, true, noLightingSource.error)
 assert.equal(emptyWorkspaceSource.ok, true, emptyWorkspaceSource.error)
 assert.equal(emptyWorkspaceSource.lighting, null)
+assert.equal(Object.hasOwn(noLightingSource.project, 'wiringSchedule'), false,
+  'legacy project wiring is outside the report source contract')
+assert.deepEqual(reportSections(noLightingSource.lighting), [])
+assert.deepEqual(getProjectReportSections(noLightingSource), [],
+  'a project containing only a legacy wiring schedule has no report candidates')
+assert.equal(buildReportPayload(noLightingSource, ['line:line-1']), null,
+  'an old wiring-only project cannot produce a report body')
 assert.equal(JSON.stringify(emptyWorkspaceContexts), contextBeforeRead, 'report loading must not mutate lighting storage')
 
-const selectedIds = ['line:line-1', `lighting:${projectId}`]
-const baselinePayload = buildReportPayload(noLightingSource, selectedIds)
-const emptyWorkspacePayload = buildReportPayload(emptyWorkspaceSource, selectedIds)
-assert.deepEqual(emptyWorkspacePayload.selectedItems, baselinePayload.selectedItems,
-  'a stale lighting candidate id must not add an item to a line-only report')
-assert.deepEqual(emptyWorkspacePayload.selectedTypes, baselinePayload.selectedTypes)
-assert.equal(emptyWorkspacePayload.pages.length, baselinePayload.pages.length,
-  'an empty lighting workspace must not add report pages')
-function pagesWithoutGenerationTimestamp(pages) {
-  const stablePages = JSON.parse(JSON.stringify(pages))
-  stablePages.forEach((page) => {
-    if (page.header) delete page.header.generatedAt
-  })
-  return stablePages
-}
-assert.deepEqual(pagesWithoutGenerationTimestamp(emptyWorkspacePayload.pages),
-  pagesWithoutGenerationTimestamp(baselinePayload.pages),
-  'an empty lighting workspace must not change report page content, size, or order')
-assert.deepEqual(emptyWorkspacePayload.selectedIds, ['line:line-1'])
-
-console.log('Project lighting report regression passed (placement labels, addresses, diagram snapshot, invalid positions, storage immutability, selection, and project isolation).')
+console.log('Project lighting report regression passed (lighting placement, snapshots, storage immutability, and empty legacy wiring-only reports).')

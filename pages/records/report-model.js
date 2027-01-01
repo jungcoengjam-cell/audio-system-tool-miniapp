@@ -6,7 +6,6 @@ const REPORT_CONTENT_WIDTH = REPORT_WIDTH - (REPORT_MARGIN_X * 2)
 const LIGHTING_WORKSPACE_KEY = 'audioTool.dmxLightingWorkspace.v2'
 const LIGHTING_ENVELOPE_VERSION = 1
 const LIGHTING_SCHEME_VERSION = 2
-const { buildWiringDevices, deviceIdentityKey, endpointKey } = require('../common/wiring-display')
 
 const isObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key)
@@ -16,7 +15,7 @@ const {
   flattenEntries,
   formatPreferenceRows,
   formatValue,
-} = require('../../utils/report-preferences')
+} = require('./report-preferences')
 
 const PREFERENCE_VALUE_LABELS_BY_MODULE = Object.freeze({
   spl: Object.freeze({
@@ -48,23 +47,6 @@ const PREFERENCE_VALUE_LABELS_BY_MODULE = Object.freeze({
     }),
     pitch: Object.freeze({ recommended: '系统推荐' }),
   }),
-})
-
-const LINE_LABELS = Object.freeze({
-  buildType: { finished: '成品线', bulk: '散线制作' },
-  cableType: { balanced: '平衡音频线', unbalanced: '非平衡音频线', speaker: '扬声器线', custom: '自定义线材' },
-  connector: {
-    xlrFemale: 'XLR 母头', xlrMale: 'XLR 公头', trs635: '6.35 mm TRS', ts635: '6.35 mm TS',
-    trs35: '3.5 mm TRS', rcaMale: 'RCA 公头', rcaFemale: 'RCA 母头', speakon2: 'Speakon NL2',
-    speakon4: 'Speakon NL4', terminal: '接线端子', bareWire: '裸线 / 压接端', custom: '自定义接头',
-  },
-  status: { pending: '待施工', connected: '已连接', checked: '已核对' },
-})
-
-const TYPE_LABELS = Object.freeze({
-  calculation: '计算记录',
-  wiring: '线路',
-  lighting: '灯位方案',
 })
 
 function clone(value) {
@@ -183,23 +165,26 @@ function loadProjectReportSource(projectId, dependencies = {}) {
   const records = snapshot.records
     .filter((record) => Array.isArray(record.projectIds) && record.projectIds.includes(projectId))
     .map((record) => recordsApi.getProjectRecordView(record, projectId))
-  let wiring
-  try {
-    wiring = recordsApi.getProjectWiring(projectId)
-  } catch (error) {
-    return { ok: false, error: '项目线路读取失败，请重试。' }
-  }
-  if (!wiring?.ok || !wiring.schedule || !Array.isArray(wiring.schedule.lines)) {
-    return { ok: false, error: wiring?.error || '项目线路读取失败，请重试。' }
-  }
   const lightingResult = readLightingProjectContext(projectId, dependencies.lightingOptions || {})
-  if (!lightingResult.ok) return { ok: false, error: lightingResult.error }
+  const reportProject = clone({
+    id: project.id,
+    name: project.name,
+    venueName: project.venueName,
+    projectDate: project.projectDate,
+    engineer: project.engineer,
+    roomLengthText: project.roomLengthText,
+    roomWidthText: project.roomWidthText,
+    roomHeightText: project.roomHeightText,
+    standardClassKey: project.standardClassKey,
+    gradeKey: project.gradeKey,
+    notes: project.notes,
+  })
   return {
     ok: true,
-    project: clone(project),
+    project: reportProject,
     records: records.map(clone),
-    schedule: clone(wiring.schedule),
-    lighting: lightingResult.lighting,
+    lighting: lightingResult.ok ? lightingResult.lighting : null,
+    lightingError: lightingResult.ok ? '' : lightingResult.error,
   }
 }
 
@@ -215,30 +200,6 @@ function getProjectReportSections(source) {
     record,
   }))
   if (calculations.length) sections.push({ key: 'calculation', title: '计算记录', items: calculations })
-
-  const scheduleLines = source.schedule.lines || []
-  const { deviceMap } = buildWiringDevices(source.schedule.devices || [], scheduleLines)
-  const lines = scheduleLines.map((line) => {
-    const fromDevice = deviceMap.get(deviceIdentityKey(line, 'from'))
-    const toDevice = deviceMap.get(deviceIdentityKey(line, 'to'))
-    const fromDeviceName = fromDevice?.choiceLabel || line.fromDevice || ''
-    const toDeviceName = toDevice?.choiceLabel || line.toDevice || ''
-    const route = wiringRouteLabel(line, fromDevice?.name, toDevice?.name)
-    return {
-      id: `line:${line.id}`,
-      stableId: line.id,
-      type: 'wiring',
-      statusText: mapLineValue(line.status, LINE_LABELS.status),
-      title: [line.code || '线路', route].filter(Boolean).join(' · '),
-      subtitle: `${line.spec || '规格待确认'} · ${line.lengthText ? `${line.lengthText} m` : '长度待确认'}`,
-      line,
-      fromDeviceName,
-      toDeviceName,
-      fromDeviceModelName: fromDevice?.model || fromDevice?.modelName || fromDevice?.modelText || line.fromDeviceModel || '',
-      toDeviceModelName: toDevice?.model || toDevice?.modelName || toDevice?.modelText || line.toDeviceModel || '',
-    }
-  })
-  if (lines.length) sections.push({ key: 'wiring', title: '线路', items: lines })
 
   if (source.lighting) {
     sections.push({
@@ -263,8 +224,8 @@ function getReportSourceFingerprint(source) {
   return JSON.stringify({
     project: source.project,
     records,
-    schedule: source.schedule,
     lighting: source.lighting,
+    lightingError: source.lightingError || '',
   })
 }
 
@@ -302,10 +263,6 @@ function formatCalculationPreferenceValue(module, key, value) {
   const valueLabels = PREFERENCE_VALUE_LABELS_BY_MODULE[module]?.[key]
   if (valueLabels && own(valueLabels, String(value))) return valueLabels[String(value)]
   return formatValue(value)
-}
-
-function mapLineValue(value, labelSet) {
-  return labelSet[value] || (value ? String(value) : '未填写')
 }
 
 function linesForCalculation(record) {
@@ -348,225 +305,6 @@ function linesForCalculation(record) {
     }
   }
   return lines
-}
-
-function wiringEndpointLabel(line, side, deviceName) {
-  const location = line[side + 'Location']
-  const device = deviceName || line[side + 'Device']
-  return [location, device].map((value) => value === null || value === undefined ? '' : String(value).trim())
-    .filter(Boolean).join(' / ')
-}
-
-function wiringRouteLabel(line, fromDeviceName, toDeviceName) {
-  const from = wiringEndpointLabel(line, 'from', fromDeviceName)
-  const to = wiringEndpointLabel(line, 'to', toDeviceName)
-  if (from && to) return from + ' → ' + to
-  return from || to
-}
-
-// Selection and both printed tables use the same directional device identities.
-function groupReportWiring(items) {
-  const groups = new Map()
-  for (const item of items) {
-    const { line, fromDeviceModelName, toDeviceModelName } = item
-    const key = JSON.stringify([endpointKey(line, 'from'), endpointKey(line, 'to'), fromDeviceModelName, toDeviceModelName])
-    if (!groups.has(key)) {
-      const from = wiringEndpointRoute(item, 'from')
-      const to = wiringEndpointRoute(item, 'to')
-      const title = from || to ? `${from || '来源'} → ${to || '去向'}` : '未指定设备'
-      groups.set(key, { id: item.id, title, spec: line.spec || '', items: [] })
-    }
-    const group = groups.get(key)
-    if (group.spec !== line.spec) group.spec = ''
-    group.items.push(item)
-  }
-  return [...groups.values()]
-}
-
-function wiringEndpointRoute(item, side, port) {
-  const device = wiringEndpointLabel(item.line, side, item[side + 'DeviceName'])
-  const model = item[side + 'DeviceModelName']
-  const endpoint = [device, model && `型号 ${model}`].filter(Boolean).join(' / ')
-  return [endpoint, port].filter(Boolean).join(' · ')
-}
-
-function numericTemplate(value) {
-  const source = String(value ?? '')
-  const parts = []
-  const numbers = []
-  const digits = []
-  const widths = []
-  const pattern = /\d+/g
-  let cursor = 0
-  let match
-  while ((match = pattern.exec(source)) !== null) {
-    const number = Number(match[0])
-    if (!Number.isSafeInteger(number)) return null
-    parts.push(source.slice(cursor, match.index))
-    numbers.push(number)
-    digits.push(match[0])
-    widths.push(match[0].length)
-    cursor = match.index + match[0].length
-  }
-  if (!numbers.length) return null
-  parts.push(source.slice(cursor))
-  return { parts, numbers, digits, widths }
-}
-
-function formatSequentialValues(values) {
-  if (!values.length) return ''
-  const strings = values.map((value) => String(value ?? ''))
-  if (strings.every((value) => value === strings[0])) return strings[0]
-  const templates = strings.map(numericTemplate)
-  const first = templates[0]
-  if (!first || templates.some((template) => !template
-    || template.parts.length !== first.parts.length
-    || template.numbers.length !== first.numbers.length
-    || template.parts.some((part, index) => part !== first.parts[index]))) return null
-  const changingIndexes = []
-  for (let numberIndex = 0; numberIndex < first.numbers.length; numberIndex += 1) {
-    const sequence = templates.map((template) => template.numbers[numberIndex])
-    const isConstant = sequence.every((number) => number === sequence[0])
-    const isSequential = sequence.every((number, valueIndex) => number === sequence[0] + valueIndex)
-    if (!isConstant && !isSequential) return null
-    if (isSequential && sequence.length > 1) changingIndexes.push(numberIndex)
-    if (isConstant && templates.some((template) => template.digits[numberIndex] !== first.digits[numberIndex])) return null
-    if (isSequential && sequence.length > 1 && templates.some((template) => {
-      const digits = template.digits[numberIndex]
-      const firstDigits = first.digits[numberIndex]
-      const firstNumber = first.numbers[numberIndex]
-      const padded = firstDigits.length > String(firstNumber).length
-      return padded
-        ? digits.length !== firstDigits.length
-        : digits !== String(template.numbers[numberIndex])
-    })) return null
-  }
-  if (changingIndexes.length !== 1) return null
-  const changingIndex = changingIndexes[0]
-  return first.parts.reduce((output, part, index) => {
-    if (index >= first.numbers.length) return output + part
-    if (index !== changingIndex) return output + part + first.digits[index]
-    const padded = first.digits[index].length > String(first.numbers[index]).length
-    const start = padded
-      ? String(first.numbers[index]).padStart(first.widths[index], '0')
-      : String(first.numbers[index])
-    const last = templates[templates.length - 1]
-    const end = padded
-      ? String(last.numbers[index]).padStart(first.widths[index], '0')
-      : String(last.numbers[index])
-    return `${output}${part}${start}–${end}`
-  }, '')
-}
-
-function parseLineCode(value) {
-  const match = String(value ?? '').match(/^([^\d]*)(\d+)([^\d]*)$/)
-  if (!match) return null
-  const parsedValue = Number(match[2])
-  if (!Number.isSafeInteger(parsedValue)) return null
-  return { prefix: match[1], digits: match[2], suffix: match[3], value: parsedValue }
-}
-
-function formatLineCodeRange(values) {
-  const codes = values.map(parseLineCode)
-  const first = codes[0]
-  if (!first || codes.some((code, index) => !code
-    || code.prefix !== first.prefix || code.suffix !== first.suffix
-    || code.value !== first.value + index
-    || (first.digits.length > String(first.value).length
-      ? code.digits.length !== first.digits.length
-      : code.digits !== String(code.value)))) return null
-  const last = codes[codes.length - 1]
-  const padded = first.digits.length > String(first.value).length
-  const firstDigits = padded ? first.digits : String(first.value)
-  const lastDigits = padded ? String(last.value).padStart(first.digits.length, '0') : String(last.value)
-  return `${first.prefix}${firstDigits}${first.suffix}–${last.prefix}${lastDigits}${last.suffix}`
-}
-
-function sameWiringRun(items) {
-  const first = items[0].line
-  if (items.some(({ line }) => line.buildType !== first.buildType
-    || line.lengthText !== first.lengthText || line.status !== first.status || line.notes !== first.notes
-    || line.cableType !== first.cableType || line.spec !== first.spec
-    || line.connectorA !== first.connectorA || line.connectorB !== first.connectorB)) return false
-  return formatLineCodeRange(items.map(({ line }) => line.code))
-    && ['fromPort', 'toPort', 'purpose'].every((key) =>
-      formatSequentialValues(items.map(({ line }) => line[key])) !== null)
-}
-
-function linesForWiringTable(items, groups, { details = false, attachNotes = false } = {}) {
-  const statusCounts = ['checked', 'connected', 'pending'].map((status) => ({
-    status, text: `${LINE_LABELS.status[status]} ${items.filter(({ line }) => line.status === status).length}`,
-  }))
-  const output = [{
-    style: 'wiring-summary', text: `共 ${items.length} 条线路`, statusCounts, layoutGroup: groups[0].id,
-  }]
-  const material = (line) => `${mapLineValue(line.cableType, LINE_LABELS.cableType)} · ${line.spec || '规格待确认'}`
-  const connectors = (line) => [line.connectorA, line.connectorB]
-    .map((key) => mapLineValue(key, LINE_LABELS.connector)).join(' → ')
-  const noted = details ? [] : items.filter(({ line }) => line.notes).map(({ line }) => line.code)
-  const hint = attachNotes ? '完整备注见附表「逐线明细」' : '未附逐线明细'
-  const noteList = noted.length ? `${hint}　·　含备注的线号　${noted.join('、')}` : ''
-  const markCodes = wrapText(noteList, 17, REPORT_CONTENT_WIDTH - 16).length > 1
-  for (const group of groups) {
-    const lines = group.items
-    const sample = lines[0].line
-    const sharedMaterial = lines.every(({ line }) => line.cableType === sample.cableType && line.spec === sample.spec)
-    const sharedConnectors = lines.every(({ line }) =>
-      line.connectorA === sample.connectorA && line.connectorB === sample.connectorB)
-    // The group ID is the first row's stable ID. Keep the heading and that row together.
-    const tableKey = group.id
-    output.push({
-      style: 'wiring-group', tableKey, layoutGroup: tableKey,
-      groupTitle: group.title, count: `${lines.length} 条`, details,
-      text: sharedMaterial ? material(sample) : '',
-      connectors: sharedConnectors ? connectors(sample) : '',
-    })
-    if (!details) output.push({ style: 'wiring-table-head', tableKey, layoutGroup: tableKey })
-
-    for (let index = 0; index < lines.length;) {
-      const item = lines[index]
-      const { line } = item
-      let end = index + 1
-      // Only the body may summarize an unbroken run with identical construction facts.
-      while (!details && end < lines.length && sameWiringRun(lines.slice(index, end + 1))) end++
-      const run = lines.slice(index, end)
-      const code = run.length === 1 ? line.code || '线路' : formatLineCodeRange(run.map((entry) => entry.line.code))
-      const purpose = formatSequentialValues(run.map((entry) => entry.line.purpose))
-      const fromPort = formatSequentialValues(run.map((entry) => entry.line.fromPort)) || '端口未填写'
-      const toPort = formatSequentialValues(run.map((entry) => entry.line.toPort)) || '端口未填写'
-      const note = details && line.notes
-      output.push({
-        style: 'wiring-table-row', tableKey, layoutGroup: item.id, hasNote: Boolean(note),
-        columns: {
-          code, purpose, fromPort, toPort, buildType: mapLineValue(line.buildType, LINE_LABELS.buildType),
-          length: line.lengthText ? `${line.lengthText} m` : '待确认', status: item.statusText,
-          title: [code, purpose].filter(Boolean).join(' · '), count: `${run.length} 条`,
-          route: `${wiringEndpointRoute(item, 'from', fromPort)} → ${wiringEndpointRoute(item, 'to', toPort)}`,
-        },
-        status: line.status, markNote: markCodes && Boolean(line.notes),
-        text: [!sharedMaterial && material(line), !sharedConnectors && connectors(line)].filter(Boolean).join('　·　'),
-      })
-      if (note) output.push({
-        style: 'wiring-table-note', tableKey, layoutGroup: item.id, code, text: note,
-      })
-      index = end
-    }
-  }
-  if (!details) {
-    const counts = new Map()
-    for (const { line } of items) {
-      const label = line.connectorA === 'xlrMale' && line.connectorB === 'xlrFemale' ? 'XLR'
-        : line.connectorA === line.connectorB ? mapLineValue(line.connectorA, LINE_LABELS.connector)
-          : connectors(line)
-      counts.set(label, (counts.get(label) || 0) + 1)
-    }
-    const summary = [...counts].map(([name, count]) => `${count} 条 ${name}`).join('　·　')
-    output.push({
-      style: 'wiring-materials', text: summary, layoutGroup: output[output.length - 1].layoutGroup,
-      note: markCodes ? `${hint}　·　线号旁的 * 表示含备注，共 ${noted.length} 条` : noteList,
-    })
-  }
-  return output
 }
 
 function lightingPositionKind(position, layout, layoutReadable, fixtureId) {
@@ -884,70 +622,6 @@ function lightingDiagramLines(tasks = []) {
   })
 }
 
-// Shared by the printed headings and values. Offsets are relative to the left page margin.
-const WIRING_COLUMNS = [
-  { key: 'code', label: '线号', x: 10, width: 74, bold: true },
-  { key: 'purpose', label: '用途', x: 92, width: 104 },
-  { key: 'fromPort', label: '源端口', x: 206, width: 72, bold: true },
-  { key: 'toPort', label: '目的端口', x: 310, width: 68, bold: true },
-  { key: 'buildType', label: '制作方式', x: 456, width: 68, right: true },
-  { key: 'length', label: '单程长度', x: 550, width: 82, right: true },
-  { key: 'status', label: '施工状态', x: 644, width: 80, right: true, bold: true },
-]
-
-function layoutWiringLines(line) {
-  if (line.style === 'wiring-summary') return [{ ...line, lineHeight: 48 }]
-  if (line.style === 'wiring-group') {
-    const titleLines = wrapText(line.groupTitle, 22, REPORT_CONTENT_WIDTH - 80)
-    const both = line.text && line.connectors
-    const material = line.text ? wrapText(line.text, 17, both ? 372 : 632) : []
-    const connectors = line.connectors ? wrapText(line.connectors, 17, both ? 264 : 632) : []
-    const lineHeight = (line.details ? 24 : 32) + titleLines.length * 28 + Math.max(material.length, connectors.length) * 22
-    return [{ ...line, titleLines, material, connectorLines: connectors, lineHeight }]
-  }
-  if (line.style === 'wiring-table-head') return [{ ...line, cells: WIRING_COLUMNS, lineHeight: 36 }]
-  if (line.style === 'wiring-table-row') {
-    const { columns } = line
-    const values = { ...columns, code: columns.code + (line.markNote ? ' *' : ''), purpose: columns.purpose || '—' }
-    const cells = WIRING_COLUMNS.map((column) => ({
-      ...column, lines: wrapText(values[column.key], 17, column.width),
-    }))
-    const extraLines = []
-    // Give long port names the full row rather than stacking a few characters per line.
-    if (cells.slice(0, 4).some((cell) => cell.lines.length > 2)) {
-      const title = [values.code, columns.purpose].filter(Boolean).join(' · ')
-      cells.splice(0, 4, { x: 10, bold: true, lines: wrapText(title, 17, 368) })
-      extraLines.push(...wrapText(`${columns.fromPort} → ${columns.toPort}`, 17, 624))
-    }
-    if (line.text) extraLines.push(...wrapText(line.text, 16, 624))
-    const rows = Math.max(...cells.map((cell) => cell.lines.length))
-    const lineHeight = (line.hasNote ? 14 : 26) + (rows + extraLines.length) * 22
-    return [{ ...line, cells, rows, extraLines, lineHeight }]
-  }
-  if (line.style === 'wiring-table-note') {
-    const notes = wrapText(line.text, 17, REPORT_CONTENT_WIDTH - 152)
-    const chunks = []
-    for (let start = 0; start < notes.length; start += 12) {
-      const wrappedLines = notes.slice(start, start + 12)
-      chunks.push({
-        ...line, wrappedLines, lineHeight: 14 + wrappedLines.length * 22,
-        layoutGroup: start ? `${line.layoutGroup}:${start}` : line.layoutGroup,
-        continued: start > 0,
-      })
-    }
-    return chunks
-  }
-  if (line.style === 'wiring-materials') {
-    const rows = wrapText(line.text, 17, REPORT_CONTENT_WIDTH - 16)
-    if (line.note) rows.push(...wrapText(line.note, 17, REPORT_CONTENT_WIDTH - 16))
-    return rows.map((text, index) => ({
-      style: line.style, text, first: index % 12 === 0, lineHeight: index % 12 === 0 ? 78 : 28,
-      layoutGroup: index < 12 ? line.layoutGroup : `materials:${Math.floor(index / 12)}`,
-    }))
-  }
-  return [line]
-}
-
 function layoutBadgeRows(badges, maxWidth, size = 14, gap = 8, horizontalPadding = 22) {
   const rows = []
   let current = []
@@ -1006,7 +680,6 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
   const items = sections.flatMap((section) => section.items).filter((item) => selected.has(item.id))
   if (!items.length) return null
   const projectFields = projectFieldLines(source.project)
-  const includeWiringDetails = options.includeWiringDetails === true
   const includeDmxDetails = options.includeDmxDetails === true
   const bodyPages = []
   const attachments = []
@@ -1018,7 +691,6 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
   }
 
   const calculationItems = items.filter((item) => item.type === 'calculation')
-  const wiringItems = items.filter((item) => item.type === 'wiring')
   const lightingItems = items.filter((item) => item.type === 'lighting')
 
   if (calculationItems.length) {
@@ -1028,37 +700,6 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
     bodyPages.push(...paginateReportLines(
       wrapReportLines(includeLongProjectName(calculationLines, source.project)), source.project, projectFields.metaText,
     ))
-  }
-
-  if (wiringItems.length) {
-    const groups = groupReportWiring(wiringItems)
-    const wiringLines = includeLongProjectName(addProjectNote([
-      { text: '线缆施工清单', style: 'section' },
-      ...linesForWiringTable(wiringItems, groups, { attachNotes: includeWiringDetails }),
-    ]), source.project)
-    bodyPages.push(...paginateReportLines(
-      wrapReportLines(wiringLines), source.project, projectFields.headerText,
-      { maxPageHeight: REPORT_A4_PAGE_HEIGHT, fixedPageHeight: true, documentTitle: '线缆施工清单' },
-    ))
-    if (includeWiringDetails) {
-      const detailLines = includeLongProjectName([
-        { text: '逐线明细', style: 'section' },
-        ...linesForWiringTable(wiringItems, groups, { details: true }),
-      ], source.project)
-      const detailPages = paginateReportLines(
-        wrapReportLines(detailLines), source.project, projectFields.headerText,
-        {
-          maxPageHeight: REPORT_A4_PAGE_HEIGHT,
-          fixedPageHeight: true,
-          documentKind: 'attachment',
-          documentTitle: '逐线明细',
-        },
-      )
-      if (detailPages.length) attachments.push({
-        id: 'wiring-details', title: '逐线明细',
-        pages: attachDocumentPageNumbers(detailPages, 'attachment', '逐线明细'),
-      })
-    }
   }
 
   if (lightingItems.length) {
@@ -1181,13 +822,6 @@ function buildReportPayload(source, selectedIds, lightingDiagrams = [], options 
     selectedTypes: [...new Set(items.map((item) => item.type))],
     itemCount: items.length,
     selectedItems,
-    selectedSchedule: clone({
-      version: source.schedule?.version,
-      revision: source.schedule?.revision,
-      nextNumber: source.schedule?.nextNumber,
-      devices: source.schedule?.devices || [],
-      lines: items.filter((item) => item.type === 'wiring').map((item) => item.line),
-    }),
     pages,
     attachments,
   }
@@ -1369,7 +1003,6 @@ function wrapReportLines(lines) {
         lineHeight: 20 + (rowLineCount * 18),
       }]
     }
-    if (line.style.startsWith('wiring-')) return layoutWiringLines(line)
     const style = STYLE[line.style] || STYLE.body
     const wrapped = wrapText(line.text, style.size, line.columns ? REPORT_CONTENT_WIDTH - 32 : REPORT_CONTENT_WIDTH)
     return wrapped.map((textValue) => ({
@@ -1420,7 +1053,6 @@ function paginateReportLines(lines, project, projectMeta = '', options = {}) {
   const pageLineGroups = [[]]
   let used = 0
   let activeLightingGroupLines = null
-  let activeWiringHeader = null
   let activeLightingTableHeader = null
   const groups = []
   let titleMovedToHeader = false
@@ -1449,11 +1081,6 @@ function paginateReportLines(lines, project, projectMeta = '', options = {}) {
         pageLineGroups[pageLineGroups.length - 1].push(...repeatedGroup)
         used += repeatedGroup.reduce((total, line) => total + line.lineHeight, 0)
       }
-      if (firstLine.style === 'wiring-table-row' && activeWiringHeader?.[0].tableKey === firstLine.tableKey) {
-        const repeatedHeader = activeWiringHeader.map((line) => ({ ...line, repeated: true }))
-        pageLineGroups[pageLineGroups.length - 1].push(...repeatedHeader)
-        used += repeatedHeader.reduce((total, line) => total + line.lineHeight, 0)
-      }
       if (firstLine.style === 'lighting-address-group'
         && activeLightingTableHeader?.tableKey === firstLine.tableKey) {
         const repeatedHeader = { ...activeLightingTableHeader, repeated: true }
@@ -1463,11 +1090,8 @@ function paginateReportLines(lines, project, projectMeta = '', options = {}) {
     }
     const lightingGroupLines = group.lines.filter((line) => line.style === 'light-group')
     if (lightingGroupLines.length) activeLightingGroupLines = lightingGroupLines
-    if (firstLine.style === 'wiring-summary' || firstLine.style === 'wiring-group') {
-      activeWiringHeader = group.lines.filter((line) => line.style === 'wiring-group' || line.style === 'wiring-table-head')
-    }
     if (firstLine.style === 'lighting-address-table-head') activeLightingTableHeader = firstLine
-    if (groupHeight <= pageCapacity || !group.layoutGroup || activeWiringHeader) {
+    if (groupHeight <= pageCapacity || !group.layoutGroup) {
       pageLineGroups[pageLineGroups.length - 1].push(...group.lines)
       used += groupHeight
       return
@@ -1487,10 +1111,7 @@ function paginateReportLines(lines, project, projectMeta = '', options = {}) {
     const header = makeHeader(project, index + 1, count, generatedAt, headerMetaText, sectionTitle)
     const bodyHeight = pageLines.reduce((total, line) => total + line.lineHeight, 0)
     const contentHeight = top + header.height + bodyHeight + footer
-    // A single tall wiring block can need a longer sheet. Keep its notes above the footer.
-    const height = activeWiringHeader
-      ? Math.max(maxPageHeight, contentHeight)
-      : options.fixedPageHeight ? maxPageHeight : Math.min(maxPageHeight, Math.max(850, contentHeight))
+    const height = options.fixedPageHeight ? maxPageHeight : Math.min(maxPageHeight, Math.max(850, contentHeight))
     const page = { width: REPORT_WIDTH, height, top, header, lines: pageLines, pageNumber: index + 1, pageCount: count }
     if (options.documentKind) page.documentKind = options.documentKind
     if (options.documentTitle) page.documentTitle = options.documentTitle
@@ -1521,7 +1142,6 @@ module.exports = {
   formatPreferenceRows,
   getProjectReportSections,
   getReportSourceFingerprint,
-  groupReportWiring,
   graphemeClusters,
   loadProjectReportSource,
   paginateReportLines,

@@ -185,9 +185,9 @@ assert.equal([...writeCounts.values()].reduce((sum, count) => sum + count, 0), n
   '非法元数据在读写前被拒绝')
 assert(records.addRecordToProject(payload, projectA.id, { name: '名'.repeat(60), note: '' }))
 assert(records.addRecordToProject(payload, projectA.id, { name: '有效名称', note: '注'.repeat(200) }))
-assert.equal(records.addRecordToProject({ ...payload, module: 'projectWiring' }, projectA.id, {
+assert.equal(records.addRecordToProject({ ...payload, module: 'unregisteredModule' }, projectA.id, {
   name: '其他模块', note: '',
-}), null, '共享记录元数据仍拒绝未授权模块')
+}), null, '共享记录元数据仍拒绝未注册模块')
 
 const rollbackPayload = {
   ...payload,
@@ -558,7 +558,7 @@ assert.equal(records.STORAGE_SCHEMA_VERSION, SCHEMA_VERSION, '不升级存储 sc
 assert.equal(storage.get(WRITE_JOURNAL_KEY), '', 'fallback清理后不残留待恢复journal')
 assert.deepEqual([...storage.keys()].sort(), [ACTIVE_KEY, FAVORITES_KEY, PROJECTS_KEY, RECORDS_KEY,
   RECOVERY_KEY, SCHEMA_KEY, 'audioTool.dmxLightingWorkspace.v2', 'audioTool.limiter.preferences',
-  'audioTool.resultEditorSessions.v1', WRITE_JOURNAL_KEY].sort(), '仅新增已知的journal键，其他业务存储键保持不变')
+  'audioTool.resultEditorSessions.v1', 'audioTool.projectWiringRetirement.v1', WRITE_JOURNAL_KEY].sort(), '仅新增已知的journal键，其他业务存储键保持不变')
 const projectMarkup = fs.readFileSync(path.resolve(__dirname, '../pages/records/project.wxml'), 'utf8')
 assert(projectMarkup.includes('{{record.title}}'), '项目计算记录以项目投影标题呈现')
 assert(projectMarkup.includes('{{record.projectNote}}'), '项目记录仍呈现本项目配置备注')

@@ -184,7 +184,13 @@ function openRecordEditor(record, sourceKind = 'project-record', projectId = '')
   })
   const url = session && buildSessionUrl(session)
   if (!session || !url) return false
-  wx.navigateTo({ url, fail: () => finalizeSession(session.id, false) })
+  wx.navigateTo({
+    url,
+    fail: () => {
+      finalizeSession(session.id, false)
+      wx.showToast({ title: '打开失败，请重试', icon: 'none' })
+    },
+  })
   return session.id
 }
 

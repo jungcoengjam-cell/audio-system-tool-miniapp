@@ -92,7 +92,6 @@ function testEntryRoutes() {
     ['/pages/led-screen/led-screen', 'LED 大屏'],
     ['/pages/products/library', '产品资料库'],
     ['/pages/audio-wiring/index', '接线助手'],
-    ['/pages/project-wiring/index', '通道与线缆'],
     ['/pages/dmx-address/dmx-address', '灯具编址'],
   ]
   entries.forEach(([route]) => {
@@ -198,18 +197,18 @@ function testNavigationLifecycleAndInvalidation() {
   otherRoute.probe.markToolLoadStage('/pages/audio-wiring/index', 'onReady')
   assert.strictEqual(latestSample(otherRoute), undefined, 'a non-target tap must clear the previous attempt')
 
-  for (const route of ['/pages/audio-wiring/index', '/pages/project-wiring/index']) {
+  for (const route of ['/pages/audio-wiring/index', '/pages/camera/camera']) {
     const overlap = makeHarness()
     overlap.probe.beginToolLoadProbe('/pages/audio-wiring/index')
     overlap.probe.beginToolLoadProbe(route)
     overlap.probe.markToolLoadStage('/pages/audio-wiring/index', 'module')
     overlap.probe.markToolLoadStage('/pages/audio-wiring/index', 'onLoad')
     overlap.probe.markToolLoadStage('/pages/audio-wiring/index', 'onReady')
-    overlap.probe.markToolLoadStage('/pages/project-wiring/index', 'module')
-    overlap.probe.markToolLoadStage('/pages/project-wiring/index', 'onLoad')
-    overlap.probe.markToolLoadStage('/pages/project-wiring/index', 'onReady')
+    overlap.probe.markToolLoadStage(route, 'module')
+    overlap.probe.markToolLoadStage(route, 'onLoad')
+    overlap.probe.markToolLoadStage(route, 'onReady')
     assert.strictEqual(latestSample(overlap), undefined, 'overlapping navigation must not assign an event to either click')
-    loadRoute(overlap, '/pages/project-wiring/index')
+    loadRoute(overlap, route)
     assert(latestSample(overlap), 'a settled overlap must allow a new click')
   }
 
@@ -231,7 +230,7 @@ function testClockFailuresAndEnvironmentGating() {
   assert.strictEqual(fallback.getPerformanceCallCount(), 0)
 
   const invalidClockFallsBack = makeHarness({ clockMode: 'invalid' })
-  const invalidSample = loadRoute(invalidClockFallsBack, '/pages/project-wiring/index')
+  const invalidSample = loadRoute(invalidClockFallsBack, '/pages/camera/camera')
   assert.strictEqual(invalidSample.clock, 'Date.now (ms-resolution primary)')
   assert.strictEqual(invalidClockFallsBack.getPerformanceCallCount(), 0)
 
@@ -378,7 +377,6 @@ function testToolsTapBinding() {
 function testSourceMarkers() {
   const markers = [
     ['pages/audio-wiring/index.js', '/pages/audio-wiring/index'],
-    ['pages/project-wiring/index.js', '/pages/project-wiring/index', false],
     ['pages/dmx-address/dmx-address.js', '/pages/dmx-address/dmx-address'],
     ['pages/control-protocol/index.js', '/pages/control-protocol/index'],
     ['pages/control-protocol/detail.js', '/pages/control-protocol/detail'],
@@ -388,9 +386,6 @@ function testSourceMarkers() {
     assert(source.includes(`markToolLoadStage('${route}', 'module')`), `${relativePath} needs an early module marker`)
     if (hasOnLoad) assert(source.includes(`markToolLoadStage('${route}', 'onLoad')`), `${relativePath} needs an onLoad marker`)
   })
-  const lifecycleSource = fs.readFileSync(path.join(root, 'pages/project-wiring/page-lifecycle.js'), 'utf8')
-  assert(lifecycleSource.includes("markToolLoadStage('/pages/project-wiring/index', 'onLoad')"))
-  assert(lifecycleSource.includes("markToolLoadStage('/pages/project-wiring/index', 'onReady')"))
   assert(fs.readFileSync(path.join(root, 'pages/dmx-address/dmx-address.js'), 'utf8').includes("markToolLoadStage('/pages/dmx-address/dmx-address', 'onReady')"))
 }
 
@@ -732,13 +727,13 @@ function testAudioDetailedOnLoadTiming() {
   }
 
   const otherRoute = makeHarness()
-  assert.strictEqual(otherRoute.probe.beginToolLoadProbe('/pages/project-wiring/index'), true)
-  assert.strictEqual(otherRoute.probe.markToolLoadStage('/pages/project-wiring/index', 'audioEditorAttachStart'), false,
+  assert.strictEqual(otherRoute.probe.beginToolLoadProbe('/pages/camera/camera'), true)
+  assert.strictEqual(otherRoute.probe.markToolLoadStage('/pages/camera/camera', 'audioEditorAttachStart'), false,
     'audio-only phases must be rejected for other routes')
-  assert.strictEqual(otherRoute.probe.markToolLoadStage('/pages/project-wiring/index', 'audioDiagramHeightStart'), false,
+  assert.strictEqual(otherRoute.probe.markToolLoadStage('/pages/camera/camera', 'audioDiagramHeightStart'), false,
     'audio initial-data phases must be rejected for other routes')
-  otherRoute.probe.markToolLoadStage('/pages/project-wiring/index', 'onLoad')
-  otherRoute.probe.markToolLoadStage('/pages/project-wiring/index', 'onReady')
+  otherRoute.probe.markToolLoadStage('/pages/camera/camera', 'onLoad')
+  otherRoute.probe.markToolLoadStage('/pages/camera/camera', 'onReady')
   const otherSample = latestSample(otherRoute)
   assert(otherSample)
   assert.strictEqual(Object.hasOwn(otherSample, 'editorAttachMs'), false)

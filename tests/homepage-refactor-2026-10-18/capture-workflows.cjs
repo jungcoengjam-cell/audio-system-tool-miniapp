@@ -14,8 +14,8 @@ async function run(){
    await shot('projects-'+theme)
    await browser.evaluate(`__dispatch('onTabTap',{index:1}).then(()=>true)`)
    await shot('favorites-'+theme)
-   const favoriteId=await browser.evaluate(`__homepageQa.page.data.favorites[0]?.id`)
-   if(favoriteId){await browser.evaluate(`__openPage('pages/projects/favorite-detail.js',{id:${JSON.stringify(favoriteId)}}).then(()=>true)`);await shot('favorite-detail-'+theme)}
+   const historyId=await browser.evaluate(`__homepageQa.page.data.favorites.find(item=>item.id==='qa-favorite-legacy-amplifier')?.id`)
+   if(historyId){await browser.evaluate(`__dispatch('openFavorite',{id:${JSON.stringify(historyId)}}).then(()=>true)`);await shot('favorite-history-'+theme)}
    await browser.evaluate(`__openPage('pages/records/project.js',{id:'qa-project-hall'}).then(()=>true)`)
    await shot('project-all-'+theme)
    for(const key of ['calculations','wiring','lighting']){

@@ -52,7 +52,7 @@ assert.deepEqual(keys.map(key => reads.get(key)), [1, 1, 1, 1])
 assert.equal(patches.filter(patch => patch.recordGroups).length, 1)
 assert.equal(page.data.recordGroups[0].records.length, 100)
 assert.equal(page.data.recordGroups[0].records[0].swipeOffset, 0)
-assert.equal(page.data.records.length, 100)
+assert.equal(page.data.recordGroups.reduce((total, group) => total + group.records.length, 0), 100)
 reads.clear()
 patches.length = 0
 page.onShow()
@@ -76,12 +76,12 @@ assert.ok(page.data.project.lightingSummaryError)
 failedRead = undefined
 page.onShow()
 assert.equal(page.data.project.lightingSummaryError, '')
-for (const method of ['openProjectLighting', 'openProjectLightingAddress', 'openProjectWiring', 'openProjectReport']) {
+assert.equal(page.openProjectWiring, undefined, 'the retired project wiring route is not exposed')
+assert.equal(page.launchProjectModule, undefined, 'project details have no unbound calculator launch menu')
+for (const method of ['openProjectLighting', 'openProjectLightingAddress', 'openProjectReport']) {
   page[method]()
   assert.equal(messages.pop(), '打开失败，请重试')
 }
-page.launchProjectModule('dmxAddress')
-assert.equal(messages.pop(), '打开失败，请重试')
 
 const before = structuredClone(storage.get(projectsKey))
 for (const [method, draft, visible] of [

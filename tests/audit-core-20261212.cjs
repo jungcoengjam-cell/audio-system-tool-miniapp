@@ -11,6 +11,7 @@ global.wx = {
   getStorageSync: key => storage.has(key) ? structuredClone(storage.get(key)) : '',
   setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
   removeStorageSync: key => storage.delete(key),
+  showToast() {},
 }
 
 function page(route) {
@@ -75,10 +76,12 @@ test('工具、依据切回项目时，实际页面同步最近标签', () => {
   }
 })
 
-test('生成前刷新一次来源指纹，选择页同步更名', t => {
+test('生成前刷新一次来源指纹，项目选择页同步更名', t => {
   const project = records.createProject('更名前')
-  const line = { fromPort: 'A', toPort: 'B', buildType: 'finished', cableType: 'balanced', status: 'pending' }
-  records.saveProjectWiring(project.id, { type: 'upsert', line }, 0)
+  records.saveRecord({
+    module: 'cable', title: '项目线材计算', summary: '测试记录',
+    resultText: '回归测试记录', preferences: { mode: 'professional', distanceMeters: 10 },
+  }, { projectId: project.id })
   const model = require('../pages/records/report-model')
   const fingerprint = t.mock.method(model, 'getReportSourceFingerprint')
   const report = page('records/report')
@@ -110,70 +113,63 @@ test('不支持直接分享 PDF 时，打开弹窗失败后可再次确认打开
   assert.equal(opened, 1)
 })
 
-test('重置偏好在首次删除失败时停止并提示，再次确认后可成功', () => {
+test('设置与关于页保留已有偏好，设置不提供一键重置', () => {
   const settings = page('settings/settings')
-  const removed = []
-  let toast
-  wx.showModal = options => options.success({ confirm: true })
-  wx.showToast = options => { toast = options.title }
-  wx.removeStorageSync = key => {
-    removed.push(key)
-    if (removed.length === 2) throw new Error('storage unavailable')
-  }
-  settings.resetPreferences()
-  assert.equal(removed.length, 2)
-  assert.match(toast, /部分设置未恢复/)
-  settings.resetPreferences()
-  assert.equal(removed.length, 11)
-  assert.deepEqual(removed, [
-    'audioTool.limiter.preferences', 'audioTool.spl.preferences',
+  const keys = [
     'audioTool.limiter.preferences', 'audioTool.spl.preferences', 'audioTool.spl.coverage.preferences',
     'audioTool.cable.preferences', 'audioTool.camera.preferences', 'audioTool.ledScreen.preferences',
     'audioTool.gainStructure.preferences', 'audioTool.dmxAddress.preferences', 'audioTool.toolVisibility.v1',
-  ])
-  assert.equal(toast, '已恢复默认')
+  ]
+  keys.forEach(key => storage.set(key, { retained: true }))
+  storage.set('audioTool.toolVisibility.v1', { version: 1, hiddenToolIds: ['camera'] })
+  const before = structuredClone(storage)
+  let route
+  wx.navigateTo = options => { route = options.url }
+  wx.getStorageInfoSync = () => ({ currentSize: 90, limitSize: 100 })
+  settings.onShow()
+  assert.equal(typeof settings.resetPreferences, 'undefined')
+  assert.equal(settings.data.storageWarning, true)
+  settings.openAbout()
+  assert.equal(route, '/pages/settings/about')
+  const about = page('settings/about')
+  about.onShow()
+  assert.equal(about.data.storageHealth.percent, 90)
+  assert.deepEqual(storage, before, '查看设置和关于页不得修改任何偏好')
 })
 
-test('项目和线路新建遇到同名时保留输入，明确选择后才打开已有记录', t => {
+test('项目新建遇到同名时保留输入，明确选择后才打开已有记录', t => {
   let modal, url
   wx.showModal = options => { modal = options }
   wx.navigateTo = options => { url = options.url }
   t.after(() => { delete wx.showModal; delete wx.navigateTo })
   const name = '场'.repeat(30)
-  const other = records.createProject('原现场')
   const original = records.createProject(name)
   const before = records.getProjects()
   const home = page('projects/projects')
-  const wiring = page('project-wiring/index')
-  wiring.onLoad({ id: other.id })
-  wiring.onShow()
-  wiring.requestNewProject()
   for (const input of [name, '  ' + name + '  ', name + '超长']) {
     home.createProject()
-    modal.success({ confirm: true, content: input })
+    home.onProjectNameInput({ detail: { value: input } })
+    modal = null
+    home.submitCreateProject()
+    assert(modal && modal.title === '已有同名项目')
     assert.equal(modal.cancelText, '返回改名')
     modal.success({ confirm: false })
-    assert.equal(modal.content, input)
+    assert.equal(home.data.createProjectVisible, true)
+    assert.equal(home.data.projectNameDraft, input)
     assert.equal(url, undefined)
-    wiring.onProjectNameInput({ detail: { value: input } })
-    wiring.createAndOpenProject()
-    assert.equal(modal.confirmText, '打开已有')
-    modal.success({ confirm: false })
-    assert.equal(wiring.data.projectPickerName, input)
-    assert.equal(wiring.data.newProjectVisible, true)
   }
   home.createProject()
-  modal.success({ confirm: true, content: name })
+  home.onProjectNameInput({ detail: { value: name } })
+  home.submitCreateProject()
   modal.success({ confirm: true })
   assert.equal(url, '/pages/records/project?id=' + original.id)
-  wiring.createAndOpenProject()
-  modal.success({ confirm: true })
-  assert.equal(wiring.data.project.id, original.id)
+  assert.equal(home.data.createProjectVisible, false)
   assert.deepEqual(records.getProjects(), before)
   home.createProject()
-  modal.success({ confirm: true, content: name })
+  home.onProjectNameInput({ detail: { value: name } })
+  home.submitCreateProject()
   modal.success({ confirm: false })
-  modal.success({ confirm: true, content: '独立场地' })
+  home.onProjectNameInput({ detail: { value: '独立场地' } })
+  home.submitCreateProject()
   assert.equal(records.getProjects().length, before.length + 1)
-  wiring.onUnload()
 })

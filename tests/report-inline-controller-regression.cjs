@@ -131,7 +131,7 @@ function createReportPage() {
   }
   page.onLoad({ id: seed.projectId })
   const items = reportModel.getProjectReportSections(page.reportSource).flatMap((section) => section.items)
-  const selected = items.filter((item) => item.type === 'wiring' || item.type === 'lighting')
+  const selected = items.filter((item) => item.type === 'lighting')
   return { page, items, selected, selectedIds: selected.map((item) => item.id) }
 }
 
@@ -149,29 +149,34 @@ assert(reportWxml.includes('wx:for="{{attachmentOptions}}"') && reportWxml.inclu
   && reportWxml.includes('bindtap="toggleReportAttachment"') && reportWxml.includes('aria-disabled="{{!item.enabled}}"'))
 assert(!reportWxml.includes('report-attachment-state'),
   'the checkbox itself communicates the attachment state without duplicate labels')
-assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx:for="{{selectionSections}}"'),
-  'attachment controls appear before the long candidate list')
+assert(reportWxml.includes('wx:if="{{totalCount > 1}}"') && reportWxml.includes('正文内容，已选 {{selectedCount}} 项，共 {{totalCount}} 项')
+  && reportWxml.includes("attachmentOptions.length ? '正文已选' : '已选'")
+  && !reportWxml.includes('report-section-count'),
+  'all-select and the footer count refer to body candidates, with only the footer showing a visible count')
+assert.equal((reportWxml.match(/<template is="report-selection-row"/g) || []).length, 2,
+  'lighting and calculation rows reuse one accessible selection template')
+const lightingSectionPosition = reportWxml.indexOf('class="report-section report-lighting-section"')
+const attachmentSectionPosition = reportWxml.indexOf('class="report-attachments"')
+const calculationSectionPosition = reportWxml.indexOf('class="report-section report-calculation-section"')
+assert(lightingSectionPosition >= 0 && lightingSectionPosition < attachmentSectionPosition
+  && attachmentSectionPosition < calculationSectionPosition,
+  'the lighting choice comes first, its optional attachments follow, and long calculation candidates come last')
 
-// The normal report flow validates only the selected lines and lighting plan, then passes
-// the same planned lighting tasks into the body payload. It opens no project-wiring route
-// and exports no duplicate image-queue pages for lines or lighting.
+// The normal report flow validates selected lighting and passes the same planned tasks
+// into the body payload. Legacy project schedule data does not become report content.
 {
   const startTrace = trace.length
   const startExports = exportCount
   const startCanvases = canvases.length
   const { page, selected, selectedIds } = createReportPage()
   assert.deepEqual(page.data.selectedItemIds, selectedIds,
-    'valid wiring and lighting candidates are selected by default')
-  assert.deepEqual(page.data.attachmentOptions.map(o => o.title), ['逐线明细', '逐灯 DMX 地址表'])
+    'valid lighting candidates are selected by default')
+  assert.deepEqual(page.data.attachmentOptions.map(o => o.title), ['逐灯 DMX 地址表'])
   assert.equal(page.data.selectedCount, selectedIds.length)
-  assert.equal(page.data.includeWiringDetails, false, 'line detail appendix is off by default')
   assert.equal(page.data.includeDmxDetails, false, 'per-fixture DMX appendix is off by default')
-  assert.equal(page.data.canIncludeWiringDetails, true)
   assert.equal(page.data.canIncludeDmxDetails, true)
-  assert.equal(page.data.hasWiringContent, true)
   assert.equal(page.data.hasLightingContent, true)
   const selectedLighting = selected.find((item) => item.type === 'lighting')
-  const selectedWiring = selected.filter((item) => item.type === 'wiring')
   page.updateSelection(selectedIds)
   forceDenseLightingDetails = true
   page.generateReport()
@@ -181,13 +186,7 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   assert.equal(payloadCalls.length, 1)
   assert.deepEqual(payloadCalls[0][1], selectedIds)
   const defaultOptions = payloadCalls[0][3]
-  assert.deepEqual({
-    includeWiringDetails: defaultOptions.includeWiringDetails,
-    includeDmxDetails: defaultOptions.includeDmxDetails,
-  }, {
-    includeWiringDetails: false,
-    includeDmxDetails: false,
-  }, 'default exports leave both optional attachments off')
+  assert.equal(defaultOptions.includeDmxDetails, false, 'default exports leave the optional DMX attachment off')
   const plannedTasks = planResults.get(selectedLighting.id).tasks
   const overviewTasks = plannedTasks.filter((task) => task.reportRole !== 'detail')
   const detailTasks = plannedTasks.filter((task) => task.reportRole === 'detail')
@@ -200,15 +199,12 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
 
   const payload = renderedPayloads[0]
   assert.equal(payload.error, undefined, payload.error)
-  assert.equal(payload.selectedSchedule.lines.length, selectedWiring.length)
+  assert.equal(Object.hasOwn(payload, 'selectedSchedule'), false,
+    'report snapshots no longer carry a project line schedule')
   const bodyLines = payload.pages.flatMap((reportPage) => reportPage.lines).filter((line) => line.style !== 'diagram')
-  assert.ok(payload.pages.some((reportPage) => reportPage.header.sectionTitleLines?.includes('线缆施工清单')),
-    'the printed page header titles the line schedule')
-  assert.ok(bodyLines.some((line) => line.style === 'wiring-group'),
-    'the default body groups shared line construction facts')
-  assert.equal(payload.attachments.length, 0, 'default wiring and lighting selection creates no optional detail pages')
-  assert.equal(bodyLines.some((line) => line.style === 'wiring-title'), false,
-    'per-line construction cards are reserved for the optional wiring appendix')
+  assert.equal(payload.selectedTypes.includes('wiring'), false,
+    'legacy project lines are not included in report candidates')
+  assert.equal(payload.attachments.length, 0, 'default lighting selection creates no optional detail pages')
   assert.equal(bodyLines.some((line) => line.style === 'fixture-legend'), false,
     'per-fixture address rows are reserved for the optional DMX appendix')
   const bodyDiagrams = payload.pages.flatMap((reportPage) => reportPage.lines).filter((line) => line.style === 'diagram')
@@ -235,44 +231,35 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   assert.equal(page.data.pageCount, expectedPages, 'the preview contains report body followed by any selected attachments')
   assert.equal(exportCount - startExports, expectedPages)
   assert.equal(diagramDrawCount, overviewTasks.length, 'only overview diagrams draw inside default body pages')
-  assert.deepEqual(routes, [], 'wiring and lighting selections must not navigate to an image bridge')
+  assert.deepEqual(routes, [], 'lighting selection does not navigate to an image bridge')
   assert.equal(page._activeReportBridge, undefined)
-  assert.equal(page._imageQueue, null, 'wiring and embedded lighting diagrams must not create a duplicate image queue')
+  assert.equal(page._imageQueue, null, 'embedded lighting diagrams do not create a duplicate image queue')
   assert.equal(detailTasks.length > 0, true, 'the dense regression plan includes a local detail diagram')
   forceDenseLightingDetails = false
 }
 
-// Optional attachments toggle independently, are passed to the payload builder,
-// and changing a toggle invalidates both the preview cache and any old PDF.
+// The DMX attachment remains independently selectable and invalidates preview and PDF caches.
 {
   const { page, selectedIds } = createReportPage()
-  assert.equal(page.data.includeWiringDetails, false)
   assert.equal(page.data.includeDmxDetails, false)
   page.toggleAllReportItems()
   assert.equal(page.data.selectedCount, page.data.totalCount)
-  assert.equal(page.data.includeWiringDetails, false,
-    'select all does not turn on the line appendix')
   assert.equal(page.data.includeDmxDetails, false,
     'select all does not turn on the DMX appendix')
-  assert.equal(page.data.hasWiringContent, true)
+  assert.equal(page.data.hasLightingContent, true)
   assert.equal(page.data.hasLightingContent, true)
   assert.ok(page.data.selectedItemIds.some((id) => pageIdsOfType(page, 'calculation').includes(id)),
     'calculation records remain manually selectable')
   page.toggleAllReportItems()
   assert.equal(page.data.selectedCount, 0)
-  assert.equal(page.data.hasWiringContent, true, 'deselection keeps relevant options visible')
+  assert.equal(page.data.hasLightingContent, true, 'deselection keeps relevant options visible')
   assert.equal(page.data.hasLightingContent, true)
-  assert.equal(page.data.canIncludeWiringDetails, false, 'deselected lines disable their attachment')
   assert.equal(page.data.canIncludeDmxDetails, false, 'deselected lighting disables its attachment')
 }
 
 {
   const { page, selectedIds } = createReportPage()
-  toggleAttachment(page, 'includeWiringDetails')
-  assert.equal(page.data.includeWiringDetails, true)
-  assert.equal(page.data.includeDmxDetails, false, 'enabling line details must not enable DMX details')
   toggleAttachment(page, 'includeDmxDetails')
-  assert.equal(page.data.includeWiringDetails, true)
   assert.equal(page.data.includeDmxDetails, true)
   assert.deepEqual(page.data.selectedItemIds, selectedIds,
     'attachment choices preserve the existing manual candidate selection')
@@ -280,40 +267,13 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   page.generateReport()
   const payload = renderedPayloads.at(-1)
   const optedInOptions = payloadCalls.at(-1)[3]
-  assert.deepEqual({
-    includeWiringDetails: optedInOptions.includeWiringDetails,
-    includeDmxDetails: optedInOptions.includeDmxDetails,
-  }, {
-    includeWiringDetails: true,
-    includeDmxDetails: true,
-  }, 'both opted-in attachments reach buildReportPayload')
+  assert.equal(optedInOptions.includeDmxDetails, true, 'the DMX attachment reaches buildReportPayload')
   const lightingId = pageIdsOfType(page, 'lighting')[0]
   assert.strictEqual(optedInOptions.lightingOverviewSnapshotsById[lightingId],
     planResults.get(lightingId).overviewSnapshot,
     'the attachment build shares the prevalidated overview snapshot')
   assert.deepEqual((payload.attachments || []).map((attachment) => attachment.id),
-    ['wiring-details', 'dmx-details'], 'selected attachments keep their declared order')
-  const wiringDetails = payload.attachments.find((attachment) => attachment.id === 'wiring-details')
-  const wiringDetailLines = wiringDetails.pages.flatMap((reportPage) => reportPage.lines)
-  const wiringRows = wiringDetailLines.filter((line) => line.style === 'wiring-table-row')
-  assert.equal(wiringRows.length, pageIdsOfType(page, 'wiring').length,
-    'the optional wiring appendix keeps one uncompressed row for every selected line')
-  pageIdsOfType(page, 'wiring').forEach((id) => {
-    const item = page.reportSource && reportModel.getProjectReportSections(page.reportSource)
-      .flatMap((section) => section.items).find((candidate) => candidate.id === id)
-    const rows = wiringRows.filter((line) => line.columns.title.includes(item.line.code))
-    assert.equal(rows.length, 1, 'the appendix retains each line code exactly once')
-    assert.ok(rows[0].columns.title.includes(item.line.purpose), 'the appendix keeps each line purpose')
-    assert.ok(rows[0].columns.route.includes(item.line.fromPort)
-      && rows[0].columns.route.includes(item.line.toPort), 'the appendix retains both endpoint ports')
-    if (item.line.notes) {
-      const notes = wiringDetailLines.filter((line) => line.style === 'wiring-table-note')
-        .flatMap((line) => [line.text, ...(line.wrappedLines || [])]).filter(Boolean).join('')
-        .replace(/\s+/g, '')
-      assert.ok(notes.includes(item.line.notes.replace(/\s+/g, '')),
-        'the appendix retains the complete saved line note')
-    }
-  })
+    ['dmx-details'], 'the selected attachment is the DMX address table')
   const dmxDetails = payload.attachments.find((attachment) => attachment.id === 'dmx-details')
   const dmxDetailLines = dmxDetails.pages.flatMap((reportPage) => reportPage.lines)
   assert.deepEqual(dmxDetailLines.filter((line) => line.style === 'diagram')
@@ -349,9 +309,8 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   page._reportPdfPath = 'temp://stale-report.pdf'
   page._reportPdfSignature = page.reportSignature
   page.setData({ reportPdfPath: page._reportPdfPath })
-  toggleAttachment(page, 'includeWiringDetails')
-  assert.equal(page.data.includeWiringDetails, false)
-  assert.equal(page.data.includeDmxDetails, true, 'turning off line details keeps DMX details selected')
+  toggleAttachment(page, 'includeDmxDetails')
+  assert.equal(page.data.includeDmxDetails, false)
   assert.equal(page.reportSignature, '', 'attachment changes invalidate the cached report signature')
   assert.deepEqual(page._reportPages, [], 'attachment changes discard cached preview pages')
   assert.equal(page.data.pageCount, 0)
@@ -361,109 +320,55 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   forceDenseLightingDetails = false
 }
 
-// A checkbox chooses export content. Folding a device pair or changing selection must
-// not change the wiring schedule, another section, or the physical connection status.
+// Old project schedules remain in storage but never enter report source or output.
 {
-  const { page, selectedIds } = createReportPage()
-  const section = () => page.data.selectionSections.find((entry) => entry.key === 'wiring')
-  const [group] = section().groups
-  const event = (id) => ({ currentTarget: { dataset: { id } } })
-  const original = structuredClone(page.reportSource.schedule)
-  assert.equal(section().groups.length, 1)
-  assert.equal(group.title, '调音台 A → 处理器 A')
-  assert.deepEqual(group.rows.map((row) => row.statusText), ['已核对', '已连接'])
-  toggleAttachment(page, 'includeWiringDetails')
-  page.toggleReportItem(event(group.rows[0].id))
-  assert.equal(section().groups[0].selectedCount, 1)
-  const partial = [...page.data.selectedItemIds]
-  page.toggleWiringGroup(event(group.id))
-  assert.deepEqual(page.data.selectedItemIds, partial)
-  page.toggleWiringGroupSelection(event(group.id))
-  assert.deepEqual(page.data.selectedItemIds, selectedIds, 'a partially selected group becomes fully selected')
-  assert.equal(page.data.collapsedWiring[group.id], true)
-  assert.equal(page.data.includeWiringDetails, true)
-  page.toggleWiringGroupSelection(event(group.id))
-  assert.deepEqual(page.data.selectedItemIds, selectedIds.filter((id) => !id.startsWith('line:')))
-  assert.equal(page.data.includeWiringDetails, false)
-  assert.equal(page.data.canIncludeWiringDetails, false)
-  assert.equal(section().selectedCount, 0)
-  page.toggleWiringGroup(event(group.id))
-  assert(!page.data.collapsedWiring[group.id])
-  assert.deepEqual(page.reportSource.schedule, original)
+  const storedProject = storage['audioTool.projects.v1'].find((item) => item.id === seed.projectId)
+  assert.ok(storedProject?.wiringSchedule?.lines?.length, 'fixture retains historical project wiring for exclusion coverage')
+  const { page } = createReportPage()
+  assert.equal(Object.hasOwn(page.reportSource, 'schedule'), false)
+  assert.equal(Object.hasOwn(page.reportSource.project, 'wiringSchedule'), false)
+  assert.deepEqual(page.data.selectionSections.map((section) => section.key), ['calculation', 'lighting'])
+  page.generateReport()
+  const payload = renderedPayloads.at(-1)
+  assert.equal(payload.selectedTypes.includes('wiring'), false)
+  assert.equal(Object.hasOwn(payload, 'selectedSchedule'), false)
+  assert.equal(JSON.stringify(payload).includes(storedProject.wiringSchedule.lines[0].id), false)
 }
 
+// A project with only historical wiring data opens as a genuinely empty report.
 {
-  const { page } = createReportPage()
-  const [left, right] = page.reportSource.schedule.lines
-  const lines = [
-    left, right,
-    { ...left, purpose: '前区补声', lengthText: '16', notes: '' },
-    { ...left, purpose: '后区补声', lengthText: '16', notes: '' },
-    ...['pending', 'checked'].map((status) => ({
-      ...left, status, fromDevice: '功放 A', toDevice: '主扩音箱', fromDeviceId: '', toDeviceId: '',
-      cableType: 'speaker', spec: '音箱线', connectorA: 'speakon4', connectorB: 'speakon4',
-    })),
-  ].map((line, i) => ({
-    ...line, id: 'test-' + i, code: 'A00' + (i + 1), fromPort: 'OUT ' + (i + 1), toPort: 'IN ' + (i + 1),
-    notes: i === 0 || i === 4 ? '现场核对' + i : '',
-  }))
-  const build = (entries, ids = entries.map((line) => 'line:' + line.id)) => originalBuildReportPayload({
-    ok: true, project: page.reportSource.project, schedule: { ...page.reportSource.schedule, lines: entries },
-  }, ids, [], { includeWiringDetails: true })
-  const full = build(lines)
-  assert.equal(full.pages.length, 1)
-  const body = full.pages[0].lines
-  assert.deepEqual(body.filter((line) => line.style === 'wiring-group').map((line) => line.count), ['4 条', '2 条'])
-  assert.deepEqual(body.find((line) => line.style === 'wiring-summary').statusCounts.map((entry) => entry.text),
-    ['已核对 4', '已连接 1', '待施工 1'])
-  assert.deepEqual(body.filter((line) => line.style === 'wiring-table-row').map((line) => line.columns.code),
-    lines.map((line) => line.code))
-  assert.match(body.find((line) => line.style === 'wiring-materials').text, /4 条 XLR.*2 条 Speakon NL4/)
-  const subset = build(lines, ['line:test-0', 'line:test-3'])
-  assert.equal(subset.selectedSchedule.lines.length, 2)
-  assert(!JSON.stringify([subset.pages, subset.attachments]).includes('现场核对4'))
-  const detail = subset.attachments[0].pages[0].lines
-  const noteIndex = detail.findIndex((line) => line.style === 'wiring-table-note')
-  assert.equal(detail[noteIndex - 1].columns.code, 'A001')
-  assert.equal(detail[noteIndex].text, '现场核对0')
+  const originalRecords = structuredClone(storage['audioTool.records.v1'])
+  const originalLighting = structuredClone(storage['audioTool.dmxLightingWorkspace.v2'])
+  const originalProject = structuredClone(storage['audioTool.projects.v1'].find((item) => item.id === seed.projectId))
+  const payloadCount = payloadCalls.length
+  const exportStart = exportCount
+  const routeStart = routes.length
+  try {
+    storage['audioTool.records.v1'] = []
+    const lighting = structuredClone(originalLighting)
+    delete lighting.contexts[seed.projectId]
+    storage['audioTool.dmxLightingWorkspace.v2'] = lighting
 
-  const mixed = build([lines[0], { ...lines[1], spec: '不同规格', connectorB: 'terminal' },
-    { ...lines[2], fromLocation: '机柜间' },
-    { ...lines[3], fromDeviceId: left.toDeviceId, toDeviceId: left.fromDeviceId }])
-  const printed = mixed.pages.flatMap((sheet) => sheet.lines)
-  assert.equal(printed.filter((line) => line.style === 'wiring-group' && !line.repeated).length, 3)
-  assert.match(printed.find((line) => line.columns?.code === 'A002').extraLines.join(''), /不同规格.*接线端子/)
-
-  const many = Array.from({ length: 200 }, (_, i) => ({
-    ...lines[i % 2], code: 'A' + String(i + 1).padStart(3, '0'), id: 'many-' + i, notes: '检查接线'.repeat(i % 3),
-  }))
-  const paged = build(many)
-  const printedRows = paged.pages.flatMap((sheet) => sheet.lines.filter((line) => line.style === 'wiring-table-row'))
-  assert.deepEqual(printedRows.map((row) => row.cells[0].lines.join('').endsWith('*')),
-    many.map((line) => Boolean(line.notes)), 'a long note index is marked on the affected line numbers')
-  for (const sheets of [paged.pages, paged.attachments[0].pages]) {
-    assert(sheets.length > 1)
-    assert.deepEqual(sheets.flatMap((sheet) => sheet.lines.filter((line) => line.style === 'wiring-table-row')
-      .map((line) => line.columns.code)), many.map((line) => line.code))
-    for (const sheet of sheets) {
-      const heading = sheet.lines.findIndex((line) => line.style === 'wiring-group')
-      assert(heading >= 0 && heading < sheet.lines.findIndex((line) => line.style === 'wiring-table-row'))
-      assert.equal(sheet.height, reportModel.REPORT_A4_PAGE_HEIGHT)
-      assert(sheet.top + sheet.header.height + sheet.lines.reduce((n, line) => n + line.lineHeight, 0) <= sheet.height - 56)
-    }
+    const { page } = createReportPage()
+    assert.ok(originalProject.wiringSchedule.lines.length > 0)
+    assert.equal(page.data.totalCount, 0)
+    assert.equal(page.data.hasSelection, false)
+    assert.deepEqual(page.data.selectionSections, [])
+    assert.equal(Object.hasOwn(page.reportSource.project, 'wiringSchedule'), false)
+    page.generateReport()
+    assert.equal(payloadCalls.length, payloadCount, 'a schedule alone never builds a report payload')
+    assert.equal(exportCount, exportStart, 'an empty report creates no preview images')
+    assert.equal(routes.length, routeStart, 'an empty report does not open an image bridge')
+  } finally {
+    storage['audioTool.records.v1'] = originalRecords
+    storage['audioTool.dmxLightingWorkspace.v2'] = originalLighting
   }
 }
 
-// Initial projects with only calculation records keep the previous all-selected flow,
-// and neither attachment is enabled without its corresponding selected content.
+// Initial projects with only calculation records keep the all-selected flow and no attachments.
 {
-  const originalProjects = structuredClone(storage['audioTool.projects.v1'])
   const originalLighting = structuredClone(storage['audioTool.dmxLightingWorkspace.v2'])
   try {
-    const projects = structuredClone(originalProjects)
-    const project = projects.find((entry) => entry.id === seed.projectId)
-    project.wiringSchedule = { ...project.wiringSchedule, lines: [], revision: project.wiringSchedule.revision + 1 }
-    storage['audioTool.projects.v1'] = projects
     const lighting = structuredClone(originalLighting)
     delete lighting.contexts[seed.projectId]
     storage['audioTool.dmxLightingWorkspace.v2'] = lighting
@@ -473,26 +378,17 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
     assert.deepEqual(page.data.selectedItemIds, calculationIds,
       'calculation-only projects keep every record selected by default')
     assert.equal(page.data.selectedCount, page.data.totalCount)
-    assert.equal(page.data.canIncludeWiringDetails, false)
-    assert.equal(page.data.canIncludeDmxDetails, false)
     assert.deepEqual(page.data.attachmentOptions, [])
-    assert.equal(page.data.hasWiringContent, false, 'projects without lines hide that attachment row')
-    assert.equal(page.data.hasLightingContent, false, 'projects without lighting hide that attachment row')
-    toggleAttachment(page, 'includeWiringDetails')
-    toggleAttachment(page, 'includeDmxDetails')
-    assert.equal(page.data.includeWiringDetails, false, 'the empty line attachment cannot be enabled')
-    assert.equal(page.data.includeDmxDetails, false, 'the empty DMX attachment cannot be enabled')
+    assert.equal(page.data.hasLightingContent, false)
+    assert.equal(page.data.canIncludeDmxDetails, false)
   } finally {
-    storage['audioTool.projects.v1'] = originalProjects
     storage['audioTool.dmxLightingWorkspace.v2'] = originalLighting
   }
 }
 
-// A source refresh that removes selected lines clears their now-unavailable appendix,
-// drops only missing candidates, and invalidates stale preview/PDF output.
+// Refreshing a report after its selected lighting source disappears clears stale output.
 {
-  const { page, selected } = createReportPage()
-  toggleAttachment(page, 'includeWiringDetails')
+  const { page } = createReportPage()
   page.generateReport()
   assert.equal(page.data.mode, 'preview', page.data.pageStatus)
   page.backToSelection()
@@ -500,32 +396,23 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   page._reportPdfSignature = page.reportSignature
   page.setData({ reportPdfPath: page._reportPdfPath })
 
-  const originalProjects = structuredClone(storage['audioTool.projects.v1'])
+  const originalLighting = structuredClone(storage['audioTool.dmxLightingWorkspace.v2'])
   try {
-    const projects = structuredClone(originalProjects)
-    const project = projects.find((entry) => entry.id === seed.projectId)
-    project.wiringSchedule = { ...project.wiringSchedule, lines: [], revision: project.wiringSchedule.revision + 1 }
-    storage['audioTool.projects.v1'] = projects
+    const lighting = structuredClone(originalLighting)
+    delete lighting.contexts[seed.projectId]
+    storage['audioTool.dmxLightingWorkspace.v2'] = lighting
     page.generateReport()
 
-    const remainingLightingIds = selected.filter((item) => item.type === 'lighting').map((item) => item.id)
-    assert.deepEqual(page.data.selectedItemIds, remainingLightingIds,
-      'source refresh removes missing lines while preserving the selected lighting plan')
-    assert.equal(page.data.canIncludeWiringDetails, false)
-    assert.equal(page.data.hasWiringContent, false)
-    assert.equal(page.data.includeWiringDetails, false,
-      'a removed source item cannot leave its attachment enabled')
-    assert.equal(page.data.canIncludeDmxDetails, true)
-    assert.equal(page.data.hasLightingContent, true)
-    assert.equal(page.data.mode, 'select', 'changed source requires the user to inspect the refreshed candidates')
+    assert.deepEqual(page.data.selectedItemIds, [])
+    assert.equal(page.data.canIncludeDmxDetails, false)
+    assert.equal(page.data.hasLightingContent, false)
+    assert.equal(page.data.mode, 'select', 'changed source requires a refreshed selection')
     assert.equal(page.data.pageCount, 0)
     assert.equal(page.data.reportPdfPath, '')
     assert.equal(page._reportPdfPath, '')
     assert.match(page.data.pageStatus, /项目内容有变化/)
-    toggleAttachment(page, 'includeWiringDetails')
-    assert.equal(page.data.includeWiringDetails, false, 'an unavailable attachment stays disabled')
   } finally {
-    storage['audioTool.projects.v1'] = originalProjects
+    storage['audioTool.dmxLightingWorkspace.v2'] = originalLighting
   }
 }
 
@@ -574,7 +461,6 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   assert.equal(page.data.pageStatus, payloadError,
     'the selection page preserves the specific legacy lighting error')
   assert.ok(toasts.some((toast) => toast.title === '灯位内容暂不可用于报告'))
-  assert.equal(page.data.includeWiringDetails, false)
   assert.equal(page.data.includeDmxDetails, false)
   payloadError = ''
 }
@@ -587,10 +473,9 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   const routeStart = routes.length
   page.generateReport()
   assert.equal(page._buildingImagePlan.bridges.audioWiring.length, 1)
-  assert.match(page.data.pageEstimateText, /工具图至少 1 页。预计至少 .*接线图分页待测量/)
+  assert.match(page.data.pageEstimateText, /工具图至少 1 页。预计至少 .*工具图分页待测量/)
   assert.equal(routes.length, routeStart + 1)
   assert.ok(routes.at(-1).startsWith('/pages/audio-wiring/report-bridge?'))
-  assert.equal(routes.some((route) => route.startsWith('/pages/project-wiring/report-bridge?')), false)
   const active = page._activeReportBridge
   page.applyReportBridgeResult({
     ok: true, bridge: active.bridge, ticket: active.ticket, revision: active.revision, fingerprint: page._sourceFingerprint,
@@ -602,18 +487,18 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   assert.match(page.data.pageEstimateText, /JPEG.*32 MiB/)
 }
 
-// Count actual tool segments before drawing. A page over the limit can be removed
-// without losing the wiring appendix, or previewed without enabling PDF export.
+// Count actual tool segments before drawing and preserve preview-only behavior above the PDF page limit.
 {
   const { page, items } = createReportPage()
-  const wiring = items.find(item => item.type === 'wiring')
+  const lighting = items.find(item => item.type === 'lighting')
   const spl = items.find(item => item.record?.module === 'spl')
-  page.updateSelection([wiring.id, spl.id])
-  toggleAttachment(page, 'includeWiringDetails')
+  page.updateSelection([lighting.id, spl.id])
+  toggleAttachment(page, 'includeDmxDetails')
   let draws = 0
   let modal
   wx.showModal = options => { modal = options }
   page.renderReportPage = () => { draws++ }
+  returnEmptyLightingPlan = true
   preflightBodyCount = 118
   page.generateReport()
   assert.equal(draws, 0)
@@ -621,19 +506,20 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
   assert.match(modal.title, /120/)
   modal.complete({ confirm: false })
   assert.equal(page.data.mode, 'select')
-  assert.equal(page.data.includeWiringDetails, true)
-  assert.deepEqual(page.data.selectedItemIds, [wiring.id, spl.id])
+  assert.equal(page.data.includeDmxDetails, true)
+  assert.deepEqual(page.data.selectedItemIds, [lighting.id, spl.id])
   page.generateReport()
   modal.complete({ confirm: true })
   assert.equal(draws, 1)
   page.cancelReportGeneration()
   modal = null
-  toggleAttachment(page, 'includeWiringDetails')
+  toggleAttachment(page, 'includeDmxDetails')
   page.generateReport()
   assert.equal(draws, 2)
   assert.equal(modal, null)
   assert.match(page.data.pageEstimateText, /正文 118 页 · 附件 0 页 · 工具图 2 页。预计 120 页/)
   preflightBodyCount = 0
+  returnEmptyLightingPlan = false
 }
 
 // Two fixtures share the last of 31 positions. Use the real layout, captions,
@@ -692,10 +578,10 @@ assert(reportWxml.indexOf('class="report-attachments"') < reportWxml.indexOf('wx
     page.generateReport()
     assert.equal(page.data.mode, 'select')
     assert.equal(page.data.includeLightingDetails, false)
-    assert.deepEqual(page.data.attachmentOptions.map(o => o.title), ['逐线明细', '逐灯 DMX 地址表'])
+    assert.deepEqual(page.data.attachmentOptions.map(o => o.title), ['逐灯 DMX 地址表'])
   }
 }
 
 adapter.buildReportImageTasks = originalBuildReportImageTasks
 reportModel.buildReportPayload = originalBuildReportPayload
-console.log('Inline report controller checks passed (selected preflight, body diagrams, complete wiring, empty queue, red errors, and audio bridge).')
+console.log('Inline report controller checks passed (historical schedule exclusion, calculations, lighting, empty reports, PDF limits, and audio bridge).')

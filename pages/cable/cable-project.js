@@ -1,4 +1,4 @@
-const { projectChoice, filterProjects } = require('../common/project-save')
+const { projectChoice, filterProjects, findProjectSaveRecord } = require('../common/project-save')
 // Project save flow for the cable calculator page.
 
 function createCableProjectData() {
@@ -39,7 +39,8 @@ function createCableProjectMethods(runtime = {}) {
   const PROJECT_CLOSE_DURATION = 320
 
   function projectMetadataDefaults(payload, projectId, recordId) {
-    const record = (recordId && getRecordById(recordId)) || getRecordByPayload(payload)
+    const record = findProjectSaveRecord(projectId, recordId, getRecordById,
+      () => getRecordByPayload(payload, { projectId }))
     const view = record ? getProjectRecordView(record, projectId) : null
     return view?.hasProjectMetadata
       ? { projectConfigName: view.title, projectConfigNote: view.projectNote || '' }

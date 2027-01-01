@@ -10,11 +10,8 @@ const fixtures = [
   { stableId: 'secret-id', groupName: '面光', name: '主灯', fixtureModel: 'TL-SL323', addressText: 'A001', rangeText: 'A001–A002' },
   { stableId: 'other', groupName: '面光', addressText: 'B001', rangeText: 'B001–B002' },
 ]
-const lines = ['pending', 'connected', 'checked'].map((status, i) => ({
-  id: 'internal-' + i, code: 'A00' + (i + 1), fromDevice: '调音台', toDevice: '音箱', status, notes: '备注' + i,
-}))
-const search = (searchText, wiringPendingOnly = false) => buildProjectContentView({
-  projectId: 'p', searchText, wiringPendingOnly, lightingFixtures: fixtures, wiringSchedule: { lines },
+const search = (searchText, filter = 'all') => buildProjectContentView({
+  projectId: 'p', searchText, filter, lightingFixtures: fixtures, hasLightingContext: true,
   records: [{ projectIds: ['p'], module: 'limiter', preferences: { amplifierModel: 'TC-22000', stableId: 'secret-id' } }],
 })
 for (const text of ['stableId', 'secret-id', 'fromDevice', 'internal-0', 'amplifierModel', 'groupName']) {
@@ -24,16 +21,13 @@ for (const text of ['SH-200CS', 'TL-SL323', '主灯', 'a001-a002', 'A002']) {
   assert.deepEqual(search(text).visibleLightingFixtures, [fixtures[0]], text)
 }
 assert.equal(search('面光').visibleLightingFixtures.length, 2)
-assert.equal(search('A001').visibleWiringLines.length, 1)
 assert.equal(search('A001').visibleLightingFixtures.length, 1)
 assert.equal(search('AK-2C2000').visibleRecords.length, 1)
-for (const [i, text] of ['待施工', '已连接', '已核对'].entries()) {
-  assert.deepEqual(search(text).visibleWiringLines.map(row => row.id), [lines[i].id])
-}
-assert.equal(search('调音台', true).visibleWiringLines.length, 2)
-assert.equal(search('待核对').visibleWiringLines.length, 2)
-assert.equal(search('备注1', true).visibleWiringLines[0].id, lines[1].id)
-assert.equal(search('已核对', true).visibleWiringLines.length, 0)
+assert.equal(search('A001', 'calculations').visibleLightingFixtures.length, 0)
+assert.equal(search('A001', 'calculations').visibleRecords.length, 0)
+assert.equal(search('AK-2C2000', 'calculations').visibleRecords.length, 1)
+assert.equal(search('面光', 'lighting').visibleRecords.length, 0)
+assert.equal(search('面光', 'lighting').visibleLightingFixtures.length, 2)
 
 const runtime = createRuntime()
 const { createProject } = require('../utils/records')

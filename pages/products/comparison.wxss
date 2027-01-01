@@ -1,0 +1,227 @@
+@import "../../styles/theme-page-shared.wxss";
+@import "../../styles/tool-ui-tokens.wxss";
+
+.comparison-page {
+	display: flex;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100vh;
+	min-height: 0;
+	flex-direction: column;
+	background: var(--theme-page-bg);
+	color: var(--tx);
+}
+
+.comparison-content {
+	display: flex;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+	padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+	flex-direction: column;
+}
+
+.comparison-page-heading {
+	display: flex;
+	min-height: 44px;
+	margin-bottom: 8px;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.comparison-page-summary {
+	min-width: 0;
+	color: var(--tx);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.product-difference-toggle {
+	display: flex;
+	min-height: 44px;
+	flex: 0 0 auto;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	white-space: nowrap;
+	color: var(--ts);
+	font-size: 12px;
+}
+
+.comparison-table-scroll {
+	width: 100%;
+	height: 0;
+	min-height: 0;
+	flex: 1;
+}
+
+.product-comparison-table {
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	border-radius: var(--tool-list-radius);
+	background: var(--tv);
+}
+
+.product-comparison-row {
+	display: grid;
+	box-sizing: border-box;
+	min-height: 48px;
+	grid-template-columns: 104px repeat(2, minmax(0, 1fr));
+	white-space: normal;
+}
+
+.product-comparison-row + .product-comparison-row {
+	border-top: 1rpx solid var(--td);
+}
+
+.columns-3 .product-comparison-row {
+	grid-template-columns: 80px repeat(3, minmax(0, 1fr));
+}
+
+.product-comparison-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	min-height: 48px;
+	border-radius: var(--tool-list-radius) var(--tool-list-radius) 0 0;
+	background: var(--tc);
+}
+
+.product-comparison-label,
+.product-comparison-value {
+	display: flex;
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 14px 8px;
+	align-items: center;
+	color: var(--ts);
+	font-size: 13px;
+	font-weight: 400;
+	line-height: 1.4;
+	word-break: normal;
+	overflow-wrap: anywhere;
+}
+
+.product-comparison-label {
+	justify-content: flex-start;
+	text-align: left;
+}
+
+.columns-3 .product-comparison-label {
+	padding-right: 3px;
+}
+
+.product-comparison-value {
+	justify-content: flex-end;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: pre-line;
+}
+
+.columns-2 .product-comparison-value {
+	justify-content: center;
+	text-align: center;
+}
+
+.product-comparison-different .product-comparison-label {
+	color: var(--tx);
+	font-weight: 600;
+}
+
+.product-comparison-different .product-comparison-value {
+	color: var(--tx);
+	font-weight: 500;
+}
+
+.product-comparison-head .product-comparison-value {
+	color: var(--tx);
+	font-weight: 650;
+}
+
+.product-comparison-group-row {
+	min-height: 38px;
+	background: var(--theme-page-bg);
+}
+
+.product-comparison-group-row .product-comparison-label {
+	grid-column: 1 / -1;
+	min-height: 38px;
+	padding: 9px 10px;
+	color: var(--tx);
+	font-weight: 600;
+}
+
+.product-comparison-tip {
+	display: block;
+	box-sizing: border-box;
+	padding: 20px 14px;
+	color: var(--ts);
+	font-size: 12px;
+	line-height: 1.55;
+	text-align: center;
+}
+
+.comparison-empty {
+	box-sizing: border-box;
+	padding: 28px 18px;
+	color: var(--ts);
+	font-size: 14px;
+	text-align: center;
+}
+
+@media (max-width: 350px) {
+	.comparison-content {
+		padding-right: 8px;
+		padding-left: 8px;
+	}
+
+	.product-comparison-row {
+		min-height: 40px;
+		grid-template-columns: 92px repeat(2, minmax(0, 1fr));
+	}
+
+	.product-comparison-head {
+		min-height: 40px;
+	}
+
+	.product-comparison-group-row {
+		min-height: 38px;
+	}
+
+	.columns-3 .product-comparison-row {
+		grid-template-columns: 70px repeat(3, minmax(0, 1fr));
+	}
+
+	.product-comparison-label,
+	.product-comparison-value {
+		padding: 10px 6px;
+		font-size: 12px;
+	}
+
+	.columns-3 .product-comparison-label {
+		padding-right: 3px;
+	}
+
+	.columns-3 .product-comparison-value {
+		padding-right: 4px;
+		padding-left: 3px;
+	}
+}
+
+@media (prefers-color-scheme: dark) {
+	.product-comparison-table {
+		background: var(--tc);
+	}
+
+	.product-comparison-row {
+		border-color: var(--td);
+	}
+
+	.product-comparison-head {
+		background: var(--tv);
+		color: var(--tx);
+	}
+}

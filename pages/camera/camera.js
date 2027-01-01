@@ -1064,6 +1064,14 @@ Page({
     decorateCameraResult(result, camera, fov, {
       viewIndex: state.viewIndex, sceneMode, heightMode, fixedCameraHeightText: state.fixedCameraHeightText,
     })
+    const pitchParts = result.presentationPitchLabel.match(/^(俯角|仰角|水平) (.+°)$/)
+    const cameraSummary = {
+      distance: result.presentationDistanceText.replace(/ m$/, ''),
+      height: result.presentationHeightText.replace(/ m$/, ''),
+      heightHasUnit: result.presentationHeightText.endsWith(' m'),
+      pitch: result.horizontalOnly ? result.presentationAimText : pitchParts ? pitchParts[2] : result.presentationPitchLabel,
+      direction: pitchParts ? { 俯角: '俯', 仰角: '仰', 水平: '水平' }[pitchParts[1]] : '',
+    }
     const pageState = { ...state, result }
     cancelCameraReportUi(this)
     const resultReportChanges = resetCameraResultReportIfStale(
@@ -1078,6 +1086,7 @@ Page({
       ...calculatedChanges,
       selectedCamera,
       result,
+      cameraSummary,
       resultUpdating: false,
       resultZoneReserved: true,
       operationUnsupportedMessage: '',

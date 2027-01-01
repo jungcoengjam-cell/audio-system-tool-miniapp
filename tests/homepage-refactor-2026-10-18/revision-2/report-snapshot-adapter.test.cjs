@@ -169,22 +169,22 @@ const modules = new Set(calculationItems.map((item) => item.record.module))
 assert.deepEqual([...modules].sort(), [
   'audioWiring', 'camera', 'cable', 'dmxAddress', 'gainStructure', 'ledScreen', 'limiter', 'spl',
 ].sort())
-assert.deepEqual(items.filter((item) => item.type === 'wiring').map((item) => item.line.id), [
-  'line-report-a-001', 'line-report-a-002',
-])
+assert.deepEqual(items.map((item) => item.type).filter((type) => type === 'wiring'), [])
+assert.equal(Object.hasOwn(source.project, 'wiringSchedule'), false,
+  'historical project wiring is removed from the report source')
 assert.equal(items.filter((item) => item.type === 'lighting').length, 1)
 assert.ok(storageReads.length > 0, 'seed should exercise the saved-record snapshot source')
 
 const payload = reportModel.buildReportPayload(source, items.map((item) => item.id))
 assert.ok(payload)
 const payloadText = payload.pages.flatMap((page) => page.lines.flatMap(reportLineContent)).join('\n')
-assert.ok(payloadText.includes('OUT 1') && payloadText.includes('IN L'))
-assert.ok(payloadText.includes('OUT 2') && payloadText.includes('IN R'))
+assert.equal(payload.selectedTypes.includes('wiring'), false)
+assert.equal(Object.hasOwn(payload, 'selectedSchedule'), false)
 assert.equal(payload.attachments.length, 0, 'both optional report appendices are off by default')
 assert.equal(payload.pages.flatMap((page) => page.lines).filter((line) => line.style === 'fixture-legend').length, 0,
   'the concise body uses grouped lighting rows instead of the former per-fixture legend')
 const payloadWithDetails = reportModel.buildReportPayload(source, items.map((item) => item.id), [], {
-  includeWiringDetails: true, includeDmxDetails: true,
+  includeDmxDetails: true,
 })
 const payloadDetailText = payloadWithDetails.attachments.flatMap((attachment) => attachment.pages)
   .flatMap((page) => page.lines.flatMap(reportLineContent)).join('\n')
@@ -778,17 +778,6 @@ assert.ok(callText(audioCanvas).length > 0, 'audio-wiring report renderer should
 assert.ok(audioCanvas.calls.filter((call) => call.method === 'drawImage').length >= 2,
   'audio-wiring report should use the native connector photos')
 
-const wiring = require('../../../pages/project-wiring/report')
-const wiringReport = wiring.buildScheduleReportPages(source.project.name, source.schedule, 'project')
-assert.equal(wiringReport.lineCount, 2)
-assert.ok(wiringReport.pages.length > 0)
-const wiringCanvas = createCanvasSpy()
-wiring.drawScheduleReport(wiringCanvas, wiringReport.pages[0], { theme: 'light' })
-const wiringText = callText(wiringCanvas).join('\n')
-assert.ok(wiringText.includes('OUT 1') && wiringText.includes('IN L'))
-assert.ok(wiringText.includes('OUT 2') && wiringText.includes('IN R'))
-assert.ok(wiringText.includes('18.') && wiringText.includes('5 m') && wiringText.includes('20') && wiringText.includes('m'))
-
 const longRecord = makeLongDmxRecord()
 assert.ok(longRecord.resultText.split('\n').length > adapter.MAX_RESULT_LINES)
 const longResult = adapter.buildReportImageTasks({ id: 'record:long-dmx', type: 'calculation', record: longRecord }, '', nativeMeasureContext)
@@ -940,29 +929,19 @@ const flowPage = {
 flowPage.onLoad({ id: seed.projectId })
 const flowReportItems = reportModel.getProjectReportSections(flowPage.reportSource).flatMap((section) => section.items)
 const flowLightingItem = flowReportItems.find((item) => item.type === 'lighting')
-const flowWiringItems = flowReportItems.filter((item) => item.type === 'wiring')
 assert.ok(flowLightingItem, 'the seeded project must produce a lighting report candidate')
-flowPage.updateSelection([...flowWiringItems, flowLightingItem].map((item) => item.id))
+assert.equal(flowReportItems.some((item) => item.type === 'wiring'), false)
+assert.equal(Object.hasOwn(flowPage.reportSource.project, 'wiringSchedule'), false)
+flowPage.updateSelection([flowLightingItem.id])
 flowPage.generateReport()
 assert.equal(flowPage.data.mode, 'preview', flowPage.data.pageStatus)
 assert.equal(flowPage.data.isGenerating, false)
 assert.equal(flowPage.data.pageCount, flowPage._buildingPayload.pages.length,
-  'the normal report flow must keep wiring and lighting diagrams inside the report body pages')
+  'the normal lighting-only flow renders its selected report body pages')
 assert.deepEqual(flowPage._buildingPayload.attachments, [],
   'the normal report flow leaves both optional appendices off by default')
 assert.ok(flowPage._buildingPayload.pages.flatMap((page) => page.lines).some((line) => line.style === 'diagram'),
   'the normal report payload must contain the preflighted lighting diagram')
-const flowWiringRows = flowPage._buildingPayload.pages.flatMap((page) => page.lines)
-  .filter((line) => line.style === 'wiring-table-row')
-assert.equal(flowWiringRows.length, flowWiringItems.length, 'the body must include one row per selected project line')
-flowWiringItems.forEach((item) => {
-  const row = flowWiringRows.find((line) => line.columns.title.includes(item.line.code))
-  assert.ok(row && row.columns.title.includes(item.line.code)
-    && row.columns.route.includes(item.line.fromPort) && row.columns.route.includes(item.line.toPort)
-    && row.cells.find((cell) => cell.key === 'length').lines.join('') === `${item.line.lengthText} m`
-    && row.cells.find((cell) => cell.key === 'status').lines.join('') === item.statusText,
-  `the route row prints its own length and construction status for ${item.line.code}`)
-})
 const flowLightingFixture = flowPage.reportSource.lighting.fixtures[0]
 const flowGlobalFixtureIds = flowPage.reportSource.lighting.scheme.groupIds
   .flatMap((groupId) => flowPage.reportSource.lighting.scheme.fixtureIdsByGroup[groupId])
@@ -976,10 +955,10 @@ assert.ok(!/約\d+%|[XY]\s*[:：]/.test(JSON.stringify(flowLightingRows)),
   'the grouped body index does not repeat coordinates or percentages')
 assert.ok(flowCanvases.some((canvas) => canvas.calls.some((call) => call.method === 'clip')),
   'the normal report renderer must draw the embedded diagram inside a body canvas')
-assert.ok(flowPage.data.reportPages.every((page) => !page.itemId), 'wiring and lighting must not be appended as duplicate image pages')
-assert.equal(flowPage._activeReportBridge, undefined, 'a wiring-plus-lighting report must not open any bridge')
+assert.ok(flowPage.data.reportPages.every((page) => !page.itemId), 'the lighting diagram remains embedded without duplicate image pages')
+assert.equal(flowPage._activeReportBridge, undefined, 'a lighting-only report does not open the audio wiring bridge')
 assert.equal(flowPage._imageQueue, null, 'body diagrams must not create a duplicate image queue')
 global.wx = previousWx
 global.Page = previousPage
 
-console.log(`Report snapshot adapter: PASS (${directImageCount} direct native images, audio-wiring connector photos, ${wiringReport.lineCount} wiring lines, lighting addresses, complete long DMX pages)`)
+console.log(`Report snapshot adapter: PASS (${directImageCount} direct native images, audio-wiring connector photos, lighting addresses, complete long DMX pages, and project-wiring exclusion)`)

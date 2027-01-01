@@ -12,6 +12,7 @@ global.wx = {
 global.Page = (definition) => {
   page = { ...definition, data: structuredClone(definition.data), setData(patch, callback) {
     this.lastPatch = patch
+    if (patch.recordGroups) this.lastProjectViewPatch = patch
     Object.assign(this.data, patch)
     callback?.()
   } }
@@ -46,11 +47,10 @@ const groupedProjectRecordCount = page.data.recordGroups
   .reduce((total, group) => total + (Array.isArray(group.records) ? group.records.length : 0), 0)
 if (projectRecords.length !== count
   || page.data.project?.recordCount !== count
-  || page.data.records.length !== count
   || groupedProjectRecordCount !== count) {
-  throw new Error(`Project record fixture is incomplete: ${projectRecords.length}/${page.data.records.length}/${groupedProjectRecordCount}/${count}`)
+  throw new Error(`Project record fixture is incomplete: ${projectRecords.length}/${groupedProjectRecordCount}/${count}`)
 }
-const projectViewBytes = bytes(page.lastPatch)
+const projectViewBytes = bytes(page.lastProjectViewPatch)
 const reportModel = require(path.join(root, 'pages/records/report-model'))
 const reportSource = reportModel.loadProjectReportSource(project.id)
 if (!reportSource.ok) throw new Error(`Project PDF report source failed: ${reportSource.error}`)

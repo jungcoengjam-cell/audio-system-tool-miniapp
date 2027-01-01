@@ -27,6 +27,7 @@ const keys = {
   recovery: 'audioTool.recovery.v1',
   backups: 'audioTool.storageMigrationBackups.v1',
   journal: 'audioTool.storageMigrationJournal.v1',
+  wiringRetirement: 'audioTool.projectWiringRetirement.v1',
 }
 const businessKeys = [keys.projects, keys.records, keys.favorites, keys.recovery]
 const project = { id: 'project-one', name: '项目一', createdAt: 100, updatedAt: 200 }
@@ -68,6 +69,25 @@ function isStorageSnapshot(value) {
 function comparableTrace(trace) {
   const ignored = new Set()
   trace.forEach((event, index) => {
+    if (event.key === keys.wiringRetirement) {
+      assert.equal(event.operation, 'get', 'A pre-completed retirement marker must only be read')
+      assert.equal(event.ok, true)
+      assert.equal(event.value, 1)
+      const schemaRead = trace[index - 1]
+      const journalRead = trace[index - 2]
+      assert.equal(journalRead?.operation, 'get')
+      assert.equal(journalRead?.key, keys.writeJournal)
+      assert.equal(journalRead?.ok, true)
+      assert.equal(journalRead?.value?.$type, 'undefined')
+      assert.equal(schemaRead?.operation, 'get')
+      assert.equal(schemaRead?.key, keys.schema)
+      assert.equal(schemaRead?.ok, true)
+      assert.equal(schemaRead?.value, 4)
+      ignored.add(index - 2)
+      ignored.add(index - 1)
+      ignored.add(index)
+      return
+    }
     if (event.operation !== 'set' || event.key !== keys.writeJournal) return
     let start = -1
     for (let previous = index - 1; previous >= 0; previous -= 1) {
@@ -132,6 +152,18 @@ function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
 }
 
+function historicalApiExports(api, version) {
+  const exports = Object.keys(api).filter((key) => !intentionalRecoveryExports.has(key))
+  if (version === 'current') {
+    assert.equal(typeof api.getProjectWiring, 'undefined', 'Retired wiring API must be absent')
+    assert.equal(typeof api.saveProjectWiring, 'undefined', 'Retired wiring API must be absent')
+    assert.equal(typeof api.retireProjectWiringData, 'function', 'Project wiring data cleanup API must be present')
+    exports.splice(exports.indexOf('retireProjectWiringData'), 1)
+    exports.push('getProjectWiring', 'saveProjectWiring')
+  }
+  return exports.sort()
+}
+
 function storageSnapshot(storage) {
   return [...storage.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
@@ -154,7 +186,8 @@ function createPlatform(initial, failureRules = [], { removeAvailable = true } =
     getStorageSync(key) {
       assert.equal(this, wx, 'wx.getStorageSync must keep the platform receiver')
       const failed = shouldFail('get', key)
-      const value = storage.get(key)
+      const value = storage.has(key) ? storage.get(key)
+        : key === keys.wiringRetirement ? 1 : undefined
       trace.push({ operation: 'get', key, ok: !failed, value: copy(value) })
       if (failed) throw new Error(`injected read failure: ${key}`)
       return value === undefined ? undefined
@@ -196,13 +229,32 @@ function createRecordsRealm(version, wx, platform) {
     : version === 'phase2-before' ? path.join(phase2BeforeRoot, 'records.js') : currentRecordsPath
   const source = fs.readFileSync(sourcePath, 'utf8')
   let cachedApi = null
+  let cachedMigration = null
+
+  function requireMigrationInRealm() {
+    if (cachedMigration) return cachedMigration
+    const migrationPath = path.join(root, 'utils/record-migration.js')
+    const migrationSource = fs.readFileSync(migrationPath, 'utf8')
+    const migrationModule = { exports: {} }
+    const wrapper = new vm.Script(
+      `(function (require, module, exports, __filename, __dirname) {\n${migrationSource}\n})`,
+      { filename: migrationPath },
+    ).runInContext(context)
+    wrapper((request) => currentRecordsRequire(request), migrationModule, migrationModule.exports,
+      migrationPath, path.dirname(migrationPath))
+    cachedMigration = migrationModule.exports
+    return cachedMigration
+  }
 
   function requireRecords() {
     if (cachedApi) return cachedApi
     const module = { exports: {} }
-    const loadDependency = (request) => version === 'phase2-before' && request === './record-storage'
-      ? require(storageRecoveryBeforePath)
-      : currentRecordsRequire(request)
+    const loadDependency = (request) => {
+      if (version === 'current' && request === './record-migration') return requireMigrationInRealm()
+      return version === 'phase2-before' && request === './record-storage'
+        ? require(storageRecoveryBeforePath)
+        : currentRecordsRequire(request)
+    }
     const wrapper = new vm.Script(
       `(function (require, module, exports, __filename, __dirname) {\n${source}\n})`,
       { filename: sourcePath },
@@ -230,7 +282,7 @@ function runScenario(version, initial, execute, failureRules = [], platformOptio
     const outcome = execute({ api, platform, realm })
     return {
       // The frozen comparison covers the pre-existing API; recovery retention is tested separately.
-      exports: Object.keys(api).filter((key) => !intentionalRecoveryExports.has(key)).sort(),
+      exports: historicalApiExports(api, version),
       outcome: withoutJournalIO(copy(outcome)),
       trace: comparableTrace(platform.trace),
       storage: withoutJournalIO(platform.snapshot()),
@@ -340,7 +392,7 @@ function runInstanceIsolationAndDynamicWx(version) {
     return withoutJournalIO({
       sameBeforeClear: repeatedRequire === firstApi,
       isolatedAfterClear: secondApi !== firstApi,
-      exports: Object.keys(firstApi).filter((key) => !intentionalRecoveryExports.has(key)).sort(),
+      exports: historicalApiExports(firstApi, version),
       firstRead: copy(firstRead),
       cachedFirstRead: copy(cachedFirstRead),
       secondInstanceRead: copy(secondInstanceRead),
@@ -406,6 +458,32 @@ function runPhase2Suite(version) {
   return { rawWriteAndRollbackFailure, journalCleanupFailure }
 }
 
+function assertPhase2OutcomeContract(currentPhase2, phase2Before) {
+  for (const name of Object.keys(currentPhase2)) {
+    assert.deepEqual(currentPhase2[name].exports, phase2Before[name].exports,
+      `${name}: the existing exported API remains unchanged`)
+    assert.deepEqual(currentPhase2[name].outcome, phase2Before[name].outcome,
+      `${name}: migration and restore results remain unchanged`)
+  }
+}
+
+function assertPhase2FailureKeepsCurrent(currentPhase2) {
+  for (const [name, scenario] of Object.entries(currentPhase2)) {
+    assert.equal(scenario.outcome.restored, false, `${name}: injected failure must abort restore`)
+    const storage = new Map(scenario.storage)
+    assert.equal(storage.get(keys.schema), 4, `${name}: current schema remains usable`)
+    const currentProjects = storage.get(keys.projects)
+    assert.equal(currentProjects[0].id, 'legacy-project', `${name}: current project remains present`)
+    assert.equal(storage.get(keys.records)[0].id, 'legacy-record', `${name}: current record remains present`)
+    const backups = storage.get(keys.backups).entries
+    const rollbackPoints = backups.filter((entry) => entry.migration === 'restore-rollback-v1')
+    assert.equal(rollbackPoints.length, 0, `${name}: successful transaction rollback restores the prior backup list`)
+    assert.equal(backups.length, 1, `${name}: the prior backup list is restored without the failed restore's rollback point`)
+    assert.ok(backups.some((entry) => entry.id === scenario.outcome.backupId),
+      `${name}: selected migration backup remains available for retry`)
+  }
+}
+
 function digest(value) {
   return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
@@ -460,8 +538,8 @@ const expectedDigests = {
   recoveryRetry: 'efb5b8a61137270dd07f5787c7def033b25519975acb77f3eea83fec492a15d1',
 }
 const expectedPhase2Digests = {
-  rawWriteAndRollbackFailure: '5d3b07b6f08119c7cf92a6c68d1f7207c9ac3df73a82d9ee166a626033014eb7',
-  journalCleanupFailure: '4be647e0d9f6b111017e6d5480fe21cb020a535a067613f275d600ab21703e36',
+  rawWriteAndRollbackFailure: '184d8b3806a03b53589ad3755ae51de4e737a7a0149ba4da1faa126f545823cb',
+  journalCleanupFailure: '4c1ffa997778a0363a77dff14b998d7cef48be1bd4327374a8538f606d08b08a',
 }
 // Derived from the independently loaded pre-journal records source; kept inline so default release checks need no tmp baseline.
 const expectedTransactionFailureBehaviorDigests = {
@@ -481,20 +559,22 @@ if (process.argv.includes('--capture-before')) {
   }, null, 2))
 } else if (process.argv.includes('--capture-phase2')) {
   const phase2Before = runPhase2Suite('phase2-before')
-  assert.deepEqual(currentPhase2, phase2Before, 'phase2 starting source and current source must match before migration extraction')
-  console.log(JSON.stringify({ digests: digestSuite(phase2Before), before: phase2Before }, null, 2))
+  assertPhase2OutcomeContract(currentPhase2, phase2Before)
+  console.log(JSON.stringify({ currentDigests: digestSuite(currentPhase2), beforeDigests: digestSuite(phase2Before) }, null, 2))
 } else if (process.argv.includes('--compare-before')) {
   const before = runSuite('before')
   const phase2Before = runPhase2Suite('phase2-before')
   assertFrozenBehavior(current, before)
   assertFrozenDigests(current)
-  assert.deepEqual(currentPhase2, phase2Before, 'migration error and rollback traces must match phase2 starting source')
+  assertPhase2OutcomeContract(currentPhase2, phase2Before)
+  assertPhase2FailureKeepsCurrent(currentPhase2)
   assert.deepEqual(digestSuite(currentPhase2), expectedPhase2Digests)
   console.log('Record storage regression passed (frozen API/data contract, unaffected IO traces, and migration behavior).')
 } else {
   assertFrozenDigests(current)
   assert.deepEqual(transactionFailureBehaviorDigests(current), expectedTransactionFailureBehaviorDigests,
     'transaction failure API outcomes and final business storage must match the independent old-source contract')
+  assertPhase2FailureKeepsCurrent(currentPhase2)
   assert.deepEqual(digestSuite(currentPhase2), expectedPhase2Digests,
     'migration failure and rollback traces must match phase2 frozen behavior')
   console.log('Record storage regression passed (frozen API/data contract, unaffected IO traces, and migration behavior).')

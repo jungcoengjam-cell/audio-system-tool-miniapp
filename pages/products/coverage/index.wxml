@@ -7,12 +7,12 @@
 <canvas type="2d" id="coverageCanvas" class="overlay" aria-label="听音点 {{total == '—' ? '—' : total + ' dB'}}，{{status}}，坐标 x={{seatX}} m y={{seatYText}} m" bindtouchstart="onCanvasTouchStart" catchtouchmove="onCanvasTouchMove" bindtouchend="onCanvasTouchEnd" bindtouchcancel="onCanvasTouchCancel"></canvas>
 </view><view wx:if="{{canvasError}}" class="error" role="alert">{{canvasError}} <button class="inline" bindtap="retryCanvas">重试</button></view><view class="legend" role="button" bindtap="requestResultActions">
 <view class="legend-scale"><view class="legend-bar"><view wx:for="{{heatColors}}" wx:key="*this" class="legend-color" style="background-color: {{item}}"/><view class="legend-target-mark" aria-hidden="true"/></view><view class="legend-labels"><text>{{legendMin}}</text><text class="legend-target-label">目标 {{legendTarget}} dB</text><text>{{legendMax}}</text></view></view><view class="legend-stats">最高 {{maxSpl}} · 最低 {{minSpl}} · 级差 {{spreadDb}}</view><view class="legend-meta"><text>每格 3 dB · 实线为目标</text><text>{{powerCaption}}</text></view>
-</view><view wx:if="{{notesExpanded}}" id="n" class="result-notes">
+</view><view class="gesture-hint">点音箱调朝向 · 拖准星测压</view><view wx:if="{{notesExpanded}}" id="n" class="result-notes">
 <view wx:if="{{selectedSpeaker}}" class="loss-grid"><view wx:for="{{lossMetrics}}" wx:key="key" class="loss-item"><text class="loss-label">{{item.label}}</text><text class="loss-value">{{item.value}}</text></view></view>
 <scroll-view class="contributions" scroll-x="{{true}}" show-scrollbar="{{false}}" aria-label="音箱贡献"><view class="contribution-list"><view wx:for="{{contributions}}" wx:key="id" class="contribution">#{{item.id}} {{item.group}} <text class="contribution-level">{{item.level}}{{item.level != '—' ? ' dB' : ''}}</text></view></view></scroll-view>
 <view wx:if="{{selectedSpeaker}}">
 <view class="notes-model">#{{selectedSpeaker.id}} · {{selectedSpeaker.model}}</view><view class="speaker-summary"><view wx:for="{{speakerSummaryRows}}" wx:key="key" class="speaker-summary-row"><text class="speaker-summary-label">{{item.label}}</text><text class="speaker-summary-value">{{item.value}}</text></view></view><view class="power-hint">0 dB 对应额定功率。</view>
-</view><view class="note-line"><text>模拟说明</text><text class="note-line-value">自由场直达声叠加，未计混响与干涉。</text></view><view class="gesture-hint">点音箱调朝向 · 拖准星测压</view>
+</view><view class="note-line"><text>模拟说明</text><text class="note-line-value">自由场直达声叠加，未计混响与干涉。</text></view>
 </view>
 </view><view class="card settings-card">
 <view class="settings-tabs" role="group" aria-label="设置区域">

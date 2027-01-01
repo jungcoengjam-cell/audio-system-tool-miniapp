@@ -256,9 +256,7 @@ const packageChecks = createPackageChecks({
 })
 
 const {
-  PACKAGE_BUDGETS,
   getRegisteredPagePaths,
-  collectMediaFiles,
   formatKiB,
   checkReleasePackageGates,
   checkSyntax,
@@ -292,9 +290,6 @@ const calculationChecks = createCalculationChecks({
   getProductDetail,
   getProductList,
   resolveLibraryFov,
-  PACKAGE_BUDGETS,
-  collectMediaFiles,
-  formatKiB,
   getRegisteredPagePaths,
   assertUnique,
   findByModel,
@@ -386,6 +381,7 @@ childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-recl
 childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-reclaim/catalog-generator-test.cjs')], { stdio: 'inherit' })
 childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-reclaim/ui-resources.cjs')], { stdio: 'inherit' })
 childProcess.execFileSync(process.execPath, [path.join(root, 'tests/input-layout-stability-2026-10-28.cjs')], { stdio: 'inherit' })
+childProcess.execFileSync(process.execPath, [path.join(root, 'tests/package-budget-regression.cjs')], { stdio: 'inherit' })
 checkReleasePackageGates()
 checkCatalogSelector()
 checkDmxAddressLazyChannelGuide()
@@ -411,7 +407,6 @@ const auditRegressionScripts = [
   'subpackage-navigation-regression.cjs',
   'project-save-shared-regression.cjs',
   'load-timing-probe-regression.cjs',
-  'wiring-field-609.cjs',
   'project-find-609.cjs',
   'report-navigation-609.cjs',
   'catalog-storage-609.cjs',
@@ -420,11 +415,9 @@ const auditRegressionScripts = [
   'audit-core-20261212.cjs',
   'audit-editor-20261212.cjs',
   'audit-dmx-20261212.cjs',
-  'audit-wiring-20261212.cjs',
   'animation-lifecycle-check.js',
   'animation-native-page-container-check.cjs',
   'overlay-render-commit-regression.cjs',
-  'workspace-overlay-commit-timing-check.cjs',
   'disclosure-motion-regression.cjs',
   'dmx-modal-animation-2026-10-28/run.cjs',
   'record-module-boundary-test.cjs',
@@ -439,6 +432,7 @@ const auditRegressionScripts = [
   'homepage-refactor-2026-10-18/projects-context-lifecycle.cjs',
   'editor-navigation-dependency-regression.cjs',
   'storage-migration-failure-stages-regression.cjs',
+  'recovery-backup-page-regression.cjs',
   'audit-dmx-regression.js',
   'audit-led-regression.js',
   'report-render-regression.cjs',
@@ -529,19 +523,10 @@ const auditRegressionScripts = [
   'audio-wiring-solder-route-table-regression.cjs',
   'audio-wiring-result-image-theme-cache-regression.cjs',
   'project-list-lighting-index-regression.cjs',
-  'project-wiring-model-test.js',
-  'project-wiring-workspace-model-test.js',
   'project-save-controllers-2026-10-24.cjs',
   'project-save-details-return-regression.cjs',
   'compact-project-select-contract-regression.cjs',
-  'project-wiring-storage-test.js',
-  'project-wiring-page-test.js',
-  'project-wiring-workspace-controller-regression.cjs',
-  'project-wiring-editor-boundary-regression-2026-10-24.cjs',
-  'project-wiring-report-lifecycle-regression.cjs',
-  'project-wiring-long-image-export-test.cjs',
-  'project-wiring-report-test.js',
-  'project-wiring-workspace-report-test.js',
+  'project-wiring-retirement.cjs',
   'project-wiring-entry-test.js',
   'project-delete-modal-regression.cjs',
   'basis-editorial-2026-10-28/qa/content-preservation.cjs',
@@ -574,4 +559,4 @@ auditRegressionScripts.forEach((scriptPath) => {
   childProcess.execFileSync(process.execPath, [scriptPath], { stdio: 'inherit' })
 })
 
-console.log('开发工作区自检通过：十一个工具入口（含七个计算模块、两个接线工具、控制协议与产品资料库）、38 款功放、148 款音箱、26 款摄像机、149 款舞台灯光设备及既有数值基准均正常。')
+console.log('开发工作区自检通过：十个工具入口（含七个计算模块、接线助手、控制协议与产品资料库）、38 款功放、148 款音箱、26 款摄像机、149 款舞台灯光设备及既有数值基准均正常。')

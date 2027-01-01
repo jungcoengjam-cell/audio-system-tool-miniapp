@@ -619,10 +619,11 @@ assert.match(wxml, /wx:if="\{\{gainDetailsOpen\}\}" id="gainNotes"[\s\S]*?result
   'expanded details must retain voltage, load context, full-power point and placement warning')
 assert.match(wxml, /class="result-heading"[\s\S]*?class="reset-error"[^>]*role="alert"[\s\S]*?class="result-primary"[\s\S]*?id="gainNotes"/,
   'storage/reset failure alerts stay visible before the primary result and collapsible details')
-assert.match(wxml, /class="result-message-copy"[\s\S]*?wx:if="\{\{loadReminderActive\}\}" class="load-reminder" role="status"[\s\S]*?class="input-pane"/,
-  'the load reminder remains outside the valid result and its collapsed details')
-assert.match(wxml, /!loadReminderActive \|\| calculationState !== 'incomplete'[\s\S]*?class="load-reminder" role="status"[\s\S]*?calculationState === 'incomplete' \? outputHint/,
-  'an incomplete load selection shows its current hint once and preserves other errors')
+assert.match(wxml, /待选' \+ nextInput\.label[\s\S]*?activeGroup !== nextInput\.group[\s\S]*?catchtap="onGroupTap"/,
+  'the incomplete result identifies the next field and links to its group')
+assert.match(wxml, /nextInput\.field === 'impedance'[\s\S]*?请确认工作模式并选择有效负载阻抗/,
+  'the load field retains its contextual prompt')
+assert.doesNotMatch(wxml, /class="load-reminder/, 'the same load prompt must not be repeated')
 assert.doesNotMatch(wxml, /class="editor-caption"/,
   'the redundant device-manual caption must be removed')
 assert.match(wxss, /\.action-button\.action-button\[disabled\]\{[^}]*opacity:\.34/,
@@ -662,6 +663,18 @@ assert.strictEqual(autoUpdate.data.result.targetPeakDbfs, -9,
   'target tap must recalculate a valid result immediately')
 assert.strictEqual(storedPreferences.targetPeakDbfs, -9,
   'automatic target selection must preserve preference writes')
+
+const pendingGain = makePage({ amplifierModel: 'TC-41200', mode: 'stereo', targetPeakDbfs: -6 })
+assert.deepStrictEqual(pendingGain.data.nextInput, { group: 'amplifier', label: '电压增益档位', field: 'stage' })
+pendingGain.onGroupTap({ currentTarget: { dataset: { group: 'load' } } })
+assert.strictEqual(pendingGain.data.nextInput.group, 'amplifier', 'the stage remains the first missing input')
+pendingGain.onGroupTap({ currentTarget: { dataset: { group: 'amplifier' } } })
+pendingGain.onStageTap({ currentTarget: { dataset: { index: 0 } } })
+assert.deepStrictEqual(pendingGain.data.nextInput, { group: 'load', label: '通道负载阻抗', field: 'impedance' })
+pendingGain.onGroupTap({ currentTarget: { dataset: { group: 'load' } } })
+pendingGain.onLoadChange({ detail: { value: 1 } })
+assert.strictEqual(pendingGain.data.nextInput, null)
+assert.strictEqual(pendingGain.data.hasValidResult, true, 'selecting the load restores the calculated result')
 
 console.log('Gain report, layout, and auto-update regressions passed.')
 

@@ -12,6 +12,7 @@ const beforeSourcePath = path.join(root, 'tmp/perf-before/pages/projects/project
 const beforeOutputPath = path.join(root, 'tmp/project-search-perf/before-output.json')
 const benchmarkDirectory = path.join(root, 'tmp/project-search-perf')
 const FROZEN_OUTPUT_SHA256 = 'c0f99e0b8625322c08d056e48646ac7076e9c6957e0f13180f70e027c99b860e'
+const CURRENT_OUTPUT_SHA256 = '9e6556f7cc8d3eb76dcd0555907bb0c23e39842414194bda04f88d80b5eca3f3'
 
 function clone(value) {
   return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
@@ -27,7 +28,6 @@ function makeProject(id, name, index = 0) {
     name,
     venueName: `地点 ${index + 1}`,
     updatedAt: 1700000000000 + index * 60000,
-    wiringSchedule: { lines: Array.from({ length: index % 3 }, (_, lineIndex) => ({ id: `line-${index}-${lineIndex}` })) },
   }
 }
 
@@ -84,7 +84,6 @@ function createFixtureEnvironment(sourcePath, fixture, legacyFiltering = false) 
       if (specifier === '../../utils/records') return records
       if (specifier === '../../utils/haptics') return haptics
       if (specifier === '../../utils/primary-navigation') return require('../utils/primary-navigation')
-      if (specifier === '../common/wiring-display') return require('../pages/common/wiring-display')
       if (specifier === '../common/project-duplicate') return require('../pages/common/project-duplicate')
       if (specifier === '../common/lighting-workspace') return lighting
       throw new Error(`unexpected projects page dependency: ${specifier}`)
@@ -123,8 +122,7 @@ function createFixtureEnvironment(sourcePath, fixture, legacyFiltering = false) 
         const matches = [project.title, project.name, project.summary, project.moduleLabel, project.venueName]
           .some((value) => String(value || '').toLowerCase().includes(query))
         return (!query || matches) && (this.data.projectFilter === 'calculation' ? project.recordCount > 0
-          : this.data.projectFilter === 'wiring' ? project.wiringCount > 0
-            : this.data.projectFilter === 'lighting' ? project.lightingCount > 0 : true)
+          : this.data.projectFilter === 'lighting' ? project.lightingCount > 0 : true)
       })
       const favorites = (this._allFavorites || []).filter((favorite) => {
         const query = String(this.data.searchText || '').trim().toLowerCase()
@@ -189,6 +187,16 @@ function runErrorCases(sourcePath) {
     lighting: { ok: false, error: 'lighting storage unavailable' },
   })
   const warningResult = warning.page.refresh()
+  assert.equal(warning.page.data.projects[0].contentText, '暂无计算记录',
+    'a lighting read warning does not imply the lighting plan is absent')
+
+  const empty = createFixtureEnvironment(sourcePath, {
+    workspaceSnapshot: snapshot([makeProject('empty-project', '空项目', 0)]),
+    lighting: { ok: true, rawRows: [] },
+  })
+  empty.page.refresh()
+  assert.equal(empty.page.data.projects[0].contentText, '暂无计算记录或灯位方案',
+    'a successfully read empty project explains both empty content types')
 
   const readFailure = createFixtureEnvironment(sourcePath, {
     workspaceSnapshot: { ok: false, error: 'workspace storage unavailable' },
@@ -287,16 +295,72 @@ function runSuite(sourcePath, legacyFiltering = false) {
   }
 }
 
+function projectRowsWithoutDisplayFields(rows) {
+  return Array.isArray(rows)
+    ? rows.map(({ displayTimeText, nameParts, venueParts, ...row }) => row)
+    : rows
+}
+
 function semanticOutput(suite) {
   return {
-    empty: suite.empty.output,
+    empty: normalizeCaptureOutput(suite.empty.output),
     errors: {
-      warning: suite.errors.warning.output,
-      readFailure: suite.errors.readFailure.output,
+      warning: normalizeCaptureOutput(suite.errors.warning.output),
+      readFailure: normalizeCaptureOutput(suite.errors.readFailure.output),
     },
-    filteringAndMutation: suite.filteringAndMutation.output,
-    large: suite.large.output,
+    filteringAndMutation: normalizeCaptureOutput(suite.filteringAndMutation.output),
+    large: normalizeCaptureOutput(suite.large.output),
   }
+}
+
+function normalizeCaptureOutput(output) {
+  const normalized = clone(output)
+  if (normalized.data) normalized.data.projects = projectRowsWithoutDisplayFields(normalized.data.projects)
+  normalized.cachedProjects = projectRowsWithoutDisplayFields(normalized.cachedProjects)
+  normalized.patches?.forEach((patch) => {
+    if (Array.isArray(patch.projects)) patch.projects = projectRowsWithoutDisplayFields(patch.projects)
+    delete patch.projectFilterOpen
+    if (patch.favoriteHistory === null) delete patch.favoriteHistory
+  })
+  if (Array.isArray(normalized.patches) && Array.isArray(normalized.payloadBytes)) {
+    normalized.payloadBytes = normalized.patches.map((patch) => Buffer.byteLength(JSON.stringify(patch), 'utf8'))
+  }
+  return normalized
+}
+
+function assertProjectPresentationFields(sourcePath) {
+  const environment = createFixtureEnvironment(sourcePath, {
+    workspaceSnapshot: snapshot([
+      { ...makeProject('highlight-name', 'Main Hall', 0), venueName: 'North stage' },
+      { ...makeProject('highlight-venue', 'Backup room', 1), venueName: '礼堂北侧' },
+    ]),
+    lighting: { ok: true, rawRows: [] },
+  })
+  const page = environment.page
+  page.refresh()
+  const initial = page.data.projects[0]
+  assert.equal(typeof initial.displayTimeText, 'string')
+  assert(initial.displayTimeText.length > 0, 'project rows expose a compact display timestamp')
+  assert.notEqual(initial.displayTimeText, initial.timeText,
+    'the compact visible date remains separate from its full accessible time label')
+  assert.equal(Object.hasOwn(initial, 'nameParts'), false, 'unsearched names need no highlight fragments')
+  assert.equal(Object.hasOwn(initial, 'venueParts'), false, 'unsearched venues need no highlight fragments')
+
+  page.onSearchInput({ detail: { value: 'hall' } })
+  const nameMatch = page.data.projects[0]
+  assert.equal(nameMatch.id, 'highlight-name')
+  assert.equal(nameMatch.nameParts.map((part) => part.text).join(''), nameMatch.name)
+  assert(nameMatch.nameParts.some((part) => part.matched && part.text === 'Hall'),
+    'case-insensitive project-name matches are represented by a marked display fragment')
+
+  page.onSearchInput({ detail: { value: '礼堂' } })
+  const venueMatch = page.data.projects[0]
+  assert.equal(venueMatch.id, 'highlight-venue')
+  assert.equal(venueMatch.venueParts.map((part) => part.text).join(''), venueMatch.venueName)
+  assert(venueMatch.venueParts.some((part) => part.matched && part.text === '礼堂'),
+    'venue matches are represented by a marked display fragment')
+  assert.equal(Object.hasOwn(venueMatch, 'nameParts'), false,
+    'a venue-only match does not create a false project-name highlight')
 }
 
 function runActiveTabFilteringCase(sourcePath, legacyFiltering = false) {
@@ -329,10 +393,12 @@ function runActiveTabFilteringCase(sourcePath, legacyFiltering = false) {
 function assertActiveTabFiltering(sourcePath) {
   const legacy = runActiveTabFilteringCase(sourcePath, true)
   const current = runActiveTabFilteringCase(sourcePath)
-  assert.deepEqual(current.map(({ name, projects, favorites }, index) => index < 3 ? { name, projects }
-    : index === 3 ? { name, projects, favorites } : { name, favorites }),
-  legacy.map(({ name, projects, favorites }, index) => index < 3 ? { name, projects }
-    : index === 3 ? { name, projects, favorites } : { name, favorites }),
+  const visibleRowsOnly = (steps) => steps.map(({ name, projects, favorites }, index) => ({
+    name,
+    ...(Array.isArray(projects) ? { projects: projectRowsWithoutDisplayFields(projects) } : {}),
+    ...(index >= 3 ? { favorites } : {}),
+  }))
+  assert.deepEqual(visibleRowsOnly(current), visibleRowsOnly(legacy),
   'active project and favorite rows stay visible through filter and tab changes')
   for (const step of current.slice(0, 3)) {
     assert(step.patchKeys.includes('projects') && !step.patchKeys.includes('favorites'),
@@ -368,7 +434,9 @@ function withoutTransportPatches(output) {
   if (!output || typeof output !== 'object') return output
   return Object.fromEntries(Object.entries(output)
     .filter(([key]) => key !== 'patches' && key !== 'payloadBytes')
-    .map(([key, value]) => [key, withoutTransportPatches(value)]))
+    .map(([key, value]) => [key, typeof value === 'string' && key === 'contentText'
+      ? value.replace(/尚无计算、线路或灯位内容|尚无计算或灯位内容|暂无计算记录或灯位方案|暂无计算记录/g, 'empty-project')
+      : withoutTransportPatches(value)]))
 }
 
 function assertIndexComplexity(suite) {
@@ -456,6 +524,7 @@ function main() {
   assert.deepEqual(withoutTransportPatches(semanticOutput(suite)), withoutTransportPatches(frozenOutput),
     'active-list filtering preserves visible rows, state, and API calls')
   assertActiveTabFiltering(currentSourcePath)
+  assertProjectPresentationFields(currentSourcePath)
   if (process.argv.includes('--compare-before')) {
     const beforeSuite = runSuite(beforeSourcePath)
     assert.equal(digest(semanticOutput(beforeSuite)), FROZEN_OUTPUT_SHA256, 'pre-optimization full-list output hash changed')
@@ -465,7 +534,7 @@ function main() {
     return
   }
 
-  assert.equal(outputHash, FROZEN_OUTPUT_SHA256, 'project list refresh output changed: ' + outputHash)
+  assert.equal(outputHash, CURRENT_OUTPUT_SHA256, 'project list refresh output changed: ' + outputHash)
   process.stdout.write('PASS project list refresh output ' + outputHash + '; large id reads=' + suite.large.metrics.lightingIdReads + '\n')
 }
 

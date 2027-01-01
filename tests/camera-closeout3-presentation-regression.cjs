@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createDelayedEnvironment } = require('./p2-safety-remediation/minimal/delayed-environment.cjs')
 const { drawPreviewAtSize } = require('../pages/common/preview-renderer')
+const { buildCameraScene, fitCameraScene } = require('../pages/common/camera-scene')
 const { buildCameraReportPayload, buildCameraReportLayout, drawCameraReport } = require('../pages/common/camera-report')
 const { REPORT_WIDTH } = require('../utils/report-drawing')
 
@@ -44,15 +45,26 @@ function openPage(overrides = {}) {
 function createCanvasSpy() {
   const textCalls = []
   const textBoxes = []
-  const state = { font: '16px sans-serif', textAlign: 'left' }
+  const fills = [], strokes = []
+  const state = { font: '16px sans-serif', textAlign: 'left', fill: '', stroke: '', points: [] }
   const target = {
     get font() { return state.font },
     set font(value) { state.font = String(value) },
     get textAlign() { return state.textAlign },
     set textAlign(value) { state.textAlign = String(value) },
     setFontSize(value) { state.font = `${value}px sans-serif` },
+    setFontWeight(value) { state.font = `${value} ${state.font}` },
     setTextAlign(value) { state.textAlign = String(value) },
-    setFillStyle() {}, setStrokeStyle() {}, setLineWidth() {}, setLineDash() {},
+    setFillStyle(value) { state.fill = value }, setStrokeStyle(value) { state.stroke = value },
+    setLineWidth() {}, setLineDash() {}, setLineCap() {}, setLineJoin() {},
+    createLinearGradient(...coordinates) {
+      return { coordinates, stops: [], addColorStop(at, color) { this.stops.push([at, color]) } }
+    },
+    beginPath() { state.points = [] },
+    moveTo(x, y) { state.points.push({ x, y }) }, lineTo(x, y) { state.points.push({ x, y }) },
+    closePath() {}, arc() {},
+    fill() { fills.push({ style: state.fill, points: [...state.points] }) },
+    stroke() { strokes.push({ style: state.stroke, points: [...state.points] }) },
     save() {}, restore() {}, scale() {}, translate() {},
     measureText(value) { return { width: [...String(value)].length * 8 } },
     fillText(value, x = 0, y = 0) {
@@ -72,7 +84,33 @@ function createCanvasSpy() {
       return () => {}
     },
   })
-  return { context, textCalls, textBoxes }
+  return { context, textCalls, textBoxes, fills, strokes }
+}
+
+function checkScreenRange(result, spy, width, height, theme, label) {
+  const scene = buildCameraScene(result)
+  const gradients = spy.fills.filter((fill) => Array.isArray(fill.style?.stops))
+  if (scene.horizontalOnly) {
+    assert.equal(gradients.length, 0, `${label}: horizontal reference cannot show a two-axis range`)
+    assert(spy.textCalls.includes('纵视角未提供 · 垂直未校核'))
+    assert(!spy.textCalls.includes('计算取景范围'))
+    return
+  }
+  const { project } = fitCameraScene(scene, width - 56, height)
+  const lens = project(scene.lens), rim = (scene.outerFrame || scene.innerFrame).map(project)
+  const blue = theme === 'light' ? '0,61,153' : '130,181,255'
+  const rose = theme === 'light' ? '195,33,100' : '255,121,176'
+  assert.equal(gradients.length, 2, `${label}: only the visible range faces are filled`)
+  assert.deepEqual(gradients.map((fill) => fill.points), [[lens, rim[2], rim[3]], [lens, rim[1], rim[2]]],
+    `${label}: both faces terminate at the actual calculated frame`)
+  assert.deepEqual(gradients[0].style.stops, [[0, `rgba(${blue},0.43)`], [.55, `rgba(${blue},0.21)`], [1, `rgba(${blue},0.065)`]])
+  assert.deepEqual(gradients[1].style.stops, [[0, `rgba(${rose},0.285)`], [.55, `rgba(${rose},0.125)`], [1, `rgba(${rose},0.04)`]])
+  assert(spy.strokes.some((line) => line.style === `rgba(${blue},.68)`
+    && JSON.stringify(line.points) === JSON.stringify([lens, rim[3]])), `${label}: horizontal edge is blue`)
+  assert(spy.strokes.some((line) => line.style === `rgba(${rose},.66)`
+    && JSON.stringify(line.points) === JSON.stringify([lens, rim[1]])), `${label}: vertical edge is rose`)
+  assert(spy.textCalls.includes(`镜头横视角 ${Number(Number(result.horizontalFov).toFixed(2))}°`))
+  assert(spy.textCalls.includes('计算取景范围'))
 }
 
 function assertContainedBox(box, width, height, label) {
@@ -147,7 +185,19 @@ function assessDisplayedTuple(result) {
 
 function checkSurfaces(label, page, { rawPreferences, expectedStatus, expectedHeightText, expectedAim }) {
   const result = page.data.result
+  const summary = page.data.cameraSummary
+  assert.equal(`${summary.distance} m`, result.presentation.distanceText, `${label}: summary retains the checked distance`)
+  assert.equal(`${summary.height}${summary.heightHasUnit ? ' m' : ''}`, result.presentation.heightDisplayText,
+    `${label}: summary retains the exact checked height`)
+  const direction = { 俯: '俯角', 仰: '仰角', 水平: '水平' }[summary.direction]
+  assert.equal(`${direction} ${summary.pitch}`, result.presentation.pitchLabel, `${label}: summary retains the checked pitch and direction`)
   assert.equal(result.framingVersion, 2, `${label}: current v2 calculation`)
+  assert.equal(result.calculationRows[0].formula, result.sceneMode === 'ground'
+    ? '场地纵深保持输入值，投影目标各角点到相机取景截面'
+    : '目标平面边界保持输入值，投影目标各角点到相机取景截面',
+  `${label}: calculation boundary explanation matches the target scene`)
+  assert.equal(result.calculationRows[2].title, result.sceneMode === 'ground' ? '求解前沿退距' : '求解目标面水平距离',
+    `${label}: distance-solving step names the calculated endpoint`)
   assert.equal(result.presentation.statusKind, expectedStatus, `${label}: presentation status`)
   const geometry = assessDisplayedTuple(result)
   assert.equal(geometry.fits, expectedStatus === 'verified-v2', `${label}: independently checked displayed tuple`)
@@ -181,27 +231,31 @@ function checkSurfaces(label, page, { rawPreferences, expectedStatus, expectedHe
   assert(recordPayload.resultText.includes(result.presentation.statusText), `${label}: record text preserves tuple status`)
   assert(recordPayload.summary.includes(result.presentation.distanceText), `${label}: saved preview uses displayed distance`)
 
-  const previewSpy = createCanvasSpy()
-  drawPreviewAtSize(previewSpy.context, result, 331, 350, 'spatial', 'light')
-  assert(previewSpy.textCalls.includes(result.presentation.pitchLabel), `${label}: diagram shows the exact verified pitch label`)
-  assert(previewSpy.textCalls.includes(result.presentation.distanceText), `${label}: diagram shows the exact displayed distance`)
-  let renderedHeightLabel
-  if (result.presentation.heightDisplayText.length * 8 > 331 * 0.46) {
-    assert(previewSpy.textCalls.includes('高度完整数值见图下结果文字'), `${label}: long exact height is referenced below instead of clipped`)
-    assert(!previewSpy.textCalls.includes(result.presentation.heightDisplayText), `${label}: diagram does not draw a too-wide height label`)
-    renderedHeightLabel = '高度完整数值见图下结果文字'
-  } else {
-    assert(previewSpy.textCalls.includes(result.presentation.heightDisplayText), `${label}: diagram shows height when it fits`)
-    renderedHeightLabel = result.presentation.heightDisplayText
-  }
-  const previewLabels = [result.presentation.pitchLabel, result.presentation.distanceText, renderedHeightLabel]
-    .map((text) => previewSpy.textBoxes.find((box) => box.text === text))
-  assert(previewLabels.every(Boolean), `${label}: all displayed tuple labels have measured canvas boxes`)
+  const screenSpy = createCanvasSpy()
+  drawPreviewAtSize(screenSpy.context, result, 331, 350, 'spatial', 'light')
+  checkScreenRange(result, screenSpy, 331, 350, 'light', label)
+  assert(screenSpy.textCalls.includes(result.sceneMode === 'ground' ? '理论最小前沿退距' : '理论最小水平距离'),
+    `${label}: two-axis preview identifies the actual horizontal endpoint`)
+  assert.equal(screenSpy.textBoxes.find((box) => box.text.startsWith('镜头横视角 ')).y, 32)
+  if (!result.horizontalOnly) assert.equal(screenSpy.textBoxes.find((box) => box.text.startsWith('镜头纵视角 ')).y, 56)
+  const narrowDark = createCanvasSpy()
+  drawPreviewAtSize(narrowDark.context, result, 286, 340, 'spatial', 'dark')
+  checkScreenRange(result, narrowDark, 286, 340, 'dark', `${label}: narrow dark`)
+  narrowDark.textBoxes.forEach((box) => assertContainedBox(box, 286, 340, `${label}: narrow dark`))
+  const pitch = result.horizontalOnly ? '未校核' : result.presentation.pitchLabel
+  const height = result.presentation.heightDisplayText
+  const heightLabel = height.length * 7 > 331 * 0.46 ? '高度完整数值见图下结果文字'
+    : screenSpy.textCalls.includes(height) ? height : `高 ${height}`
+  const previewLabels = [pitch, result.presentation.distanceText, heightLabel]
+    .map((text) => screenSpy.textBoxes.find((box) => box.text === text))
+  assert(previewLabels.every(Boolean), `${label}: screen retains exact pitch, distance and height or its reference`)
   previewLabels.forEach((box) => assertContainedBox(box, 331, 350, `${label}: preview`))
   assertNoTextOverlap(previewLabels[0], previewLabels[1], `${label}: pitch and distance`)
   assertNoTextOverlap(previewLabels[0], previewLabels[2], `${label}: pitch and height`)
   assertNoTextOverlap(previewLabels[1], previewLabels[2], `${label}: distance and height`)
-
+  if (heightLabel === '高度完整数值见图下结果文字') {
+    assert(!screenSpy.textCalls.includes(height), `${label}: long exact height is referenced below instead of clipped`)
+  }
   const reportPayload = buildCameraReportPayload(result, { theme: 'light', generatedAt: '2026-10-19 12:00' })
   assert.equal(reportPayload.distanceValue, result.presentation.distanceText, `${label}: report uses displayed distance`)
   assert.equal(reportPayload.heightValue, result.presentation.heightDisplayText, `${label}: report uses exact height text`)
@@ -233,6 +287,12 @@ function checkSurfaces(label, page, { rawPreferences, expectedStatus, expectedHe
     && diagramSection.y >= statusSection.y + statusSection.height,
   `${label}: report status and diagram sections have separate vertical layout bounds`)
   assert(drawCameraReport(reportSpy.context, reportPayload, layout), `${label}: report image draws`)
+  checkScreenRange(result, reportSpy, 331, 350, 'light', `${label}: actual report`)
+  for (const value of [result.presentation.distanceText, ...screenSpy.textCalls]) {
+    assert(reportSpy.textCalls.includes(value), `${label}: report retains screen annotation ${value}`)
+  }
+  assert(reportSpy.textBoxes.some((box) => box.text === result.presentation.distanceText && /^600 20px\b/.test(box.font)),
+    `${label}: report distance uses the same size and weight`)
 
   if (expectedStatus === 'display-unverified') {
     assert(result.heightSummary.startsWith('参考'), `${label}: warning result is not presented as a recommended height`)
@@ -280,6 +340,10 @@ function checkHorizontalReference(page, rawPreferences) {
   assert.equal(result.selectedCamera?.model || page.data.selectedCamera?.model, 'TS-0650JSM', 'the existing TS-0650JSM catalog item is selected')
   assert.equal(page.data.viewIndex, 1, 'the existing Teacher panoramic lens view is selected')
   assert.equal(result.presentation.statusKind, 'horizontal-reference')
+  assert.equal(result.presentation.distanceText, '7.51 m', 'the Teacher panoramic plane distance remains 7.51 m')
+  assert.equal(page.data.cameraSummary.distance, '7.51', 'camera summary retains the target-plane distance')
+  assert.equal(result.calculationRows[0].formula, '目标平面边界保持输入值，投影目标各角点到相机取景截面')
+  assert.equal(result.calculationRows[2].title, '求解目标面水平距离')
   assert.equal(result.presentation.recommendationAllowed, false)
   assert.equal(result.presentation.validation, null, 'horizontal-only reference does not claim a full tuple verification')
   assert.equal(result.calculationVerticalFov, null)
@@ -289,6 +353,10 @@ function checkHorizontalReference(page, rawPreferences) {
     'current v2 horizontal-only fixed height retains exact input text')
   assert.equal(page.getPreferences().fixedCameraHeightText, rawPreferences.fixedCameraHeightText)
   assert.equal(result.presentation.aimValue, '未校核')
+  assert.equal(page.data.cameraSummary.pitch, result.presentationAimText)
+  assert.equal(page.data.cameraSummary.pitch, '未校核')
+  assert.equal(page.data.cameraSummary.direction, '', 'horizontal-only summary cannot imply a checked pitch')
+  assert.equal(`${page.data.cameraSummary.height} m`, result.presentation.heightDisplayText)
   assert(result.presentation.statusText.includes('垂直覆盖未校核'))
   assert(!result.mountGuidanceText.includes('初始俯仰参考'))
   assert(result.mountGuidanceText.includes('不得作为完整安装建议'))
@@ -303,15 +371,26 @@ function checkHorizontalReference(page, rawPreferences) {
 
   const previewSpy = createCanvasSpy()
   drawPreviewAtSize(previewSpy.context, result, 331, 350, 'spatial', 'light')
+  assert(previewSpy.textCalls.includes('水平覆盖下界 · 目标平面'),
+    'horizontal-only plane diagram identifies the target plane endpoint')
   assert(!previewSpy.textCalls.some((label) => /^(?:俯角|仰角)\s/.test(label)),
     'horizontal-only diagram must not draw an unverified pitch angle')
-  for (const label of [result.presentation.distanceText, result.presentation.heightDisplayText]) {
+  const heightText = previewSpy.textCalls.includes(result.presentation.heightDisplayText)
+    ? result.presentation.heightDisplayText : `高 ${result.presentation.heightDisplayText}`
+  for (const label of [result.presentation.distanceText, heightText]) {
     assert(previewSpy.textCalls.includes(label), `horizontal reference diagram exposes ${label}`)
     assertContainedBox(previewSpy.textBoxes.find((box) => box.text === label), 331, 350, 'horizontal reference preview')
   }
+  const screenSpy = createCanvasSpy()
+  drawPreviewAtSize(screenSpy.context, result, 286, 340, 'spatial', 'light')
+  checkScreenRange(result, screenSpy, 286, 340, 'light', 'horizontal reference')
+  assert(screenSpy.textCalls.includes('初始瞄准未校核'))
+  screenSpy.textBoxes.forEach((box) => assertContainedBox(box, 286, 340, 'horizontal reference'))
 
   const reportPayload = buildCameraReportPayload(result, { theme: 'light', generatedAt: '2026-10-19 12:00' })
   assert.equal(reportPayload.title, '摄像机水平覆盖参考')
+  assert.equal(reportPayload.distanceValue, '7.51 m', 'report main distance retains the target-plane value')
+  assert.equal(reportPayload.distanceEndpointText, '镜头中心 → 目标平面（水平）')
   assert.equal(reportPayload.heightValue, result.presentation.heightDisplayText)
   assert.equal(reportPayload.presentationStatusText, result.presentation.statusText)
   assert(!/安装建议|推荐/.test(reportPayload.title + reportPayload.heightBasis))
@@ -328,6 +407,36 @@ function checkHorizontalReference(page, rawPreferences) {
 
 const scenarios = []
 const mountGuidanceScenarios = []
+
+{
+  const { page } = openPage({ marginPercent: 0 })
+  const result = page.data.result
+  assert.equal(buildCameraScene(result).outerFrame, null, 'zero margin uses the target frame')
+  const spy = createCanvasSpy()
+  drawPreviewAtSize(spy.context, result, 286, 340, 'spatial', 'light')
+  checkScreenRange(result, spy, 286, 340, 'light', 'zero margin')
+  assert(spy.textCalls.includes('目标框 · 无额外余量'))
+}
+
+for (const [label, overrides, width, height] of [
+  ['default height annotation', {}, 359, 398],
+  ['wide stage height annotation', { groundWidthText: '18', groundDepthText: '6' }, 359, 398],
+  ['narrow stage height annotation', { groundWidthText: '12', groundDepthText: '3', subjectHeightText: '2.5' }, 286, 340],
+  ['low fixed height annotation', { heightMode: 'fixed', fixedCameraHeightText: '1.5' }, 359, 398],
+]) {
+  const { page } = openPage(overrides)
+  const result = page.data.result, scene = buildCameraScene(result)
+  const { project } = fitCameraScene(scene, width - 56, height)
+  const body = scene.body.map(project), spy = createCanvasSpy()
+  drawPreviewAtSize(spy.context, result, width, height, 'spatial', 'light')
+  const short = project(scene.groundProjection).y - project(scene.lens).y < 44
+  const heightBox = spy.textBoxes.find(box => box.text === `${short ? '高 ' : ''}${result.presentation.heightDisplayText}`)
+  assert(heightBox, `${label}: exact height is displayed`)
+  assert(heightBox.left >= Math.max(...body.map(p => p.x)) || heightBox.right <= Math.min(...body.map(p => p.x))
+    || heightBox.top >= Math.max(...body.map(p => p.y)) || heightBox.bottom <= Math.min(...body.map(p => p.y)),
+    `${label}: height does not overlap the camera body`)
+  assert.equal(spy.textCalls.includes('镜头中心高'), !short, `${label}: omit the redundant title on a short ruler`)
+}
 
 function checkMountGuidanceUsesPresentation(overrides, expected) {
   const { page } = openPage(overrides)
@@ -428,6 +537,16 @@ function checkMountGuidanceUsesPresentation(overrides, expected) {
 }
 
 {
+  const { page } = openPage({ cameraModel: 'TS-0650JSM', viewIndex: 1, sceneMode: 'ground' })
+  const spy = createCanvasSpy()
+  drawPreviewAtSize(spy.context, page.data.result, 331, 350, 'spatial', 'light')
+  assert(spy.textCalls.includes('水平覆盖下界 · 前沿'), 'horizontal-only ground diagram retains the actual front edge label')
+  assert(!spy.textCalls.includes('水平覆盖下界 · 目标平面'), 'horizontal-only ground diagram does not name a plane')
+  const report = buildCameraReportPayload(page.data.result, { theme: 'light', generatedAt: '2026-10-19 12:00' })
+  assert.equal(report.distanceEndpointText, '镜头中心 → 拍摄区前沿（水平）')
+}
+
+{
   mountGuidanceScenarios.push(checkMountGuidanceUsesPresentation({
     ...BASE_PREFERENCES, cameraModel: 'TS-0650JSP', viewIndex: 1, sceneMode: 'ground',
     heightMode: 'auto', groundWidthText: '0.465', groundDepthText: '6.357', subjectHeightText: '4.667',
@@ -468,11 +587,17 @@ assert(PAGE_WXML.includes('aria-label="{{result.displayModel}}')
   && PAGE_WXML.includes('{{result.presentationDistanceText}}')
   && PAGE_WXML.includes('{{result.presentationHeightText}}')
   && PAGE_WXML.includes('{{result.presentationPitchLabel}}')
-  && PAGE_WXML.includes('role="status" aria-live="polite">{{result.presentationStatusText}}'),
-'canvas accessibility summary and visible status region use shared displayed tuple values')
-assert(/\.camera-presentation-summary\{[^}]*word-break:break-all;overflow-wrap:anywhere/.test(PAGE_WXSS)
-  && /\.camera-presentation-status\{[^}]*word-break:break-all;overflow-wrap:anywhere/.test(PAGE_WXSS),
-'long display text and warnings should wrap within the visible result panel')
+  && PAGE_WXML.includes("role=\"status\" aria-live=\"polite\">{{result.presentationStatusKind == 'verified-v2' ? '模型双轴校核通过，实际安装仍需现场复核。' : result.presentationStatusText}}"),
+'canvas accessibility summary retains shared values; only verified v2 status is shortened on screen')
+assert(PAGE_WXML.includes('class="camera-presentation-group"')
+  && PAGE_WXML.includes('result.distanceReferenceText') && PAGE_WXML.includes('result.heightDisplayLabel')
+  && PAGE_WXML.includes('cameraSummary.distance') && PAGE_WXML.includes('cameraSummary.height')
+  && PAGE_WXML.includes('cameraSummary.pitch') && PAGE_WXML.includes('cameraSummary.direction')
+  && /\.camera-presentation-group\{[^}]*flex:1 1 0[^}]*align-items:center;text-align:center/.test(PAGE_WXSS)
+  && /\.camera-presentation-unit\{[^}]*font-size:12px;font-weight:400/.test(PAGE_WXSS)
+  && /\.camera-presentation-value\{[^}]*word-break:normal;overflow-wrap:anywhere/.test(PAGE_WXSS)
+  && /\.camera-presentation-status\{[^}]*word-break:normal;overflow-wrap:anywhere/.test(PAGE_WXSS),
+'grouped display values and warnings retain their full text and wrap within the result panel')
 
 console.log(JSON.stringify({
   passed: true,

@@ -43,6 +43,7 @@ const {
   readStorageValue,
   readValueResult,
   readValue,
+  readRawStorageValueDirect,
   writeValue,
   writeValuesAtomically,
   readRawStorageValue,
@@ -59,7 +60,7 @@ const {
 })
 
 const { MODULES, LEGACY_MODULES, getModuleMetadata } = require('./record-modules')
-const { createRecordMigration } = require('./record-migration')
+const { createRecordMigration, isValidRecoveryProjectSnapshot } = require('./record-migration')
 
 function createId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -209,6 +210,7 @@ function captureStorageSnapshot(keys) {
 function writeRawSnapshot(snapshot, options = {}) {
   const current = captureStorageSnapshot(Object.keys(snapshot || {}))
   if (!current.ok) return false
+  const rollbackSnapshot = options.rollbackSnapshot || current.values
   const written = []
   for (const [key, item] of Object.entries(snapshot || {})) {
     const ok = item?.present
@@ -219,7 +221,7 @@ function writeRawSnapshot(snapshot, options = {}) {
       continue
     }
     written.reverse().forEach((writtenKey) => {
-      const previous = current.values[writtenKey]
+      const previous = rollbackSnapshot[writtenKey]
       if (previous.present) writeValue(writtenKey, previous.value, options.allowMigrationError === true)
       else removeStorageValue(writtenKey)
     })
@@ -299,6 +301,7 @@ const {
   ensureStorageSchema,
   getStorageMigrationBackups,
   restoreStorageMigrationBackup,
+  retireProjectWiringData,
 } = createRecordMigration({
   ACTIVE_PROJECT_KEY,
   FAVORITES_KEY,
@@ -309,6 +312,7 @@ const {
   RECOVERY_KEY,
   STORAGE_SCHEMA_KEY,
   STORAGE_SCHEMA_VERSION,
+  readRawStorageValueDirect,
   captureStorageSnapshot,
   cloneStorageValue,
   createId,
@@ -340,6 +344,7 @@ const {
   },
   state: migrationState,
   storageValueCache,
+  snapshotsEqual,
   writeRawSnapshot,
   writeValue,
 })
@@ -470,48 +475,78 @@ function saveRecord(payload, options = {}) {
   if (options.saveToken) {
     const tokenRecord = records.find((record) => record.editorSaveToken === options.saveToken)
     if (tokenRecord) {
+      const sourceRecord = options.recordId && options.recordId !== tokenRecord.id
+        ? records.find((record) => record.id === options.recordId)
+        : null
+      const completedSharedEdit = Boolean(options.recordId && options.recordId !== tokenRecord.id
+        && options.projectId && sourceRecord && !sourceRecord.projectIds?.includes(options.projectId))
       const compatible = tokenRecord.module === payload.module
         && tokenRecord.signature === signature
         && (!options.projectId || tokenRecord.projectIds?.includes(options.projectId))
-        && (!options.recordId || options.recordId === tokenRecord.id)
+        && (!options.recordId || options.recordId === tokenRecord.id || completedSharedEdit)
       return compatible ? tokenRecord : null
     }
   }
   const isLegacy = Object.prototype.hasOwnProperty.call(LEGACY_MODULES, payload.module)
+  const projectExisting = !options.recordId && options.saveAs !== true && options.projectId
+    ? records.find((record) => record.signature === signature && record.projectIds?.includes(options.projectId))
+    : null
   const existing = options.recordId
     ? records.find((record) => record.id === options.recordId)
-    : options.saveAs !== true ? records.find((record) => record.signature === signature) : null
+    : options.saveAs !== true
+      ? projectExisting || records.find((record) => record.signature === signature)
+      : null
   if (isLegacy && !existing) return null
   if (options.recordId && (!existing || existing.module !== payload.module)) return null
+  if (options.recordId && options.projectId && options.saveAs !== true
+    && !existing.projectIds?.includes(options.projectId)) return null
   if (options.projectId && !getProjects().some((project) => project.id === options.projectId)) return null
+  const splitSharedProjectEdit = Boolean(!isLegacy && options.recordId && options.saveAs !== true && options.projectId
+    && existing.projectIds.length > 1
+    && existing.signature !== signature)
   const now = Date.now()
   const projectIds = options.saveAs === true
     ? options.projectId ? [options.projectId] : []
-    : [...new Set([...(existing?.projectIds || []), ...(options.projectId ? [options.projectId] : [])])]
+    : splitSharedProjectEdit ? [options.projectId]
+      : [...new Set([...(existing?.projectIds || []), ...(options.projectId ? [options.projectId] : [])])]
   if (!projectIds.length) return null
+  const existingProjectMetadata = existing?.projectMetadata
+  const currentProjectMetadata = options.projectId && isPlainObject(existingProjectMetadata)
+    && isPlainObject(existingProjectMetadata[options.projectId])
+    ? existingProjectMetadata[options.projectId]
+    : null
   const record = {
     ...(isLegacy ? existing : { ...existing, ...payload }),
-    id: existing?.id || createId('record'),
+    id: splitSharedProjectEdit ? createId('record') : existing?.id || createId('record'),
     signature,
     favorite: false,
     archived: false,
     projectIds,
-    createdAt: existing?.createdAt || now,
+    createdAt: splitSharedProjectEdit ? now : existing?.createdAt || now,
     updatedAt: now,
     ...(options.saveToken ? { editorSaveToken: String(options.saveToken) } : {}),
   }
-  if (options.saveAs === true) delete record.projectMetadata
-  if (options.projectMetadata && options.projectId) {
-    const previousMetadata = existing?.projectMetadata
-      && typeof existing.projectMetadata === 'object' && !Array.isArray(existing.projectMetadata)
-      ? existing.projectMetadata
-      : {}
+  if (splitSharedProjectEdit && !options.saveToken) delete record.editorSaveToken
+  if (options.saveAs === true || splitSharedProjectEdit) delete record.projectMetadata
+  const projectMetadataToSave = options.projectMetadata
+    || (options.recordId && options.saveAs !== true ? currentProjectMetadata : null)
+  if (options.projectId && projectMetadataToSave) {
+    const previousMetadata = !splitSharedProjectEdit && options.saveAs !== true
+      && isPlainObject(existingProjectMetadata) ? existingProjectMetadata : {}
     record.projectMetadata = {
       ...previousMetadata,
-      [options.projectId]: { ...options.projectMetadata, savedAt: now },
+      [options.projectId]: { ...projectMetadataToSave, savedAt: now },
     }
   }
-  const nextRecords = [record, ...records.filter((item) => item.id !== record.id)]
+  const remainingRecords = splitSharedProjectEdit
+    ? records.map((item) => item.id === existing.id
+      ? withoutProjectRecordMetadata({
+        ...item,
+        projectIds: item.projectIds.filter((id) => id !== options.projectId),
+      }, options.projectId)
+      : item)
+    : records.filter((item) => item.id !== record.id)
+  const nextRecords = [record, ...remainingRecords]
 
   const writes = [{ key: RECORDS_KEY, value: nextRecords, previousValue: records }]
   if (options.projectId) {
@@ -639,16 +674,18 @@ function toggleFavoriteById(favoriteId) {
 function appendRecoveryEntry(kind, targetId, snapshot, extra = {}) {
   const entries = getRecoveryEntries()
   const existing = entries.find((entry) => entry.kind === kind && entry.targetId === targetId)
-  if (existing) return { entries, entry: existing, alreadyPresent: true }
+  if (existing && kind !== 'record-project-link') return { entries, entry: existing, alreadyPresent: true }
   const entry = {
-    id: createId('recovery'),
-    kind,
-    targetId,
+    ...(existing || { id: createId('recovery'), kind, targetId }),
     deletedAt: Date.now(),
     snapshot: cloneStorageValue(snapshot),
     ...extra,
   }
-  return { entries: [entry, ...entries], entry, alreadyPresent: false }
+  return {
+    entries: [entry, ...entries.filter((item) => !existing || item.id !== existing.id)],
+    entry,
+    alreadyPresent: Boolean(existing),
+  }
 }
 
 function isRetentionEligibleRecoveryEntry(entry) {
@@ -925,123 +962,6 @@ function getProjectRecordView(record, projectId) {
   return view
 }
 
-function isValidStoredWiringSchedule(value, projectWiring) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || value.version !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 0
-    || !Number.isSafeInteger(value.nextNumber) || value.nextNumber < 1
-    || !Array.isArray(value.lines) || value.lines.length > projectWiring.MAX_LINES) return false
-  const scheduleKeys = new Set(['version', 'revision', 'nextNumber', 'lines', 'devices'])
-  if (Object.keys(value).some((key) => !scheduleKeys.has(key))) return false
-  if (projectWiring.validateDeviceData(value)) return false
-  const ids = new Set()
-  const codes = new Set()
-  const lineKeys = new Set([
-    'id', 'code', 'purpose', 'fromDevice', 'fromPort', 'toDevice', 'toPort', 'buildType', 'cableType',
-    'spec', 'connectorA', 'connectorB', 'lengthText', 'status', 'notes',
-  ])
-  const allowedLineKeys = new Set([...lineKeys, 'fromDeviceId', 'toDeviceId', 'fromLocation', 'toLocation'])
-  const lineTextLimits = {
-    id: 100, code: 32, purpose: 100, fromDevice: 100, fromPort: 80, toDevice: 100, toPort: 80,
-    buildType: 20, cableType: 20, spec: 120, connectorA: 60, connectorB: 60,
-    lengthText: projectWiring.MAX_LENGTH_TEXT, status: 20, notes: 300,
-    fromDeviceId: 100, toDeviceId: 100, fromLocation: 100, toLocation: 100,
-  }
-  for (const line of value.lines) {
-    if (!line || typeof line !== 'object' || Array.isArray(line)
-      || Object.keys(line).some((key) => !allowedLineKeys.has(key))) return false
-    if (Array.from(lineKeys).some((key) => !Object.prototype.hasOwnProperty.call(line, key))
-      || Object.keys(line).some((key) => typeof line[key] !== 'string')) return false
-    if (Object.keys(line).some((key) => line[key].length > lineTextLimits[key] || line[key] !== line[key].trim())) return false
-    if (!line.id.trim() || !line.code.trim() || !line.fromPort.trim() || !line.toPort.trim()) return false
-    if (!['finished', 'bulk'].includes(line.buildType)
-      || !['balanced', 'unbalanced', 'speaker', 'custom'].includes(line.cableType)
-      || !['pending', 'connected', 'checked'].includes(line.status)) return false
-    if (line.lengthText && (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(line.lengthText)
-      || !Number.isFinite(Number(line.lengthText)) || Number(line.lengthText) <= 0
-      || Number(line.lengthText) > projectWiring.MAX_LENGTH_METERS)) return false
-    const normalizedCode = line.code.trim().toLowerCase()
-    if (ids.has(line.id) || codes.has(normalizedCode)) return false
-    ids.add(line.id)
-    codes.add(normalizedCode)
-  }
-  return true
-}
-
-function readProjectWiringStorage(projectId, projectWiring = require('./project-wiring')) {
-  const projectsResult = readStorageValue(PROJECTS_KEY, [])
-  if (!projectsResult.ok) return { ok: false, project: null, schedule: null, error: '读取项目布线失败，请检查本地存储' }
-  if (!Array.isArray(projectsResult.value)) {
-    return { ok: false, project: null, schedule: null, error: '项目数据格式异常，已阻止布线读写' }
-  }
-  const rawProject = projectsResult.value.find((project) => project?.id === projectId)
-  if (!rawProject) return { ok: false, project: null, schedule: null, error: '项目不存在或已删除' }
-  if (typeof rawProject.name !== 'string' || !rawProject.name.trim()) {
-    return { ok: false, project: null, schedule: null, error: '项目资料格式异常，已阻止布线读写' }
-  }
-  const project = { id: rawProject.id, name: rawProject.name }
-  if (Object.prototype.hasOwnProperty.call(rawProject, 'wiringSchedule')
-    && !isValidStoredWiringSchedule(rawProject.wiringSchedule, projectWiring)) {
-    return { ok: false, project, schedule: null, error: '项目布线数据格式或版本异常，已阻止覆盖' }
-  }
-  return {
-    ok: true,
-    project,
-    schedule: Object.prototype.hasOwnProperty.call(rawProject, 'wiringSchedule')
-      ? projectWiring.normalizeSchedule(rawProject.wiringSchedule)
-      : projectWiring.emptySchedule(),
-    projects: projectsResult.value,
-    rawProject,
-  }
-}
-
-function getProjectWiring(projectId) {
-  if (typeof projectId !== 'string' || !projectId.trim()) {
-    return { ok: false, project: null, schedule: null, error: '缺少项目编号' }
-  }
-  const result = readProjectWiringStorage(projectId)
-  if (!result.ok) return result
-  return { ok: true, project: result.project, schedule: result.schedule }
-}
-
-function saveProjectWiring(projectId, command, expectedRevision) {
-  if (typeof projectId !== 'string' || !projectId.trim()) {
-    return { ok: false, project: null, schedule: null, error: '缺少项目编号' }
-  }
-  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
-    return { ok: false, project: null, schedule: null, error: '缺少有效的布线版本号，请刷新项目后重试' }
-  }
-  const projectWiring = require('./project-wiring')
-  const current = readProjectWiringStorage(projectId, projectWiring)
-  if (!current.ok) return current
-  if (current.schedule.revision !== expectedRevision) {
-    return { ok: false, project: current.project, schedule: current.schedule, error: '项目布线已在其他页面更新，请刷新后重试' }
-  }
-  const change = projectWiring.applyScheduleChange(current.schedule, command)
-  if (!change.ok) {
-    return { ok: false, project: current.project, schedule: change.schedule, error: change.error }
-  }
-  const previousUpdatedAt = Number.isFinite(current.rawProject.updatedAt) ? current.rawProject.updatedAt : 0
-  const updatedAt = Math.max(Date.now(), previousUpdatedAt + 1)
-  const nextProjects = current.projects.map((project) => (
-    project?.id === projectId
-      ? { ...project, wiringSchedule: change.schedule, updatedAt }
-      : project
-  ))
-  if (!writeValue(PROJECTS_KEY, nextProjects)) {
-    return { ok: false, project: current.project, schedule: current.schedule, error: '保存项目布线失败，请检查本地存储' }
-  }
-  normalizedProjectSource = undefined
-  normalizedProjects = []
-  const rawProject = nextProjects.find((project) => project?.id === projectId)
-  return {
-    ok: true,
-    project: { id: rawProject.id, name: rawProject.name },
-    schedule: change.schedule,
-    lineIds: change.lineIds,
-    ...(change.deviceIds ? { deviceIds: change.deviceIds } : {}),
-  }
-}
-
 function removeRecordFromProject(recordId, projectId) {
   const { records, projects } = getWorkspaceSnapshot()
   const record = records.find((item) => item.id === recordId)
@@ -1049,7 +969,14 @@ function removeRecordFromProject(recordId, projectId) {
   if (!record?.projectIds?.includes(projectId) || !project) return false
 
   const now = Date.now()
-  const recovery = appendRecoveryEntry('record-project-link', `${recordId}:${projectId}`, record, { projectId })
+  const recoverySnapshot = { ...record, projectIds: [projectId] }
+  if (isPlainObject(record.projectMetadata)
+    && Object.prototype.hasOwnProperty.call(record.projectMetadata, projectId)) {
+    recoverySnapshot.projectMetadata = { [projectId]: record.projectMetadata[projectId] }
+  } else {
+    delete recoverySnapshot.projectMetadata
+  }
+  const recovery = appendRecoveryEntry('record-project-link', `${recordId}:${projectId}`, recoverySnapshot, { projectId })
   const nextRecords = keepPersistentRecords(records.map((item) => (
     item.id === recordId
       ? withoutProjectRecordMetadata({
@@ -1074,7 +1001,7 @@ function removeRecordFromProject(recordId, projectId) {
   return true
 }
 
-function restoreRecoveryEntry(recoveryId, targetProjectId) {
+function restoreRecoveryEntry(recoveryId, targetProjectId, options = {}) {
   if (typeof recoveryId !== 'string' || !recoveryId || !ensureStorageSchema()) return false
   const recoveryResult = readRawStorageValue(RECOVERY_KEY)
   if (!recoveryResult.ok || !recoveryResult.present || !Array.isArray(recoveryResult.value)) {
@@ -1087,6 +1014,20 @@ function restoreRecoveryEntry(recoveryId, targetProjectId) {
   normalizedRecoverySource = undefined
   const entry = recoveryEntries.find((item) => item.id === recoveryId)
   if (!entry || !isPlainObject(entry.snapshot)) return false
+  const restoreOptions = isPlainObject(options) ? options : {}
+  const failRestore = (message, details = {}) => {
+    restoreOptions.onFailure?.(message, details)
+    return false
+  }
+  const snapshotsMatchIgnoring = (left, right, ignoredKeys) => {
+    const leftValue = { ...left }
+    const rightValue = { ...right }
+    for (const key of ignoredKeys) {
+      delete leftValue[key]
+      delete rightValue[key]
+    }
+    return snapshotsEqual(leftValue, rightValue)
+  }
   const remainingEntries = recoveryEntries.filter((item) => item.id !== recoveryId)
   const writes = []
   const clearRecoveryOnly = () => {
@@ -1103,7 +1044,23 @@ function restoreRecoveryEntry(recoveryId, targetProjectId) {
       if (!raw.ok || !snapshotsEqual(raw.item, entry.snapshot)) return false
       return clearRecoveryOnly()
     }
-    writes.push({ key: PROJECTS_KEY, value: [entry.snapshot, ...projects], previousValue: projects })
+    const failProjectRestore = (message, requiresProjectRename = false) => {
+      return failRestore(message, { requiresProjectRename })
+    }
+    const snapshot = entry.snapshot
+    if (!isValidRecoveryProjectSnapshot(snapshot)) {
+      return failProjectRestore('项目副本缺少有效编号或名称，无法恢复。')
+    }
+    const hasRequestedName = restoreOptions.projectName !== undefined
+    const requestedName = hasRequestedName ? restoreOptions.projectName : snapshot.name
+    if (typeof requestedName !== 'string') return failProjectRestore('项目名称无效，请重新输入。')
+    const name = hasRequestedName ? normalizeText(requestedName, 30) : requestedName
+    if (!name) return failProjectRestore('项目名称不能为空。')
+    if (projects.some((project) => project.id !== snapshot.id && project.name === name)) {
+      return failProjectRestore('项目名称已存在，请更换名称后重试。', true)
+    }
+    const restoredProject = hasRequestedName ? { ...snapshot, name } : snapshot
+    writes.push({ key: PROJECTS_KEY, value: [restoredProject, ...projects], previousValue: projects })
     normalizedProjectSource = undefined
   } else if (entry.kind === 'record') {
     const records = getRecords()
@@ -1119,48 +1076,88 @@ function restoreRecoveryEntry(recoveryId, targetProjectId) {
     normalizedRecordSource = undefined
   } else if (entry.kind === 'favorite') {
     const favorites = getFavorites()
-    const existing = favorites.find((favorite) => favorite.id === entry.snapshot.id)
-    if (existing) {
+    const sameIdFavorite = favorites.find((favorite) => favorite.id === entry.snapshot.id)
+    if (sameIdFavorite) {
       const raw = findRawSnapshotById(FAVORITES_KEY, entry.snapshot.id)
-      if (!raw.ok || !snapshotsEqual(raw.item, entry.snapshot)) return false
-      return clearRecoveryOnly()
+      if (raw.ok && snapshotsEqual(raw.item, entry.snapshot)) return clearRecoveryOnly()
+      return failRestore('同一收藏编号下的内容已变化，旧副本仍保留在回收站。')
     }
     const favorite = normalizeFavorite(entry.snapshot)
     if (!favorite) return false
+    const signature = createSignature(favorite.module, favorite.preferences)
+    const sameSignatureFavorite = favorites.find((item) => item.signature === signature
+      || (!item.signature && createSignature(item.module, item.preferences) === signature))
+    if (sameSignatureFavorite) {
+      if (snapshotsMatchIgnoring(sameSignatureFavorite, favorite,
+        ['id', 'signature', 'favorite', 'archived', 'originProjectIds', 'projectIds', 'createdAt', 'updatedAt'])) {
+        return clearRecoveryOnly()
+      }
+      return failRestore('已有相同参数的收藏，旧内容仍保留在回收站。')
+    }
     writes.push({ key: FAVORITES_KEY, value: [entry.snapshot, ...favorites], previousValue: favorites })
     normalizedFavoriteSource = undefined
   } else if (entry.kind === 'record-project-link') {
     const records = getRecords()
     const projectId = String(entry.projectId || '')
-    if (!projectId) return false
-    const current = records.find((record) => record.id === entry.snapshot.id)
-    if (current?.projectIds?.includes(projectId)) return clearRecoveryOnly()
-    if (!getProjects().some((project) => project.id === projectId)) return false
-    const restored = current
-      ? {
-        ...current,
-        projectIds: [...new Set([...(current.projectIds || []), projectId])],
-        projectMetadata: {
-          ...(current.projectMetadata && isPlainObject(current.projectMetadata) ? current.projectMetadata : {}),
-          ...(entry.snapshot.projectMetadata?.[projectId]
-            ? { [projectId]: entry.snapshot.projectMetadata[projectId] }
-            : {}),
-        },
+    if (!projectId) return failRestore('找不到原项目，关联副本仍保留在回收站。')
+    const projects = getProjects()
+    const project = projects.find((item) => item.id === projectId)
+    if (!project) return failRestore('请先恢复原项目，再恢复这条关联记录。')
+    const snapshotRecord = normalizeRecord(entry.snapshot)
+    if (!snapshotRecord) return failRestore('记录副本内容无效，仍保留在回收站。')
+    const snapshotSignature = createSignature(snapshotRecord.module, snapshotRecord.preferences)
+    const sameSignature = (record) => record.module === snapshotRecord.module
+      && createSignature(record.module, record.preferences)
+        === snapshotSignature
+    const snapshotMetadata = isPlainObject(entry.snapshot.projectMetadata)
+      && isPlainObject(entry.snapshot.projectMetadata[projectId])
+      ? entry.snapshot.projectMetadata[projectId]
+      : null
+    const sameIdRecord = records.find((record) => record.id === snapshotRecord.id)
+    const targetRecord = sameIdRecord?.projectIds?.includes(projectId) ? sameIdRecord
+      : sameIdRecord ? null : records.find((record) => record.projectIds?.includes(projectId) && sameSignature(record))
+    const current = sameIdRecord || targetRecord || null
+    const targetMetadata = isPlainObject(targetRecord?.projectMetadata)
+      ? targetRecord.projectMetadata[projectId]
+      : null
+    const matchesSnapshot = Boolean(current)
+      && snapshotsMatchIgnoring(current, snapshotRecord,
+        ['id', 'signature', 'favorite', 'archived', 'projectIds', 'projectMetadata', 'createdAt', 'updatedAt', 'editorSaveToken'])
+      && (!targetRecord || snapshotsMatchIgnoring(targetMetadata || {}, snapshotMetadata || {}, ['savedAt']))
+    const restoreAsIndependent = restoreOptions.restoreAsIndependent === true
+    if (targetRecord && matchesSnapshot && !restoreAsIndependent) return clearRecoveryOnly()
+    if (targetRecord && !matchesSnapshot && !restoreAsIndependent) {
+      return failRestore('项目中已有不同内容的记录。当前内容和回收站副本均已保留。', { requiresIndependentRestore: true })
+    }
+    const canRejoinCurrent = Boolean(current && matchesSnapshot && !restoreAsIndependent)
+    const restored = canRejoinCurrent
+      ? { ...current, projectIds: [...new Set([...(current.projectIds || []), projectId])] }
+      : {
+        ...snapshotRecord,
+        id: restoreAsIndependent || current ? createId('record') : snapshotRecord.id,
+        projectIds: [projectId],
       }
-      : normalizeRecord(entry.snapshot)
-    if (!restored) return false
-    if (!restored.projectIds.includes(projectId)) restored.projectIds = [...restored.projectIds, projectId]
-    const nextRecords = current
+    if (restored.id !== snapshotRecord.id) delete restored.editorSaveToken
+    if (canRejoinCurrent) {
+      if (snapshotMetadata) {
+        restored.projectMetadata = {
+          ...(current.projectMetadata && isPlainObject(current.projectMetadata) ? current.projectMetadata : {}),
+          [projectId]: snapshotMetadata,
+        }
+      }
+    } else if (snapshotMetadata) {
+      restored.projectMetadata = { [projectId]: snapshotMetadata }
+    } else {
+      delete restored.projectMetadata
+    }
+    const nextRecords = canRejoinCurrent
       ? records.map((record) => (record.id === current.id ? restored : record))
       : [restored, ...records]
     writes.push({ key: RECORDS_KEY, value: nextRecords, previousValue: records })
-    const projects = getProjects()
-    if (projects.some((project) => project.id === projectId)) {
-      const nextProjects = projects.map((project) => (
-        project.id === projectId ? { ...project, updatedAt: Date.now() } : project
-      ))
-      writes.push({ key: PROJECTS_KEY, value: nextProjects, previousValue: projects })
-    }
+    const nextProjects = projects.map((item) => (
+      item.id === projectId ? { ...item, updatedAt: Date.now() } : item
+    ))
+    writes.push({ key: PROJECTS_KEY, value: nextProjects, previousValue: projects })
     normalizedRecordSource = undefined
     normalizedProjectSource = undefined
   } else if (entry.kind === 'legacy-recent') {
@@ -1267,7 +1264,6 @@ module.exports = {
   getFavorites,
   getProjectRecords,
   getProjectRecordView,
-  getProjectWiring,
   getProjects,
   getRecordById,
   getRecordByPayload,
@@ -1280,6 +1276,7 @@ module.exports = {
   permanentlyDeleteRecoveryEntry: wrapMutation(permanentlyDeleteRecoveryEntry),
   processRecoveryRetention: wrapMutation(processRecoveryRetention),
   RECOVERY_RETENTION_MS,
+  retireProjectWiringData,
   prepareProjectModule: wrapMutation(prepareProjectModule),
   removeRecordFromProject: wrapMutation(removeRecordFromProject),
   removeRecord: wrapMutation(removeRecord),
@@ -1289,7 +1286,6 @@ module.exports = {
   restoreRecord: wrapMutation(restoreRecord),
   saveFavoriteSnapshot: wrapMutation(saveFavoriteSnapshot),
   saveRecord: wrapMutation(saveRecord),
-  saveProjectWiring: wrapMutation(saveProjectWiring),
   setActiveProject: wrapMutation(setActiveProject),
   toggleFavorite: wrapMutation(toggleFavorite),
   toggleFavoriteById: wrapMutation(toggleFavoriteById),

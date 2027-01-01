@@ -4,10 +4,8 @@ const path = require('node:path')
 const vm = require('node:vm')
 
 const root = path.resolve(__dirname, '..')
-const beforeRoot = path.join(root, 'tmp/architecture-refactor-2026-10-25/before')
 const bridgeFiles = {
   audioWiring: 'pages/audio-wiring/report-bridge.js',
-  projectWiring: 'pages/project-wiring/report-bridge.js',
 }
 
 function clone(value) {
@@ -21,13 +19,13 @@ function evaluateCommonJs(context, filePath, source, requireFor) {
   return module.exports
 }
 
-function createBridgeFixture(kind, version) {
+function createBridgeFixture(kind) {
   let definition
   const context = vm.createContext({
     Page(value) { definition = value },
     console,
   })
-  const sourcePath = path.join(version === 'before' ? beforeRoot : root, bridgeFiles[kind])
+  const sourcePath = path.join(root, bridgeFiles[kind])
   const bridgeSource = fs.readFileSync(sourcePath, 'utf8')
   const reportModule = {
     buildScheduleReportPages: () => ({ pages: [], lineCount: 0 }),
@@ -138,8 +136,8 @@ function summarizeBridge(fixture, channel, backCalls, extras = {}) {
   }
 }
 
-function runBridgeScenario(kind, version, scenario) {
-  const fixture = createBridgeFixture(kind, version)
+function runBridgeScenario(kind, scenario) {
+  const fixture = createBridgeFixture(kind)
   const channel = scenario === 'missing-channel'
     ? undefined
     : createChannel({ withOff: scenario !== 'no-off' })
@@ -261,7 +259,7 @@ const bridgeScenarios = [
   'dynamic-wx',
 ]
 
-function createRecordFixture(version) {
+function createRecordFixture() {
   let definition
   let sectionCalls = 0
   const sectionValue = [
@@ -273,20 +271,10 @@ function createRecordFixture(version) {
         { id: 'calc-2', type: 'calculation', title: '计算二', subtitle: '舞台', ignored: 'not rendered' },
       ],
     },
-    {
-      key: 'wiring',
-      title: '接线记录',
-      items: [{
-        id: 'wire-1', type: 'wiring', fromDeviceName: '调音台', toDeviceName: '处理器', statusText: '已连接',
-        line: { code: 'A001', fromPort: 'L', toPort: 'IN 1', lengthText: '3', spec: '平衡线', status: 'connected' },
-        ignored: 'not rendered',
-      }],
-    },
   ]
   const source = { ok: true, project: { id: 'project-1', name: '测试工程' } }
   const reportModel = {
     REPORT_WIDTH: 720,
-    groupReportWiring: require('../pages/records/report-model').groupReportWiring,
     buildReportPayload() { return {} },
     getProjectReportSections() {
       sectionCalls += 1
@@ -320,7 +308,7 @@ function createRecordFixture(version) {
     },
   }
   const context = vm.createContext({ Page(value) { definition = value }, console })
-  const sourcePath = path.join(version === 'before' ? beforeRoot : root, 'pages/records/report.js')
+  const sourcePath = path.join(root, 'pages/records/report.js')
   const sourceText = fs.readFileSync(sourcePath, 'utf8')
   const requireForPage = (request) => {
     if (Object.hasOwn(mocks, request)) return mocks[request]
@@ -339,8 +327,8 @@ function createRecordFixture(version) {
   return { page, getSectionCalls: () => sectionCalls }
 }
 
-function runRecordSelection(version) {
-  const fixture = createRecordFixture(version)
+function runRecordSelection() {
+  const fixture = createRecordFixture()
   fixture.page.onLoad({ id: 'project-1' })
   return {
     calls: fixture.getSectionCalls(),
@@ -355,42 +343,32 @@ function runRecordSelection(version) {
   }
 }
 
-function runSnapshot(version) {
+function runSnapshot() {
   const bridges = {}
   for (const kind of Object.keys(bridgeFiles)) {
     bridges[kind] = Object.fromEntries(bridgeScenarios.map((scenario) => [
       scenario,
-      runBridgeScenario(kind, version, scenario),
+      runBridgeScenario(kind, scenario),
     ]))
   }
-  return { bridges, records: runRecordSelection(version) }
+  return { bridges, records: runRecordSelection() }
 }
 
-const current = runSnapshot('current')
+const current = runSnapshot()
 const recordCurrent = current.records
 assert.equal(recordCurrent.calls, 1,
   'the selection page should reuse the same section build for selection rows')
 assert.deepEqual(recordCurrent.selectionSections, [
   {
     key: 'calculation', title: '计算记录', items: [
-      { id: 'calc-1', type: 'calculation', title: '计算一', subtitle: '音频', checked: false, imageError: '' },
-      { id: 'calc-2', type: 'calculation', title: '计算二', subtitle: '舞台', checked: false, imageError: '' },
+      { id: 'calc-1', type: 'calculation', title: '计算一', subtitle: '音频', checked: true, imageError: '' },
+      { id: 'calc-2', type: 'calculation', title: '计算二', subtitle: '舞台', checked: true, imageError: '' },
     ],
+    selectedCount: 2, totalCount: 2,
   },
-  {
-    key: 'wiring', title: '接线记录', selectedCount: 1,
-    totalCount: 1,
-    groups: [{
-      id: 'wire-1', title: '调音台 → 处理器', spec: '平衡线', selectedCount: 1,
-      rows: [{
-        id: 'wire-1', checked: true, code: 'A001', fromPort: 'L', toPort: 'IN 1', lengthText: '3',
-        status: 'connected', statusText: '已连接', spec: '', long: false, imageError: '',
-      }],
-    }],
-  },
-], 'selection sections must retain the rendered output')
-assert.deepEqual(recordCurrent.selectedItemIds, ['wire-1'])
-assert.deepEqual(recordCurrent.counts, { selectedCount: 1, totalCount: 3, allSelected: false, hasSelection: true })
+], 'calculation report candidates remain available without a project wiring section')
+assert.deepEqual(recordCurrent.selectedItemIds, ['calc-1', 'calc-2'])
+assert.deepEqual(recordCurrent.counts, { selectedCount: 2, totalCount: 2, allSelected: true, hasSelection: true })
 
 for (const kind of Object.keys(bridgeFiles)) {
   const scenarios = current.bridges[kind]
@@ -406,12 +384,10 @@ for (const kind of Object.keys(bridgeFiles)) {
     'emit:report-bridge-result', 'back:initial:1', 'emit:report-bridge-back-complete',
   ], 'result must precede navigation and its complete event')
   assert.deepEqual(generated.trace.slice(-2), ['off:generate-report', 'off:cancel-report'])
-  assert.equal(generated.results[0].message, kind === 'audioWiring'
-    ? '接线图片任务的批次快照无效。' : '项目线路图片任务的批次快照无效。')
+  assert.equal(generated.results[0].message, '接线图片任务的批次快照无效。')
   assert.equal(scenarios['cancel-mismatch-then-match'].terminalAfterMismatch, false)
   assert.equal(scenarios['cancel-mismatch-then-match'].results.length, 1)
-  assert.equal(scenarios['cancel-mismatch-then-match'].results[0].message, kind === 'audioWiring'
-    ? '接线图片生成已取消。' : '项目线路图片生成已取消。')
+  assert.equal(scenarios['cancel-mismatch-then-match'].results[0].message, '接线图片生成已取消。')
   assert.equal(scenarios['unload-before-start'].results[0].cancelled, true)
   assert.equal(scenarios['unload-before-start'].backCalls.length, 0)
   assert.equal(scenarios['success-then-unload'].results[0].fingerprint, 'payload-fingerprint')
@@ -430,26 +406,9 @@ for (const kind of Object.keys(bridgeFiles)) {
   assert.deepEqual(scenarios['dynamic-wx'].newWxCalls, [1], 'finish must read wx at call time')
 }
 
-if (process.argv.includes('--compare-before')) {
-  const before = runSnapshot('before')
-  const { calls: beforeCalls, ...beforeRecordsOutput } = before.records
-  const { calls: currentCalls, ...currentRecordsOutput } = current.records
-  assert.equal(beforeCalls, 3, 'the frozen baseline should show the duplicate unused section build')
-  assert.equal(currentCalls, 1, 'the refactor should reuse the same section build within the selection update')
-  assert.deepEqual(current.bridges, before.bridges,
-    'bridge event traces and state must match the start-manifest source snapshot')
-  const beforeWiring = beforeRecordsOutput.selectionSections.find((section) => section.key === 'wiring')
-  assert.deepEqual(beforeWiring.items, beforeWiring.groups.flatMap((group) =>
-    group.rows.map(({ id, checked }) => ({ id, type: 'wiring', checked }))))
-  beforeWiring.totalCount = beforeWiring.items.length
-  delete beforeWiring.items
-  assert.deepEqual(currentRecordsOutput, beforeRecordsOutput,
-    'selection output and selection semantics must match the start-manifest source snapshot')
-  console.log('Report bridge lifecycle regression passed (before/current traces match; unused selection section build removed).')
-} else if (process.argv.includes('--print-snapshot')) {
+if (process.argv.includes('--print-snapshot')) {
   console.log(JSON.stringify(current, null, 2))
 } else {
   assert.equal(current.bridges.audioWiring['generate-dispatch-invalid'].results[0].bridge, 'audioWiring')
-  assert.equal(current.bridges.projectWiring['generate-dispatch-invalid'].results[0].bridge, 'projectWiring')
-  console.log('Report bridge lifecycle regression passed (frozen state assertions; use --compare-before for snapshot comparison).')
+  console.log('Report bridge lifecycle regression passed (audio wiring bridge traces and calculation selection).')
 }

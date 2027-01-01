@@ -126,6 +126,12 @@ const notesOffset = wxml.indexOf('class="result-notes"')
 assert(!wxml.includes('class="card readout"') && !wxml.includes('summaryMetrics'), '结果信息不再生成独立读数卡或六项指标循环')
 assert(fieldOffset < summaryOffset && summaryOffset < fieldStageOffset && fieldStageOffset < legendOffset, '紧凑统计行位于画布卡顶部并在热图前')
 assert(fieldStageOffset < legendOffset && legendOffset < notesOffset && notesOffset < settingsOffset, '说明紧随热图图例且位于设置卡之前')
+const gestureHintOffset = wxml.indexOf('class="gesture-hint"')
+assert(legendOffset < gestureHintOffset && gestureHintOffset < notesOffset
+  && wxml.includes('class="gesture-hint">点音箱调朝向 · 拖准星测压</view>')
+  && (wxml.match(/class="gesture-hint"/g) || []).length === 1
+  && /\.gesture-hint\{[^}]*font-size:12px/.test(coverageWxss),
+'手势提示常驻图例之后、说明之前且保持可读字号')
 assert(!wxml.includes('seat-actions') && !wxml.includes('bindtap="selectSeat"') && !registeredComponent.methods.selectSeat, '移除快捷听音点入口与处理器')
 assert.equal((wxml.match(/class="settings-tab /g) || []).length, 2, '音箱与场地设置显示为两个并列标签')
 const settingsGroup = (wxml.match(/<view class="settings-tabs"[\s\S]*?<\/view>/) || [])[0] || ''

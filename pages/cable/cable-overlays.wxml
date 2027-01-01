@@ -1,11 +1,11 @@
 <view wx:if="{{projectDialogVisible}}" class="cable-project-overlay {{projectKeyboardOpen ? 'project-keyboard-open' : ''}} {{projectDialogClosing ? 'project-dialog-closing' : ''}}" style="bottom:{{projectKeyboardBottom}}px;" bindtap="closeProjectDialog" catchtouchmove="preventProjectTouchMove">
-  <view class="project-sheet result-sheet result-save {{projectKeyboardOpen ? 'project-keyboard-open' : ''}} {{projectDialogStep == 'select' ? 'project-select-sheet' : ''}}" style="{{projectKeyboardOpen ? 'max-height:' + projectSheetMaxHeight + 'px;' : ''}}" catchtap="stopProjectTap">
-    <view class="project-header result-header">
-      <view class="project-header-copy">
-        <view class="project-title result-title">{{projectDialogStep == 'create' ? '新建项目' : projectDialogStep == 'confirm' ? '配置名称与备注' : projectDialogStep == 'success' ? '保存完成' : '保存到项目'}}</view>
-      </view>
-      <button class="project-close panel-close-control" aria-label="关闭项目保存" disabled="{{projectSaving}}" bindtap="closeProjectDialog"><view class="panel-close-icon" aria-hidden="true"></view></button>
-    </view>
+ <view class="project-sheet result-sheet result-save {{projectKeyboardOpen ? 'project-keyboard-open' : ''}} {{projectDialogStep == 'select' ? 'project-select-sheet' : ''}}" style="{{projectKeyboardOpen ? 'max-height:' + projectSheetMaxHeight + 'px;' : ''}}" catchtap="stopProjectTap">
+  <view class="project-header result-header">
+   <view class="project-header-copy">
+    <view class="project-title result-title">{{projectDialogStep == 'create' ? '新建项目' : projectDialogStep == 'confirm' ? '配置名称与备注' : projectDialogStep == 'success' ? '保存完成' : '保存到项目'}}</view>
+   </view>
+   <button class="project-close panel-close-control" aria-label="关闭项目保存" disabled="{{projectSaving}}" bindtap="closeProjectDialog"><view class="panel-close-icon" aria-hidden="true"></view></button>
+  </view>
 
     <view wx:if="{{projectDialogStep == 'select'}}" class="project-body project-step project-select-body" aria-label="选择项目">
 <include src="../../templates/project-dialog-search.wxml" />
@@ -36,41 +36,41 @@
 
     <scroll-view wx:elif="{{projectDialogStep == 'create'}}" class="project-body project-step project-create-body" scroll-y scroll-into-view="{{projectFocusedInputId}}" enhanced show-scrollbar="{{false}}" aria-label="新建项目">
 <include src="../../templates/project-dialog-create-fields.wxml" />
-    </scroll-view>
+  </scroll-view>
 
     <scroll-view wx:elif="{{projectDialogStep == 'confirm'}}" class="project-body project-step project-confirm-body" scroll-y scroll-into-view="{{projectFocusedInputId}}" enhanced show-scrollbar="{{false}}" aria-label="确认项目和配置详情">
 <include src="../../templates/project-dialog-confirm-fields.wxml" />
-      <view class="project-preview">
-        <view class="project-preview-title">{{projectFrozenTitle}}</view>
-        <view class="project-preview-summary">{{projectFrozenSummary}}</view>
-      </view>
-      <view wx:if="{{projectError}}" class="project-error">{{projectError}}</view>
-    </scroll-view>
+   <view class="project-preview">
+    <view class="project-preview-title">{{projectFrozenTitle}}</view>
+    <view class="project-preview-summary">{{projectFrozenSummary}}</view>
+   </view>
+   <view wx:if="{{projectError}}" class="project-error">{{projectError}}</view>
+  </scroll-view>
 
     <scroll-view wx:elif="{{projectDialogStep == 'success'}}" class="project-body project-step project-success" scroll-y scroll-into-view="{{projectFocusedInputId}}" enhanced show-scrollbar="{{false}}" aria-label="保存结果">
-      <view class="project-success-title">已保存到项目</view>
-      <view class="project-success-detail">{{projectTarget.name}}</view>
-      <view class="project-success-detail">配置：{{projectSavedConfigName}}</view>
-      <view class="project-success-detail">{{projectFrozenSummary}}</view>
-    </scroll-view>
+   <view class="project-success-title">已保存到项目</view>
+   <view class="project-success-detail">{{projectTarget.name}}</view>
+   <view class="project-success-detail">配置：{{projectSavedConfigName}}</view>
+   <view class="project-success-detail">{{projectFrozenSummary}}</view>
+  </scroll-view>
 
     <view class="project-footer result-footer">
-      <block wx:if="{{projectDialogStep == 'select'}}">
+   <block wx:if="{{projectDialogStep == 'select'}}">
 
         <button wx:if="{{projectLoadFailed}}" class="project-button project-button-primary" bindtap="retryProjectRead">重试读取</button>
-        <button wx:else class="project-button project-button-primary" bindtap="openProjectCreateForm">新建项目</button>
-      </block>
-      <block wx:elif="{{projectDialogStep == 'create'}}">
-        <button class="project-button" bindtap="returnToProjectSelection">返回项目列表</button>
-        <button class="project-button project-button-primary" disabled="{{projectLoadFailed || projectSaving}}" bindtap="createProjectFromForm">创建并继续</button>
-      </block>
-      <block wx:elif="{{projectDialogStep == 'confirm'}}">
-        <button class="project-button" bindtap="returnToProjectSelection">{{projectSaveBlocked ? '关闭并重新选择' : '返回项目列表'}}</button>
-        <button class="project-button project-button-primary" disabled="{{projectSaving || projectSaveBlocked}}" bindtap="saveProjectTarget">{{projectSaving ? '正在保存…' : projectError && !projectLoadFailed ? '重试保存' : '确认保存'}}</button>
-      </block>
-      <block wx:else>
-        <button class="project-button project-button-primary" bindtap="closeProjectDialog">完成</button>
-      </block>
-    </view>
+    <button wx:else class="project-button project-button-primary" bindtap="openProjectCreateForm">新建项目</button>
+   </block>
+   <block wx:elif="{{projectDialogStep == 'create'}}">
+    <button class="project-button" bindtap="returnToProjectSelection">返回项目列表</button>
+    <button class="project-button project-button-primary" disabled="{{projectLoadFailed || projectSaving}}" bindtap="createProjectFromForm">创建并继续</button>
+   </block>
+   <block wx:elif="{{projectDialogStep == 'confirm'}}">
+    <button class="project-button" bindtap="returnToProjectSelection">{{projectSaveBlocked ? '关闭并重新选择' : '返回项目列表'}}</button>
+    <button class="project-button project-button-primary" disabled="{{projectSaving || projectSaveBlocked}}" bindtap="saveProjectTarget">{{projectSaving ? '正在保存…' : projectError && !projectLoadFailed ? '重试保存' : '确认保存'}}</button>
+   </block>
+   <block wx:else>
+    <button class="project-button project-button-primary" bindtap="closeProjectDialog">完成</button>
+   </block>
   </view>
+ </view>
 </view>

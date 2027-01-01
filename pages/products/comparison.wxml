@@ -1,0 +1,28 @@
+<view class="comparison-page">
+	<view wx:if="{{models.length}}" class="comparison-content">
+		<view class="comparison-page-heading">
+			<view class="comparison-page-summary">{{typeLabel}} · {{models.length}} 款</view>
+			<label class="product-difference-toggle">只看差异<switch checked="{{onlyDifferent}}" bindchange="onDifferenceChange" aria-label="只看差异" color="#0066cc" /></label>
+		</view>
+		<scroll-view class="comparison-table-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+			<view class="product-comparison-table columns-{{models.length}}">
+				<view class="product-comparison-row product-comparison-head">
+					<view class="product-comparison-label">参数</view>
+					<view wx:for="{{models}}" wx:key="*this" class="product-comparison-value">{{item}}</view>
+				</view>
+				<view
+					wx:for="{{rows}}"
+					wx:key="key"
+					wx:for-item="row"
+					wx:if="{{!onlyDifferent || row.different}}"
+					class="product-comparison-row {{row.groupHeader ? 'product-comparison-group-row' : ''}} {{row.different ? 'product-comparison-different' : ''}}"
+				>
+					<view class="product-comparison-label">{{row.label}}</view>
+					<view wx:if="{{!row.groupHeader}}" wx:for="{{row.values}}" wx:key="model" wx:for-item="value" class="product-comparison-value">{{value.text}}</view>
+				</view>
+				<view wx:if="{{onlyDifferent && !hasDifferences}}" class="product-comparison-tip">现有参数没有差异。关闭“只看差异”可查看全部参数。</view>
+			</view>
+		</scroll-view>
+	</view>
+	<view wx:else class="comparison-empty">当前没有可对比的型号。</view>
+</view>

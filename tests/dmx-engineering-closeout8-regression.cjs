@@ -1,32 +1,26 @@
 const assert = require('node:assert/strict')
 const { createRuntime } = require('./dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
 
-function installImageMocks(shares) {
-  global.wx.createCanvasContext = () => new Proxy({
-    draw(_reserve, callback) { callback?.() },
-    measureText(text) { return { width: String(text).length * 7 } },
-  }, {
-    get(target, key) {
-      if (key in target) return target[key]
-      return () => {}
-    },
-    set(target, key, value) { target[key] = value; return true },
-  })
+function installImageMocks(shares, previews = [], saves = []) {
   global.wx.showShareImageMenu = ({ path }) => shares.push(path)
+  global.wx.previewImage = options => previews.push(options)
+  global.wx.saveImageToPhotosAlbum = options => { saves.push(options.filePath); options.success() }
 }
 
 function makeMain() {
   const runtime = createRuntime({ deferExports: true })
   runtime.seed()
   const shares = []
-  installImageMocks(shares)
+  const previews = []
+  const saves = []
+  installImageMocks(shares, previews, saves)
   const page = runtime.make('main')
   const coldInitializationSetDataCount = page._qaPatches.length
   const normalized = page.commitCalculation()
   assert.equal(normalized.valid, true)
   page._qaPatches.length = 0
   assert.equal(page.data.result.valid, true)
-  return { runtime, page, shares, coldInitializationSetDataCount }
+  return { runtime, page, shares, previews, saves, coldInitializationSetDataCount }
 }
 
 function takeExport(runtime, predicate) {
@@ -35,19 +29,30 @@ function takeExport(runtime, predicate) {
   return runtime.exports.splice(index, 1)[0]
 }
 
-function reportExport(runtime) {
-  return takeExport(runtime, (item) => Boolean(item.canvasId) && !item.canvas)
-}
-
 function layoutExport(runtime) {
   return takeExport(runtime, (item) => Boolean(item.canvas))
 }
 
+function makeLayout(page, runtime) {
+  page.openFixtureLayout()
+  const url = new URL(runtime.navigation.at(-1).url, 'https://tunebuddy.invalid')
+  assert.equal(url.pathname, '/pages/dmx-layout/dmx-layout')
+  assert.equal(url.searchParams.get('lightingContextId'), page._contextId)
+  return runtime.make('portrait', { lightingContextId: page._contextId })
+}
+
 function generateReport(page, runtime, path) {
-  page.generateResultReportImage()
-  reportExport(runtime).success({ tempFilePath: path })
-  assert.equal(page.data.resultReportImagePath, path)
-  assert.equal(page.data.resultReportPreviewVisible, true)
+  const layout = makeLayout(page, runtime)
+  layout.generateLayoutImage()
+  layoutExport(runtime).success({ tempFilePath: path })
+  assert.equal(layout.data.layoutImagePath, path)
+  assert.equal(layout.data.previewVisible, true)
+  return layout
+}
+
+function seedLegacyReport(page, path) {
+  page.resultReportSignature = page.getResultReportSignature()
+  page.setData({ resultReportImagePath: path })
 }
 
 function acceptQuantityChange(page, runtime) {
@@ -132,27 +137,32 @@ function testChangedInputAndUndoPatch() {
 }
 
 function testReportInvalidationCancellationReuseAndSharing() {
-  const { runtime, page, shares } = makeMain()
+  const { runtime, page, shares, previews, saves } = makeMain()
   try {
-    generateReport(page, runtime, 'dmx-current-before.png')
+    const layout = generateReport(page, runtime, 'dmx-current-before.png')
+    seedLegacyReport(page, 'legacy-before.png')
     const oldRevision = page.resultReportRevision
-    page.generateResultReportImage()
-    assert.equal(page.data.resultReportPreviewVisible, true, 'same-signature cached report opens without another export')
+    layout.generateLayoutImage()
+    assert.equal(layout.data.previewVisible, true, 'same-signature cached layout opens without another export')
     assert.equal(runtime.exports.length, 0)
-    page.shareResultReportImage()
+    layout.previewImage()
+    assert.equal(previews[0].current, 'dmx-current-before.png')
+    layout.shareImage()
     assert.deepEqual(shares, ['dmx-current-before.png'])
+    layout.saveImage()
+    assert.deepEqual(saves, ['dmx-current-before.png'])
 
     const writes = runtime.stats.writes
     page.onCardQuantityStep(runtime.event({ index: 0, delta: 1 }))
     assert.equal(page.data.pendingChange.valid, true)
     page.cancelPendingChange()
     assert.equal(runtime.stats.writes, writes, 'preview and cancellation do not write the workspace')
-    assert.equal(page.data.resultReportImagePath, 'dmx-current-before.png')
+    assert.equal(page.data.resultReportImagePath, 'legacy-before.png')
     assert.equal(page.resultReportRevision, oldRevision, 'cancelled preview preserves same-signature cache generation')
 
     const checkedFixture = page._calculationResult.fixtures[0]
     page.toggleFixtureCheck(runtime.event({ stableId: checkedFixture.stableId, globalIndex: 0 }))
-    assert.equal(page.data.resultReportImagePath, 'dmx-current-before.png', 'check-only accepted change keeps the same report record')
+    assert.equal(page.data.resultReportImagePath, 'legacy-before.png', 'check-only accepted change keeps the same report record')
     assert.equal(page.resultReportRevision, oldRevision)
   } finally {
     runtime.dispose()
@@ -162,24 +172,29 @@ function testReportInvalidationCancellationReuseAndSharing() {
 function testAcceptedChangeInvalidatesLateReportAndUsesCurrentPath() {
   const { runtime, page, shares } = makeMain()
   try {
-    page.generateResultReportImage()
-    const staleExport = reportExport(runtime)
+    const layout = makeLayout(page, runtime)
+    layout.generateLayoutImage()
+    const staleExport = layoutExport(runtime)
+    page.resultReportPendingSignature = page.getResultReportSignature()
+    page.resultReportRevision = 1
+    page.setData({ isGeneratingResultReport: true })
     const staleRevision = page.resultReportRevision
+    layout.onHide()
     acceptQuantityChange(page, runtime)
     assert.ok(page.resultReportRevision > staleRevision, 'accepted render change invalidates the active report generation')
     assert.equal(page.data.resultReportImagePath, '')
     assert.equal(page.data.resultReportPreviewVisible, false)
-    const currentSignature = page.getResultReportSignature()
-    page.generateResultReportImage()
-    const currentExport = reportExport(runtime)
+    layout.onShow()
+    layout.generateLayoutImage()
+    const currentExport = layoutExport(runtime)
     staleExport.success({ tempFilePath: 'dmx-obsolete.png' })
-    assert.equal(page.data.resultReportImagePath, '', 'out-of-order old callback cannot replace an active current report generation')
-    assert.equal(page.data.isGeneratingResultReport, true)
+    assert.equal(layout.data.layoutImagePath, '', 'out-of-order old callback cannot replace an active current report generation')
+    assert.equal(layout.data.isGeneratingImage, true)
     currentExport.success({ tempFilePath: 'dmx-current-after.png' })
-    assert.equal(page.data.resultReportImagePath, 'dmx-current-after.png')
-    assert.equal(page.data.resultReportPreviewVisible, true)
-    assert.equal(page.resultReportSignature, currentSignature)
-    page.shareResultReportImage()
+    assert.equal(layout.data.layoutImagePath, 'dmx-current-after.png')
+    assert.equal(layout.data.previewVisible, true)
+    assert.equal(layout._fixtures.length, page._calculationResult.fixtures.length)
+    layout.shareImage()
     assert.deepEqual(shares, ['dmx-current-after.png'], 'the report share entry uses the current generated path')
   } finally {
     runtime.dispose()
@@ -191,6 +206,7 @@ function testSaveFailureDraftInvalidationAndLifecycle() {
   try {
     const { runtime, page } = failedSave
     generateReport(page, runtime, 'dmx-before-save-failure.png')
+    seedLegacyReport(page, 'legacy-before-save-failure.png')
     page.onCardQuantityStep(runtime.event({ index: 0, delta: 1 }))
     runtime.state.failWrites = true
     page.confirmPendingChange()
@@ -206,11 +222,12 @@ function testSaveFailureDraftInvalidationAndLifecycle() {
   const failedExport = makeMain()
   try {
     const { runtime, page } = failedExport
-    page.generateResultReportImage()
-    reportExport(runtime).fail({ errMsg: 'mock export failure' })
-    assert.equal(page.data.resultReportImagePath, '')
-    assert.equal(page.data.isGeneratingResultReport, false)
-    assert.ok(runtime.toasts.some((toast) => /图片生成失败/.test(toast.title)))
+    const layout = makeLayout(page, runtime)
+    layout.generateLayoutImage()
+    layoutExport(runtime).fail({ errMsg: 'mock export failure' })
+    assert.equal(layout.data.layoutImagePath, '')
+    assert.equal(layout.data.isGeneratingImage, false)
+    assert.ok(runtime.toasts.some((toast) => /生成失败/.test(toast.title)))
   } finally {
     failedExport.runtime.dispose()
   }
@@ -218,18 +235,19 @@ function testSaveFailureDraftInvalidationAndLifecycle() {
   const lifecycle = makeMain()
   try {
     const { runtime, page } = lifecycle
-    page.generateResultReportImage()
-    const pending = reportExport(runtime)
-    page.onHide()
-    assert.equal(page.data.isGeneratingResultReport, false)
+    const layout = makeLayout(page, runtime)
+    layout.generateLayoutImage()
+    const pending = layoutExport(runtime)
+    layout.onHide()
+    assert.equal(layout.data.isGeneratingImage, false)
     pending.success({ tempFilePath: 'dmx-hidden-late.png' })
-    assert.equal(page.data.resultReportImagePath, '', 'hide invalidates an in-flight report callback')
-    page.onShow()
-    page.generateResultReportImage()
-    const unloadPending = reportExport(runtime)
-    page.onUnload()
+    assert.equal(layout.data.layoutImagePath, '', 'hide invalidates an in-flight report callback')
+    layout.onShow()
+    layout.generateLayoutImage()
+    const unloadPending = layoutExport(runtime)
+    layout.onUnload()
     unloadPending.success({ tempFilePath: 'dmx-unloaded-late.png' })
-    assert.equal(page.data.resultReportImagePath, '', 'unload invalidates an in-flight report callback')
+    assert.equal(layout.data.layoutImagePath, '', 'unload invalidates an in-flight report callback')
   } finally {
     lifecycle.runtime.dispose()
   }

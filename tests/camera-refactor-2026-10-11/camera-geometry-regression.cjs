@@ -36,12 +36,18 @@ function recordedTextWidth(value, fontSize) {
   ), 0)
 }
 
+function addRecordedColorStop(position, color) { this.stops.push([position, color]) }
+
 function createRecorder(supportsArc = true) {
   const commands = []
   const record = (name) => (...args) => commands.push([name, ...args])
+  function createLinearGradient(...coordinates) {
+    commands.push(['createLinearGradient', ...coordinates])
+    return { coordinates, stops: [], addColorStop: addRecordedColorStop }
+  }
   const context = {}
   const directMethods = [
-    'setFillStyle', 'setStrokeStyle', 'setLineWidth', 'setTextAlign', 'setLineDash',
+    'setFillStyle', 'setStrokeStyle', 'setLineWidth', 'setTextAlign', 'setLineDash', 'setLineCap', 'setLineJoin',
     'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'clip', 'fill', 'stroke',
     'fillRect', 'strokeRect', 'fillText', 'save', 'restore',
   ]
@@ -53,6 +59,8 @@ function createRecorder(supportsArc = true) {
     fontSize = Number(value)
     commands.push(['setFontSize', value])
   }
+  context.setFontWeight = record('setFontWeight')
+  context.createLinearGradient = createLinearGradient
   context.measureText = (value) => recordedTextWidth(value, fontSize)
 
   const nativeContext = {}
@@ -61,14 +69,21 @@ function createRecorder(supportsArc = true) {
     strokeStyle: 'setStrokeStyle',
     lineWidth: 'setLineWidth',
     textAlign: 'setTextAlign',
+    lineCap: 'setLineCap',
+    lineJoin: 'setLineJoin',
   }
   Object.entries(styleProperties).forEach(([property, command]) => {
     Object.defineProperty(nativeContext, property, { set: (value) => commands.push([command, value]) })
   })
+  let nativeFont = '13px sans-serif'
   Object.defineProperty(nativeContext, 'font', {
+    get: () => nativeFont,
     set: (value) => {
-      fontSize = Number.parseFloat(value)
-      commands.push(['setFontSize', fontSize])
+      nativeFont = String(value)
+      const size = nativeFont.match(/([\d.]+)px/)
+      const weight = nativeFont.match(/^(\d{3})\s/)
+      fontSize = Number(size?.[1])
+      commands.push(weight ? ['setFontWeight', Number(weight[1])] : ['setFontSize', fontSize])
     },
   })
   const nativeMethods = [
@@ -77,6 +92,7 @@ function createRecorder(supportsArc = true) {
   ]
   if (supportsArc) nativeMethods.push('arc')
   nativeMethods.forEach((name) => { nativeContext[name] = record(name) })
+  nativeContext.createLinearGradient = createLinearGradient
   nativeContext.measureText = (value) => ({ width: recordedTextWidth(value, fontSize) })
   return { context, nativeContext, commands }
 }
@@ -412,19 +428,27 @@ function assertCurrentRenderer(result, label, expectedSections = 2) {
       `${label}/${theme}: selected theme must reach the renderer`)
     assertFiniteNumbers(direct.commands, `${label}/${theme} direct render`)
     const labels = labelsOf(direct)
-    assert(labels.some((text) => text.startsWith('横视角 H ')), `${label}/${theme}: horizontal-angle label missing`)
+    assert(labels.some((text) => text.startsWith('镜头横视角 ')), `${label}/${theme}: horizontal-angle label missing`)
     assert(labels.some((text) => text.includes('理论最小') || text.includes('水平覆盖下界')),
       `${label}/${theme}: distance label missing`)
-    assert(labels.some((text) => text.includes('镜头中心高')), `${label}/${theme}: camera-height label missing`)
+    const scene = buildCameraScene(result)
+    const { project } = fitCameraScene(scene, direct.width - 56, direct.height)
+    const shortHeight = project(scene.groundProjection).y - project(scene.lens).y < 44
+    const heightText = result.presentationHeightText || result.presentation?.heightDisplayText
+      || `${displayNumber(result.cameraHeightMeters)} m`
+    assert.equal(labels.includes('镜头中心高'), !shortHeight,
+      `${label}/${theme}: camera-height title follows the ruler length`)
+    assert(labels.includes(shortHeight ? `高 ${heightText}` : heightText),
+      `${label}/${theme}: exact camera-height value missing`)
     assert(labels.every((text) => !/俯视·|侧视·|TARGET/.test(text)),
       `${label}/${theme}: retired 2D view headings must not be rendered`)
     assert(direct.commands.filter(([name]) => name === 'fillText').every(([, , x, y]) => (
       Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= direct.width && y >= 0 && y <= direct.height
     )), `${label}/${theme}: text anchors must stay within the canvas`)
     if (expectedSections === 1) {
-      assert(labels.some((text) => text.includes('V 未提供') && text.includes('垂直未校核')),
+      assert(labels.some((text) => text.includes('纵视角未提供') && text.includes('垂直未校核')),
         `${label}/${theme}: horizontal-only limitation must remain explicit`)
-      assert(!labels.some((text) => text.startsWith('纵视角 V ')),
+      assert(!labels.some((text) => text.startsWith('镜头纵视角 ')),
         `${label}/${theme}: no unsupported vertical angle should be presented`)
     }
     if (label === 'ground') {
@@ -650,8 +674,21 @@ for (const item of [
 }
 
 const clippingRender = render(crossingPlane, { theme: 'dark' })
-assert(labelsOf(clippingRender).includes('垂直截面按前沿交会范围截取'),
-  'clipped optical section must be explained in the current spatial renderer')
+const clippingScene = buildCameraScene(crossingPlane)
+assert(clippingScene.sections.some((section) => section.clipped), 'crossing case must clip the vertical section')
+const { project: projectClipping } = fitCameraScene(clippingScene, clippingRender.width - 56, clippingRender.height)
+const clippingLens = projectClipping(clippingScene.lens)
+const clippingRim = (clippingScene.outerFrame || clippingScene.innerFrame).map(projectClipping)
+for (const index of [2, 1]) {
+  const face = [clippingLens, clippingRim[index], clippingRim[(index + 1) % 4]]
+  assert(clippingRender.commands.some((command, position) => command[0] === 'moveTo'
+    && face.every((point, offset) => {
+      const segment = clippingRender.commands[position + offset]
+      return segment?.[0] === (offset ? 'lineTo' : 'moveTo')
+        && Math.abs(segment[1] - point.x) < 1e-7 && Math.abs(segment[2] - point.y) < 1e-7
+    })), 'clipped optical rendering must stop at the finite calculated frame')
+}
+assertFiniteNumbers(clippingRender.commands, 'clipped optical rendering')
 
 const summary = {
   status: 'passed',
@@ -673,7 +710,7 @@ const summary = {
       'dark/light label rendering and direct/native Canvas parity',
       'camera page height annotation pair follows the projected shaft through a connected right-side channel',
       'arc-supported rendering and square-marker no-arc fallback',
-      'finite clipped vertical section and current spatial warning label',
+      'finite clipped vertical section and calculated range faces',
       'horizontal-only output does not invent a vertical angle',
     ],
   },

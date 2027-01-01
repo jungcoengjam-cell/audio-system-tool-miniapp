@@ -467,7 +467,10 @@ function buildCameraTask(record, measureContext) {
   const current = { ...result }
   decorateCameraResult(current, camera, fov, prefs)
   if (!current.mountLabel) return fail('历史摄像机安装结构无法识别。')
-  const legacy = buildCameraResultText(current) !== record.resultText
+  const currentText = buildCameraResultText(current)
+  const legacy = currentText !== record.resultText
+    && !(version === 2 && prefs.sceneMode === 'plane'
+      && buildCameraResultText(current, { legacyPlaneCalculationText: true }) === record.resultText)
   if (legacy) {
     // 同一公式版本曾使用不同展示精度。只识别完整原文，保留原记录的距离。
     decorateCameraResult(result, camera, fov, prefs, {
@@ -999,10 +1002,6 @@ function buildLightingTask(item, result = buildLightingOverviewSnapshot(item?.li
 function buildReportImageTasks(item, projectName = '', measureContext = null, lightingPlan) {
   if (!item) return fail('缺少报告快照。')
   if (item.type === 'lighting') return buildLightingTask(item, lightingPlan)
-  if (item.type === 'wiring') {
-    if (!item.line || typeof item.line !== 'object' || !item.line.id) return fail('项目线路缺少完整冻结快照。')
-    return { ok: true, inline: true }
-  }
   if (item.type !== 'calculation' || !item.record) return fail('该内容项不是完整的报告快照。')
   const module = item.record.module
   if (module === 'spl') {

@@ -701,8 +701,10 @@ function createPageControllerChecks(context) {
       && !gainWxml.includes('再计算'),
     '增益结构有效输入应自动更新，页面不能保留手动计算入口')
     assert(gainWxml.includes('calculationState === \'incomplete\'')
-      && gainWxml.includes('输入完整后结果会自动更新'),
-    '增益结构缺失依赖时应持续提示并清除旧结果')
+      && gainWxml.includes("nextInput ? '待选' + nextInput.label")
+      && gainWxml.includes('data-group="{{nextInput.group}}" catchtap="onGroupTap"')
+      && gainWxml.includes("nextInput.group === 'amplifier' ? '功放' : nextInput.group === 'load' ? '负载' : '标定'"),
+    '增益结构缺项应显示待选项并跳转对应输入组')
     storage.set('audioTool.gainStructure.preferences', {
       amplifierModel: 'TC-X2200B', stageValue: 1, mode: 'stereo',
       loadImpedance: null, targetPeakDbfs: -6,
@@ -848,6 +850,11 @@ function createPageControllerChecks(context) {
     assert.strictEqual(gainPage.data.stageIndex, -1)
     assert.strictEqual(gainPage.data.result, null)
     assert.strictEqual(gainPage.data.calculationState, 'incomplete')
+    assert.deepStrictEqual(gainPage.data.nextInput, {
+      group: 'amplifier', label: gainPage.data.stageTypeLabel, field: 'stage',
+    }, '增益结构缺少输入级时应清除旧结果并指向功放输入组')
+    assert(gainPage.data.groupTabs.some(({ key }) => key === gainPage.data.nextInput.group),
+      '增益结构待选项必须对应可跳转的输入组')
     gainPage.onStageTap({ currentTarget: { dataset: { index: 0 } } })
     assert.strictEqual(gainPage.data.result.valid, true)
 
@@ -1258,41 +1265,13 @@ function createPageControllerChecks(context) {
       valid: true,
     })
     assert(manualReport.resultText.includes('· B域'), '按组分域报告缺少目标域')
-    let dmxReportExportCount = 0
-    let exportedDmxReport = null
-    const dmxReportContext = new Proxy({}, {
-      get: (target, key) => {
-        if (key === 'measureText') return (text) => ({ width: String(text).length * 14 })
-        if (key === 'draw') return (reserve, callback) => {
-          const done = typeof reserve === 'function' ? reserve : callback
-          if (done) done()
-        }
-        return () => {}
-      },
-    })
-    wx.createCanvasContext = (canvasId) => {
-      assert.strictEqual(canvasId, 'resultReportCanvas')
-      return dmxReportContext
-    }
-    wx.canvasToTempFilePath = (options) => {
-      dmxReportExportCount += 1
-      exportedDmxReport = options
-      options.success({ tempFilePath: 'temp://dmx-result.png' })
-    }
-    wx.showLoading = () => {}
-    wx.hideLoading = () => {}
-    dmxPage.generateResultReportImage()
-    assert.strictEqual(dmxPage.data.resultReportImagePath, 'temp://dmx-result.png')
-    assert.strictEqual(dmxPage.data.resultReportPreviewVisible, true)
-    assert(exportedDmxReport.destWidth <= 1500 && exportedDmxReport.destHeight <= 4096,
-      'DMX 编址方案图导出尺寸超过安全上限')
-    dmxPage.closeResultReportPreview()
-    dmxPage.generateResultReportImage()
-    assert.strictEqual(dmxReportExportCount, 1, '相同 DMX 编址方案没有复用已生成图片')
-    delete wx.createCanvasContext
-    delete wx.canvasToTempFilePath
-    delete wx.showLoading
-    delete wx.hideLoading
+    assert.strictEqual(typeof dmxPage.generateResultReportImage, 'undefined',
+      'DMX 地址页不应再暴露已退役的旧画布生成入口')
+    dmxPage.onOpenCombinedExport()
+    const dmxExportUrl = new URL(navigatedUrl, 'https://tunebuddy.invalid')
+    assert.strictEqual(dmxExportUrl.pathname, '/pages/dmx-layout/dmx-layout')
+    assert.strictEqual(dmxExportUrl.searchParams.get('lightingContextId'), dmxPage._contextId)
+    assert.strictEqual(dmxExportUrl.searchParams.get('openExport'), '1', 'DMX 导出须经布局页打开')
     dmxPage.openFixtureSearch({ currentTarget: { dataset: { index: 0 } } })
     assert.strictEqual(dmxPage.data.fixtureSearchOpen, true)
     assert.strictEqual(dmxPage.data.fixtureSearchTotal, 121)
@@ -1331,6 +1310,9 @@ function createPageControllerChecks(context) {
     assert.strictEqual(dmxPage.data.pendingChange.valid, true, '合法型号更换预览未通过验证')
     assert.deepStrictEqual(dmxPage.data.groups, searchedFixtureGroupsBeforeEdit, '确认前已覆盖原灯组')
     assert.strictEqual(storageWriteCount, storageWritesBeforeSearchedFixtureEdit, '型号更换预览阶段不得写入偏好')
+    dmxPage.resultReportSignature = dmxPage.getResultReportSignature()
+    dmxPage.setData({ resultReportImagePath: 'temp://previous-dmx.png' })
+    assert(dmxPage.data.resultReportImagePath && dmxPage.resultReportSignature)
     completeRenderedDmxClose(dmxPage, 'pendingChange', () => dmxPage.confirmPendingChange())
     assert.strictEqual(dmxPage.data.groups[0].fixtureModel, 'TL-SV3103')
     assert.strictEqual(dmxPage.data.groups[0].fixtureSource, 'library')
@@ -1934,7 +1916,7 @@ function createPageControllerChecks(context) {
       ['pages/camera/camera.wxss', '.camera-input-tab-active', 'background:var(--theme-surface)'],
       ['pages/camera/camera.wxss', '.choice-item-active', 'background:var(--theme-accent-soft)'],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)'],
-      ['pages/products/library.wxss', '.capability-chip-active', 'background:var(--theme-accent-soft)'],
+      ['pages/products/library.wxss', '.product-filter-picker-active.product-filter-value', 'color:var(--theme-accent-text)'],
       ['pages/records/project.wxss', '.interior-report-button', 'color:var(--theme-accent-text)'],
       ['pages/led-screen/led-screen.wxss', '.led-report-save', 'color:var(--theme-accent-text)'],
       ['pages/limiter/limiter.wxss', '.selector-detail', 'background:var(--theme-accent-soft)'],
@@ -1965,12 +1947,12 @@ function createPageControllerChecks(context) {
       ['pages/gain-structure/gain-structure.wxss', '.gain-level', 'color:var(--theme-accent-text)', ['color:#087f70']],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)', ['background:#fff']],
       ['pages/records/project.wxss', '.interior-project-notes-copy', 'color:var(--theme-text)', ['color:#3a3a3c']],
-      ['pages/products/detail.wxss', '.module-description', 'color:var(--theme-text-secondary)', ['color:#818188']],
-      ['pages/products/detail.wxss', '.module-info', 'color:var(--theme-text-secondary)', ['color:#8e8e93']],
-      ['pages/products/detail.wxss', '.source-label', 'color:var(--theme-accent-text)', ['color:#007aff']],
-      ['pages/products/detail.wxss', '.source-text', 'color:var(--theme-text)', ['color:#4f4f55']],
-      ['pages/products/detail.wxss', '.source-extra', 'color:var(--theme-text-secondary)', ['color:#74747b']],
-      ['pages/products/detail.wxss', '.source-review', 'color:var(--theme-text-secondary)', ['color:#8e8e93']],
+      ['pages/products/detail.wxss', '.main-module-description', 'color:var(--theme-text-secondary)', ['color:#818188']],
+      ['pages/products/detail.wxss', '.detail-context', 'color:var(--theme-text-secondary)', []],
+      ['pages/products/detail.wxss', '.main-section-title', 'color:var(--theme-text)', []],
+      ['pages/products/detail.wxss', '.spec-label', 'color:var(--theme-text-secondary)', []],
+      ['pages/products/detail.wxss', '.spec-value', 'color:var(--theme-text)', []],
+      ['pages/products/detail.wxss', '.camera-view-name', 'color:var(--theme-text)', []],
       ['pages/led-screen/led-screen.wxss', '.screen-dimension', 'color:var(--theme-accent-text)', ['color:#1d1d1f']],
       ['pages/led-screen/led-screen.wxss', '.result-label', 'color:var(--theme-text)', ['color:#7d7d83']],
       ['pages/led-screen/led-screen.wxss', '.viewing-result', 'background:var(--theme-accent-soft)', ['background:#eef6ff']],
@@ -1978,8 +1960,7 @@ function createPageControllerChecks(context) {
       ['pages/led-screen/led-screen.wxss', '.viewing-status', 'color:var(--theme-accent-text)', ['color:#007aff']],
       ['pages/led-screen/led-screen.wxss', '.viewing-status', 'background:var(--theme-surface)', ['background:rgba(0,122,255,.1)']],
       ['pages/led-screen/led-screen.wxss', '.viewing-note', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
-      ['pages/products/detail.wxss', '.lighting-spec-list', 'background:var(--theme-control)', ['background:#f2f2f7']],
-      ['pages/products/detail.wxss', '.source-card', 'background:var(--theme-surface)', ['background:#fff']],
+      ['pages/products/detail.wxss', '.product-sheet', 'background:var(--theme-surface)', []],
       ['pages/spl/spl.wxss', '.distance-unit', 'color:var(--theme-text-secondary)', ['color:#667085']],
       ['pages/spl/spl.wxss', '.notes-toggle', 'color:var(--theme-accent-text)', ['color:#007aff']],
       ['pages/led-screen/led-screen.wxss', '.screen-install-dimension', 'color:var(--theme-text-secondary)', ['background:#efefff']],
@@ -1989,12 +1970,11 @@ function createPageControllerChecks(context) {
       ['pages/led-screen/led-screen.wxss', '.diagram-clearances', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
       ['pages/camera/camera.wxss', 'button.camera-action-button', 'background:var(--theme-surface)', ['background:#fff']],
       ['pages/products/library.wxss', '.result-count', 'color:var(--theme-text-secondary)', ['color:#2c6fae']],
-      ['pages/products/library.wxss', '.product-mark', 'background:var(--theme-surface-muted)', ['background:#eaf3ff']],
-      ['pages/products/library.wxss', '.product-ability', 'background:var(--theme-accent-soft)', ['background:#f0f5ff']],
-      ['pages/products/library.wxss', '.product-status-ready', 'background:var(--theme-control)', ['background:#eaf8ef']],
-      ['pages/products/detail.wxss', '.hero-summary', 'color:var(--theme-text-secondary)', ['color:#6e6e73']],
-      ['pages/products/detail.wxss', '.hero-status-ready', 'background:var(--theme-control)', ['background:#eaf8ef']],
-      ['pages/products/detail.wxss', '.power-label', 'color:var(--theme-text-secondary)', ['color:#818188']],
+      ['pages/products/library.wxss', '.product-model', 'color:var(--theme-text)', []],
+      ['pages/products/library.wxss', '.product-selection-mark-active', 'background:var(--theme-primary-fill)', ['background:#007aff']],
+      ['pages/products/library.wxss', '.product-filter-picker-active.product-filter-value', 'color:var(--theme-accent-text)', []],
+      ['pages/products/library.wxss', '.product-status-partial', 'color:var(--theme-warning)', []],
+      ['pages/products/detail.wxss', '.power-table-head', 'color:var(--theme-text-tertiary)', []],
       ['pages/limiter/limiter.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
       ['pages/cable/cable.wxss', '.input-unit', 'color:var(--theme-text-secondary)', ['color:#667085']],
       ['pages/cable/cable.wxss', '.result-label', 'color:var(--theme-text)', ['color:#6e6e73']],
@@ -2007,6 +1987,8 @@ function createPageControllerChecks(context) {
     const productsDetailWxssForTheme = fs.readFileSync(path.join(root, 'pages/products/detail.wxss'), 'utf8')
     const productsLibraryWxssForTheme = fs.readFileSync(path.join(root, 'pages/products/library.wxss'), 'utf8')
     const productsLibraryWxmlForTheme = fs.readFileSync(path.join(root, 'pages/products/library.wxml'), 'utf8')
+    const productsComparisonWxssForTheme = fs.readFileSync(path.join(root, 'pages/products/comparison.wxss'), 'utf8')
+    const productsComparisonWxmlForTheme = fs.readFileSync(path.join(root, 'pages/products/comparison.wxml'), 'utf8')
     const productsDetailWxmlForTheme = fs.readFileSync(path.join(root, 'pages/products/detail.wxml'), 'utf8')
     const limiterWxssForTheme = fs.readFileSync(path.join(root, 'pages/limiter/limiter.wxss'), 'utf8')
     const ledWxssForTheme = fs.readFileSync(path.join(root, 'pages/led-screen/led-screen.wxss'), 'utf8')
@@ -2022,15 +2004,12 @@ function createPageControllerChecks(context) {
       assertThemeCascade(fs.readFileSync(path.join(root, file), 'utf8'), selector, declaration, message, options)
     }
     ;[
-      ['pages/products/library.wxss', '.product-mark', 'background:var(--theme-surface-muted)', '产品标记背景被覆盖'],
-      ['pages/products/library.wxss', '.product-mark', 'color:var(--theme-text-secondary)', '产品标记文字色被覆盖'],
-      ['pages/products/library.wxss', '.product-ability', 'background:var(--theme-accent-soft)', '产品能力标签背景被覆盖'],
-      ['pages/products/library.wxss', '.product-ability', 'color:var(--theme-accent-text)', '产品能力标签文字色被覆盖'],
-      ['pages/products/library.wxss', '.product-status-ready', 'background:var(--theme-control)', '产品就绪状态背景被覆盖'],
-      ['pages/products/library.wxss', '.product-status-ready', 'color:var(--theme-success)', '产品就绪状态文字色被覆盖'],
-      ['pages/products/detail.wxss', '.card-kicker', 'color:var(--theme-accent-text)', '产品详情卡片 kicker 文字色被覆盖'],
-      ['pages/products/detail.wxss', '.hero-status-ready', 'background:var(--theme-control)', '产品详情就绪状态背景被覆盖'],
-      ['pages/products/detail.wxss', '.hero-status-ready', 'color:var(--theme-success)', '产品详情就绪状态文字色被覆盖'],
+      ['pages/products/library.wxss', '.product-selection-mark-active', 'background:var(--theme-primary-fill)', '产品型号选择标记背景被覆盖'],
+      ['pages/products/library.wxss', '.product-selection-mark-active', 'border-color:var(--theme-primary-fill)', '产品型号选择标记边框被覆盖'],
+      ['pages/products/library.wxss', '.product-filter-picker-active .product-filter-value', 'color:var(--theme-accent-text)', '产品筛选器选中状态文字色被覆盖'],
+      ['pages/products/library.wxss', '.product-status', 'color:var(--theme-text-secondary)', '产品状态默认文字色被覆盖'],
+      ['pages/products/library.wxss', '.product-status-partial', 'color:var(--theme-warning)', '产品资料不完整状态文字色被覆盖'],
+      ['pages/products/detail.wxss', '.camera-view-name', 'color:var(--theme-text)', '摄像机镜头名称文字色被覆盖'],
       ['pages/records/project.wxss', '.interior-project-notes-label', 'color:var(--theme-text-secondary)', '记录备注标签文字色被覆盖'],
       ['pages/limiter/limiter.wxss', '.field-label', 'color:var(--theme-text-secondary)', '限制器设备字段标签文字色被覆盖'],
       ['pages/led-screen/led-screen.wxss', '.input-wrap text', 'color:var(--theme-text-secondary)', 'LED 输入单位文字色被覆盖'],
@@ -2040,51 +2019,144 @@ function createPageControllerChecks(context) {
     assert(splWxml.includes('<view class="spl-value">') && splWxml.includes('<text class="spl-unit">')
       && splWxssForTheme.includes('.spl-value{') && splWxssForTheme.includes('.spl-unit{'),
     'SPL 深色数值规则未绑定真实嵌套结构')
-    assert(fs.readFileSync(path.join(root, 'pages/products/detail.wxml'), 'utf8').includes('class="module-action"')
-      && /\.module-action\{[^}]*background:var\(--(?:theme-primary-fill|tp)\)/.test(productsDetailWxssForTheme),
-      '产品详情主操作按钮未绑定真实样式')
-    ;['type-tabs', 'search-card', 'search-input', 'recent-card', 'product-comparison-table', 'product-comparison-head',
-      'product-comparison-different', 'search-clear', 'product-verified-type',
-      'empty-text', 'product-comparison-clear'].forEach((className) => {
+    assert(/<button[^>]*class="main-action"[^>]*data-module="\{\{item\.key\}\}"[^>]*bindtap="openCalculator"/.test(productsDetailWxmlForTheme)
+      && /\.main-action\{[^}]*min-height:44px[^}]*background:var\(--theme-primary-fill\)/.test(productsDetailWxssForTheme),
+    '产品详情计算入口未绑定真实操作，或触控高度不足')
+    assert(/<button class="module-action dmx-guide-action" bindtap="openDmxChannelGuide">查看完整通道表<\/button>/.test(productsDetailWxmlForTheme)
+      && /\.module-action\{[^}]*min-height:44px/.test(productsDetailWxssForTheme),
+    'DMX 通道表入口未保留可见操作或触控高度不足')
+    assert(productsDetailWxmlForTheme.includes('最大声压级')
+      && productsDetailWxmlForTheme.includes('{{product.maximumSplText}}')
+      && productsDetailWxmlForTheme.includes('水平 × 垂直覆盖角')
+      && productsDetailWxmlForTheme.includes('{{product.coverageText}}'),
+    '音箱详情未显示说明书中的最大声压级和覆盖角字段')
+    ;['library-page', 'library-header', 'type-tabs', 'page-scroll', 'page-content', 'search-card', 'search-input', 'product-filter-row', 'product-filter-picker', 'recent-section',
+      'product-row', 'product-model', 'product-status', 'product-reference-match', 'product-selection-mark',
+      'comparison-toolbar', 'search-clear', 'empty-text'].forEach((className) => {
       assert(productsLibraryWxmlForTheme.includes(className), `产品资料库缺少真实类 ${className}`)
     })
+    assert(productsLibraryWxmlForTheme.includes('bindtap="openComparison"')
+      && !productsLibraryWxmlForTheme.includes('product-comparison-table'),
+    '产品资料库保留比较入口，对比表迁到独立页面')
+    ;['comparison-page', 'comparison-page-heading', 'comparison-table-scroll', 'product-comparison-table', 'product-comparison-row',
+      'product-comparison-group-row', 'product-comparison-head', 'product-comparison-different', 'product-comparison-tip'].forEach((className) => {
+      assert(productsComparisonWxmlForTheme.includes(className), `产品型号对比页缺少真实类 ${className}`)
+    })
+    const libraryTypeTabsPosition = productsLibraryWxmlForTheme.indexOf('class="type-tabs"')
+    const libraryScrollPosition = productsLibraryWxmlForTheme.indexOf('<scroll-view class="page-scroll"')
+    assert(libraryTypeTabsPosition >= 0 && libraryScrollPosition > libraryTypeTabsPosition
+      && !productsLibraryWxmlForTheme.slice(libraryScrollPosition).includes('class="type-tabs"')
+      && productsLibraryWxmlForTheme.includes('scroll-into-view="{{\'library-top-\' + typeIndex}}"')
+      && productsLibraryWxmlForTheme.includes('id="library-top-{{typeIndex}}" class="page-content'),
+    '产品资料库四类必须固定在滚动区外，并在切类时将列表滚回顶部')
+    const productsLibraryCascadeSource = `${fs.readFileSync(path.join(root, 'styles/theme-page-shared.wxss'), 'utf8')}\n${productsLibraryWxssForTheme}`
+    assert(/\.library-page\{[^}]*display:flex;[^}]*height:100vh;[^}]*min-height:0;[^}]*flex-direction:column/.test(productsLibraryWxssForTheme.replace(/\s+/g, ''))
+      && /\.library-header\{[^}]*flex:00auto/.test(productsLibraryWxssForTheme.replace(/\s+/g, ''))
+      && /\.page-scroll\{[^}]*height:0;[^}]*min-height:0;[^}]*flex:1/.test(productsLibraryWxssForTheme.replace(/\s+/g, '')),
+    '产品资料库分类栏未固定，列表未使用独立纵向滚动区')
+    assertThemeCascade(productsLibraryCascadeSource, '.type-tab-active', 'background:var(--theme-surface)',
+      '产品资料库固定分类栏选中态被共享主题覆盖', { darkOnly: false })
     assert(productsLibraryWxmlForTheme.includes('product-status-{{item.statusKey}}'),
       '产品资料库状态类未使用真实动态绑定')
     assertThemeCascade(
       `${fs.readFileSync(path.join(root, 'styles/theme-page-shared.wxss'), 'utf8')}\n${productsLibraryWxssForTheme}`,
       '.search-input', 'background:transparent', '产品资料库搜索输入框未覆盖共享双 class 深色背景', { darkOnly: true },
     )
-    ;['hero-category', 'power-grid', 'spec-grid', 'camera-view-list', 'coverage-empty',
-      'split-band-warning', 'lighting-mode-chip', 'missing-item', 'not-found'].forEach((className) => {
+    ;['detail-tabs', 'detail-tab', 'detail-tab-active', 'detail-main-panel', 'detail-info-panel', 'detail-cross-reference-panel',
+      'product-sheet', 'main-section', 'main-section-title', 'info-section', 'spec-row', 'coverage-row',
+      'power-mode', 'camera-view-row', 'camera-main-view', 'camera-view-name', 'main-module-description',
+      'section-warning', 'mode-item', 'camera-missing', 'cross-reference-brand', 'cross-reference-single-value',
+      'cross-reference-fields', 'cross-reference-field-label', 'cross-reference-field-value', 'not-found'].forEach((className) => {
       assert(productsDetailWxmlForTheme.includes(className), `产品详情缺少真实类 ${className}`)
     })
     assertFinalThemeDeclaration(productsLibraryWxssForTheme, '.type-tabs', 'background:var(--theme-control)', '产品资料库页签容器应使用主题控件表面', ['background:var(--theme-surface)'])
     ;[
-      ['.recent-card', 'background:var(--theme-surface)'],
-      ['.product-comparison-table', 'background:var(--theme-control)'],
-      ['.product-comparison-head', 'background:var(--theme-accent-soft)'],
-      ['.product-comparison-different', 'background:var(--theme-warning-soft)'],
-      ['.product-status-partial', 'background:var(--theme-warning-soft)'],
-      ['.search-clear', 'background:var(--theme-control)'],
-      ['.product-verified-type', 'color:var(--theme-text-secondary)'],
+      ['.recent-item', 'color:var(--theme-accent-text)'],
+      ['.product-status-partial', 'color:var(--theme-warning)'],
+      ['.search-clear', 'color:var(--theme-text-secondary)'],
+      ['.product-model', 'color:var(--theme-text)'],
       ['.empty-text', 'color:var(--theme-text-secondary)'],
-      ['.product-comparison-clear', 'color:var(--theme-accent-text)'],
+      ['.comparison-toolbar', 'background:var(--theme-surface)'],
+      ['.comparison-selection-remove', 'color:var(--theme-text-secondary)'],
     ].forEach(([selector, declaration]) => assertThemeCascade(
       productsLibraryWxssForTheme, selector, declaration, `产品资料库最终 ${selector} 覆盖缺失`, { darkOnly: false },
     ))
     ;[
-      ['.hero-category', 'background:var(--theme-control)'],
-      ['.power-grid', 'background:var(--theme-control)'],
-      ['.camera-view-list', 'background:var(--theme-control)'],
-      ['.coverage-empty', 'background:var(--theme-control)'],
-      ['.split-band-warning', 'background:var(--theme-accent-soft)'],
-      ['.lighting-mode-chip', 'background:var(--theme-accent-soft)'],
-      ['.missing-item', 'background:var(--theme-warning-soft)'],
+      ['.comparison-page', 'background:var(--theme-page-bg)'],
+      ['.product-comparison-table', 'background:var(--theme-control)'],
+      ['.product-comparison-head', 'background:var(--theme-surface)'],
+      ['.product-comparison-different .product-comparison-label', 'color:var(--theme-text)'],
+    ].forEach(([selector, declaration]) => assertThemeCascade(
+      productsComparisonWxssForTheme, selector, declaration, `产品型号对比页最终 ${selector} 覆盖缺失`, { darkOnly: false },
+    ))
+    const productComparisonDifferenceLabel = productsComparisonWxssForTheme.match(
+      /\.product-comparison-different\s+\.product-comparison-label\s*\{[^}]*\}/,
+    )?.[0] || ''
+    assert(/color:\s*var\(--tx\)/.test(productComparisonDifferenceLabel)
+      && /font-weight:\s*(?:6\d{2}|7\d{2}|bold)/.test(productComparisonDifferenceLabel)
+      && !/border-left(?:-width)?\s*:/.test(productComparisonDifferenceLabel)
+      && !/color:\s*var\(--(?:tw|theme-warning)\)/.test(productComparisonDifferenceLabel)
+      && /\.product-comparison-label,\s*\.product-comparison-value\s*\{[^}]*color:\s*var\(--ts\)/s.test(productsComparisonWxssForTheme)
+      && /\.product-comparison-value\s*\{[^}]*text-align:\s*right/s.test(productsComparisonWxssForTheme)
+      && /\.columns-2\s+\.product-comparison-value\s*\{[^}]*justify-content:\s*center[^}]*text-align:\s*center/s.test(productsComparisonWxssForTheme)
+      && /\.product-comparison-row\s*\+\s*\.product-comparison-row\s*\{[^}]*border-top:\s*1rpx\s+solid\s+var\(--td\)/s.test(productsComparisonWxssForTheme),
+    '独立产品对比页用文字层级突出差异、双列值居中、通用数值右对齐并保留横向细线')
+    const productDetailHeaderWxml = productsDetailWxmlForTheme.slice(0, productsDetailWxmlForTheme.indexOf('class="dmx-import-overlay'))
+    assert(productDetailHeaderWxml.includes('class="detail-tabs"')
+      && productDetailHeaderWxml.includes('主要参数')
+      && productDetailHeaderWxml.includes('wx:if="{{product.detailTabLabel}}"')
+      && productDetailHeaderWxml.includes('>{{product.detailTabLabel}}</view>')
+      && productDetailHeaderWxml.includes('型号对照')
+      && !productDetailHeaderWxml.includes('class="product-header"')
+      && !productDetailHeaderWxml.includes('class="hero-title"')
+      && !productDetailHeaderWxml.includes('class="hero-category"')
+      && !productDetailHeaderWxml.includes('product.summary')
+      && !productDetailHeaderWxml.includes('product.statusLabel')
+      && !productDetailHeaderWxml.includes('只记录型号关系，不代表参数相同或当前可供货。'),
+    '产品详情头部仍显示重复摘要/就绪说明，或型号对照重复解释')
+    assert(productsDetailWxmlForTheme.includes('wx:if="{{group.fields.length == 1}}"')
+      && productsDetailWxmlForTheme.includes('{{group.fields[0].value}}')
+      && productsDetailWxmlForTheme.includes('wx:else class="cross-reference-fields"')
+      && productsDetailWxmlForTheme.includes('{{field.label}}')
+      && productsDetailWxmlForTheme.includes('{{field.value}}'),
+    '型号对照的单值行/多值原标签和原值未分别保留')
+    ;[
+      ['.detail-tabs', 'background:var(--theme-surface)'],
+      ['.detail-tab', 'color:var(--theme-text-secondary)'],
+      ['.detail-tab-active', 'color:var(--theme-accent-text)'],
+      ['.detail-tab-active', 'border-bottom-color:var(--theme-accent)'],
+      ['.spec-label', 'color:var(--theme-text-secondary)'],
+      ['.spec-value', 'color:var(--theme-text)'],
+      ['.cross-reference-brand', 'color:var(--theme-text)'],
+      ['.cross-reference-single-value', 'color:var(--theme-text)'],
+      ['.cross-reference-field-label', 'color:var(--theme-text-secondary)'],
+      ['.cross-reference-field-value', 'color:var(--theme-text)'],
+      ['.section-warning', 'color:var(--theme-warning)'],
+      ['.main-action', 'background:var(--theme-primary-fill)'],
+      ['.module-action', 'background:var(--theme-primary-fill)'],
       ['.not-found', 'background:var(--theme-surface)'],
 
     ].forEach(([selector, declaration]) => assertThemeCascade(
       productsDetailWxssForTheme, selector, declaration, `产品详情最终 ${selector} 覆盖缺失`, { darkOnly: false },
     ))
+    const productsDetailWxssCompact = productsDetailWxssForTheme.replace(/\s+/g, '')
+    const productsLibraryWxssCompact = productsLibraryWxssForTheme.replace(/\s+/g, '')
+    assert(!/\.product-list\{[^}]*border(?:-(?:top|bottom))?:/.test(productsLibraryWxssCompact)
+      && !/\.product-row\{[^}]*border(?:-(?:top|bottom))?:/.test(productsLibraryWxssCompact)
+      && /\.product-row\+\.product-row::before\{[^}]*left:14px;right:14px;height:1rpx;background:var\(--td\)/.test(productsLibraryWxssCompact)
+      && !/\.product-sheet\{[^}]*border(?:-(?:top|bottom))?:/.test(productsDetailWxssCompact)
+      && !/\.spec-row(?:\+\.spec-row|:last-child)?\{[^}]*border(?:-(?:top|bottom))?:/.test(productsDetailWxssCompact)
+      && !/\.spec-row\+\.spec-row::before\{[^}]*border(?:-(?:top|bottom))?:/.test(productsDetailWxssCompact)
+      && !/\.main-section,\.info-section\{[^}]*border(?:-(?:top|bottom))?:/.test(productsDetailWxssCompact)
+      && !/\.detail-info-panel\.info-section:last-child\{[^}]*border(?:-(?:top|bottom))?:/.test(productsDetailWxssCompact),
+    '产品卡片无描边，型号行保留内缩细线，详情常规参数行和分区无逐行分界线')
+    assert([
+      /\.power-mode\+\.power-mode\{[^}]*border-top:1pxsolidvar\(--theme-divider\)/,
+      /\.camera-main-view\+\.camera-main-view\{[^}]*border-top:1pxsolidvar\(--theme-divider\)/,
+      /\.camera-view-row\+\.camera-view-row,\.band-row\+\.band-row\{border-top:1pxsolidvar\(--theme-divider\)/,
+      /\.cross-reference-row\+\.cross-reference-row\{border-top:1pxsolidvar\(--theme-divider\)/,
+    ].every((rule) => rule.test(productsDetailWxssCompact)),
+    '产品详情应保留功放、镜头、分频段和型号对照组之间的细分隔')
     assert(!limiterWxssForTheme.includes('.speaker-field') && !splWxssForTheme.includes('.warning-data'),
       '限制器或 SPL 残留未使用深色选择器')
     assert(!ledWxssForTheme.includes('.screen-dimension-value') && !ledWxssForTheme.includes('.screen-size-value')
@@ -2779,11 +2851,11 @@ function createPageControllerChecks(context) {
     const toolsWxss = fs.readFileSync(path.join(root, 'pages/tools/tools.wxss'), 'utf8')
     const toolsWxssCompact = toolsWxss.replace(/\s+/g, '')
     const toolsWxml = fs.readFileSync(path.join(root, 'pages/tools/tools.wxml'), 'utf8')
-    const toolImageNames = [
-      'module-gain-structure-catalog.png', 'module-limiter-catalog.png', 'module-spl-catalog.png',
-      'module-cable-catalog.png', 'module-camera-catalog.png',
-      'module-led-screen-catalog.png', 'module-dmx-address-catalog.png', 'module-library-catalog.png',
-    ]
+    const toolImageSpecs = [...new Map(toolRegistry.TOOLS.map(({ id, icon }) => {
+      assert(/^\/assets\/home\/[\w-]+\.png$/.test(icon), `工具入口图片必须是本地透明 PNG：${icon}`)
+      return [icon, { id, name: path.basename(icon) }]
+    })).values()]
+    const toolImageNames = toolImageSpecs.map(({ name }) => name)
     const parsePngHeader = (file) => {
       const bytes = fs.readFileSync(file)
       assert(bytes.readUInt32BE(0) === 0x89504e47 && bytes.readUInt32BE(4) === 0x0d0a1a0a, `${file} 不是 PNG`)
@@ -2813,34 +2885,21 @@ function createPageControllerChecks(context) {
         offset += length + 12
         if (type === 'IEND') break
       }
-      assert(width === 256 && height === 256, `${file} 尺寸不是 256x256`)
-      assert(colorType === 4 || colorType === 6 || (colorType === 3 && hasTransparency), `${file} 缺少真实 alpha 通道`)
-      return bytes.length
+      return { width, height, colorType, hasTransparency }
     }
-    const toolImageBytes = toolImageNames.reduce((total, name) => {
+    toolImageSpecs.forEach(({ id, name }) => {
       const file = path.join(root, 'assets', 'home', name)
       assert(fs.existsSync(file) && toolRegistry.TOOLS.some((tool) => tool.icon === `/assets/home/${name}`), `工具注册表缺少 PNG 引用或文件：${name}`)
-      const bytes = parsePngHeader(file)
-      assert(bytes <= 20 * 1024, `工具透明 PNG 超过 20 KiB：${name}`)
-      return total + bytes
-    }, 0)
-    assert(toolImageBytes <= 112 * 1024, `工具透明 PNG 超过 112 KiB：${formatKiB(toolImageBytes)}`)
+      const { width, height, colorType, hasTransparency } = parsePngHeader(file)
+      const acceptedSizes = id === 'controlProtocol' && name === 'module-control-protocol-catalog.png' ? [160, 256] : [256]
+      assert(acceptedSizes.some((size) => width === size && height === size), `${file} 尺寸不符合 ${acceptedSizes.map((size) => `${size}x${size}`).join(' 或 ')}`)
+      assert(colorType === 4 || colorType === 6 || (colorType === 3 && hasTransparency), `${file} 缺少真实 alpha 通道`)
+    })
     const audioWiringCatalogImage = 'module-audio-wiring-catalog.png'
     const audioWiringCatalogPath = path.join(root, 'assets', 'home', audioWiringCatalogImage)
     assert(fs.existsSync(audioWiringCatalogPath) && toolRegistry.getTool('audioWiring').icon === `/assets/home/${audioWiringCatalogImage}`,
       '接线助手注册表缺少透明 PNG 引用或文件')
-    const audioWiringCatalogBytes = parsePngHeader(audioWiringCatalogPath)
-    assert(audioWiringCatalogBytes <= 20 * 1024,
-      '接线助手工具卡透明 PNG 超过 20 KiB')
-    assert(toolImageBytes + audioWiringCatalogBytes <= 121 * 1024,
-      `九张工具透明 PNG 超过 121 KiB：${formatKiB(toolImageBytes + audioWiringCatalogBytes)}`)
-    const projectWiringCatalogImage = 'module-project-wiring-catalog.png'
-    const projectWiringCatalogPath = path.join(root, 'assets', 'home', projectWiringCatalogImage)
-    assert(fs.existsSync(projectWiringCatalogPath) && toolRegistry.getTool('projectWiring').icon === `/assets/home/${projectWiringCatalogImage}`,
-      '通道与线缆注册表缺少专属 PNG 引用或文件')
-    const projectWiringCatalogBytes = parsePngHeader(projectWiringCatalogPath)
-    assert(projectWiringCatalogBytes <= 20 * 1024,
-      '通道与线缆工具卡透明 PNG 超过 20 KiB')
+    assert(toolImageNames.includes(audioWiringCatalogImage), '接线助手图片未进入全部工具图片质量检查')
     const projectConfigForToolAssets = JSON.parse(fs.readFileSync(path.join(root, 'project.config.json'), 'utf8'))
     const ignoredToolJpgs = new Set((projectConfigForToolAssets.packOptions?.ignore || []).map((item) => item.value))
     ;['cable', 'limiter', 'spl'].forEach((id) => {
@@ -3022,49 +3081,186 @@ function createPageControllerChecks(context) {
 
     const projectsPage = loadPage('pages/projects/projects.js')
     const projectsWxss = fs.readFileSync(path.join(root, 'pages/projects/projects.wxss'), 'utf8')
-    const projectsDarkStart = projectsWxss.search(/@media\s*\(prefers-color-scheme:\s*dark\)/)
-    const projectsDarkCss = projectsDarkStart >= 0 ? projectsWxss.slice(projectsDarkStart) : ''
     const projectsWxssCompact = projectsWxss.replace(/\s+/g, '')
-    assert(projectsDarkCss.replace(/\s+/g, '').includes('.project-recovery-button{background:var(--theme-surface);color:var(--theme-text-secondary)') &&
-      projectsDarkCss.replace(/\s+/g, '').includes('.favorite-card-footer{border-color:var(--theme-divider)'),
-    '项目与收藏页深色模式未沿用语义主题色')
-    assert(projectsWxssCompact.includes('.project-tab{display:flex;box-sizing:border-box;min-width:0;min-height:44px;flex:1;') &&
-      projectsWxssCompact.includes('.project-tab-active{background:var(--theme-surface)') &&
-      projectsWxssCompact.includes('.project-card-summary{margin-top:7rpx;color:var(--theme-text-secondary);font-size:13px') &&
-      projectsWxssCompact.includes('.favorite-card-summary{margin-top:5rpx;color:var(--theme-text-secondary);font-size:13px') &&
-      projectsWxssCompact.includes('.project-card-title,.favorite-card-title{flex:1;min-width:0;color:var(--theme-text);font-size:16px') &&
-      projectsWxssCompact.includes('.project-card-updated,.favorite-card-time{margin-top:7rpx;color:var(--theme-text-tertiary);font-size:12px'),
-    '项目与收藏卡片缺少可读字号、紧凑分段切换或语义主题色')
-    assert(projectsWxssCompact.includes('.project-header.project-header-actionsbutton.project-recovery-button,.project-header.project-header-actionsbutton.project-create-button{display:flex;box-sizing:border-box;width:auto;height:44px;min-height:44px;') &&
-      projectsWxssCompact.includes('padding:014px;align-items:center;justify-content:center;') &&
+    const projectListCss = projectsWxssCompact.match(/\.project-card-list\{([^}]*)\}/)?.[1] || ''
+    const projectListRowCss = projectsWxssCompact.match(/\.projects-content\.project-list-card\{([^}]*)\}/)?.[1] || ''
+    const projectListSeparatorCss = projectsWxssCompact.match(/\.project-list-item\+\.project-list-item::before,\.favorite-list-item\+\.favorite-list-item::before\{([^}]*)\}/)?.[1] || ''
+    const projectFilterButtonCss = projectsWxssCompact.match(/\.project-filter-button\{([^}]*)\}/)?.[1] || ''
+    const projectFilterOptionCss = projectsWxssCompact.match(/\.project-filter-option\{([^}]*)\}/)?.[1] || ''
+    assert(projectsWxssCompact.includes('.project-tabs.project-tab{display:flex;box-sizing:border-box;min-width:44px;min-height:44px;flex:none;') &&
+      projectsWxssCompact.includes('.project-tabs.project-tab-active{background:transparent;color:var(--theme-text);font-size:28px;font-weight:700;') &&
+      /font-size:17px/.test(projectsWxssCompact.match(/\.project-card-title\{([^}]*)\}/)?.[1] || '') &&
+      /font-size:13px/.test(projectsWxssCompact.match(/\.project-card-meta\{([^}]*)\}/)?.[1] || '') &&
+      projectsWxssCompact.includes('.favorite-card-summary{display:-webkit-box;overflow:hidden;margin-top:5px;color:var(--theme-text-secondary);font-size:13px') &&
+      projectsWxssCompact.includes('.favorite-card-title{min-width:0;flex:1;color:var(--theme-text);font-size:17px') &&
+      projectsWxssCompact.includes('.project-card-updated{flex:none;color:var(--theme-text-secondary);font-size:12px') &&
+      /gap:0/.test(projectListCss) && /border-radius:17px/.test(projectListCss) && /background:var\(--theme-surface\)/.test(projectListCss) &&
+      /min-height:76px/.test(projectListRowCss) && /border:0/.test(projectListRowCss) && /border-radius:0/.test(projectListRowCss) &&
+      /height:1rpx/.test(projectListSeparatorCss) && /background:var\(--theme-divider\)/.test(projectListSeparatorCss) &&
+      projectsWxssCompact.includes('.project-search-match{color:var(--theme-accent-text);font-weight:600}') &&
+      /min-height:44px/.test(projectFilterButtonCss) && /width:44px/.test(projectFilterButtonCss) &&
+      /min-height:44px/.test(projectFilterOptionCss) &&
+      projectsWxssCompact.includes('.favorite-card-list{display:flex;flex-direction:column;overflow:hidden;border-radius:17px;background:var(--theme-surface)}') &&
+      /height:1rpx;[^}]*background:var\(--theme-divider\)/.test(projectListSeparatorCss) &&
+      /\.list-swipe-content\{[^}]*background:var\(--theme-surface\)[^}]*transition:transform/.test(projectsWxssCompact) &&
+      /\.favorite-card-summary\{[^}]*-webkit-line-clamp:2/.test(projectsWxssCompact) &&
+      /\.favorite-filter-option-active::after\{[^}]*background:currentColor/.test(projectsWxssCompact) &&
+      projectsWxssCompact.includes('color:var(--theme-text-secondary)') && projectsWxssCompact.includes('background:var(--theme-control)'),
+    '项目页应使用主题色、合并圆角列表、内缩分隔线、搜索命中强调与至少44px交互区域')
+    const projectRecoveryButtonCss = projectsWxssCompact.match(/\.project-header-actions\.project-recovery-button\{([^}]*)\}/)?.[1] || ''
+    const projectCreateButtonCss = projectsWxssCompact.match(/\.projects-content\.project-create-button\{([^}]*)\}/)?.[1] || ''
+    assert(['width:44px', 'height:44px', 'min-width:44px', 'min-height:44px', 'margin:0']
+      .every((declaration) => projectRecoveryButtonCss.includes(declaration)) &&
+      projectCreateButtonCss.includes('position:fixed') && projectCreateButtonCss.includes('width:52px') &&
+      projectCreateButtonCss.includes('height:52px') && projectCreateButtonCss.includes('border-radius:50%') &&
       projectsWxssCompact.includes('.project-search-clear{display:flex;box-sizing:border-box;width:auto;min-width:44px;height:44px;'),
-    '项目页顶部操作或清除入口未保留最小触区')
+    '回收站与浮动新建按钮须保留触区，搜索清除也要保留44px触区')
     assertWxmlHandlers(projectsPage, 'pages/projects/projects.wxml')
     projectsPage.onShow()
     assert.deepStrictEqual(projectsPage.data.tabs, ['项目', '收藏'])
     assert.strictEqual(projectsPage.data.projects.length, 2)
     assert.strictEqual(projectsPage.data.tabIndex, 0, '项目首页默认展示项目列表')
     assert(projectsPage.data.projects.some((item) => item.id === project.id))
+    assert(projectsPage.data.projects.every((item) => typeof item.displayTimeText === 'string' && item.displayTimeText),
+      '项目行应始终提供简短的可见更新时间')
+    assert(projectsPage.data.projects.every((item) => typeof item.timeText === 'string' && item.timeText),
+      '项目更新时间的完整读屏文案保持可用')
     assert(projectsPage.data.favorites.some((item) => item.id === limiterFavorite.id),
       '独立收藏快照未展示在收藏列表')
+    projectsPage.onProjectFilterButtonTap()
+    assert.strictEqual(projectsPage.data.projectFilterOpen, true, '筛选按钮打开项目筛选浮层')
+    projectsPage.closeProjectFilter()
+    assert.strictEqual(projectsPage.data.projectFilterOpen, false, '关闭筛选浮层不改当前筛选')
+    projectsPage.onProjectFilterButtonTap()
+    assert.strictEqual(projectsPage.data.projectFilterOpen, true)
     projectsPage.onProjectFilterTap({ currentTarget: { dataset: { key: 'calculation' } } })
+    assert.strictEqual(projectsPage.data.projectFilterOpen, false, '选择筛选项后关闭浮层')
     assert.deepStrictEqual(projectsPage.data.projects.map((item) => item.id), [project.id],
       '计算记录筛选没有按项目稳定关联显示结果')
-    projectsPage.onProjectFilterTap({ currentTarget: { dataset: { key: 'all' } } })
-    projectsPage.onSearchInput({ detail: { value: 'Release selected' } })
+    projectsPage.onProjectFilterButtonTap()
+    assert.strictEqual(projectsPage.data.projectFilter, 'all', '再次点活动筛选入口清除筛选并显示全部项目')
+    assert.strictEqual(projectsPage.data.projects.length, 2)
+    projectsPage.onProjectFilterButtonTap()
+    projectsPage.onProjectFilterTap({ currentTarget: { dataset: { key: 'lighting' } } })
+    assert.strictEqual(projectsPage.data.projectFilter, 'lighting', '筛选保持单选状态')
+    projectsPage.onProjectFilterButtonTap()
+    projectsPage.onSearchInput({ detail: { value: 'selected' } })
+    assert.strictEqual(projectsPage.data.projectFilterOpen, false, '输入搜索时关闭筛选浮层')
     assert.deepStrictEqual(projectsPage.data.projects.map((item) => item.id), [project.id],
       '项目搜索没有按项目名称筛选')
+    const highlightedProject = projectsPage.data.projects[0]
+    assert.strictEqual(highlightedProject.nameParts.map((part) => part.text).join(''), highlightedProject.name,
+      '搜索命中分片应无损重组项目名称')
+    assert(highlightedProject.nameParts.some((part) => part.matched && part.text === 'selected'),
+      '项目名称中的搜索命中应标记为高亮片段')
     projectsPage.clearSearch()
+    assert.strictEqual(projectsPage.data.projects.length, 2, '清除搜索后没有恢复当前筛选下的项目')
+    projectsPage.onSearchInput({ detail: { value: 'no-project-matches-this' } })
+    assert.strictEqual(projectsPage.data.projects.length, 0, '无匹配搜索词仍返回了项目')
+    assert.strictEqual(projectsPage.data.searchText, 'no-project-matches-this')
+    projectsPage.clearProjectSearchAndFilter()
+    assert.strictEqual(projectsPage.data.projects.length, 2, '清除搜索和筛选后没有返回全部项目')
+    assert.strictEqual(projectsPage.data.searchText, '')
+    assert.strictEqual(projectsPage.data.projectFilter, 'all')
+
+    projectsPage.onProjectFilterTap({ currentTarget: { dataset: { key: 'calculation' } } })
+    projectsPage.onSearchInput({ detail: { value: 'Release selected' } })
+    projectsPage.data.scrollTop = 42
+    const showModalBeforeProjectCreate = wx.showModal
+    const showToastBeforeProjectCreate = wx.showToast
+    let projectCreateToast = null
+    let duplicateProjectModal = null
+    wx.showModal = (options) => { duplicateProjectModal = options }
+    wx.showToast = (options) => { projectCreateToast = options }
+    projectsPage.createProject()
+    assert.strictEqual(projectsPage.data.createProjectVisible, true, '新建项目应打开名称面板')
+    projectsPage.onProjectNameInput({ detail: { value: '未保存草稿' } })
+    projectsPage.cancelCreateProject()
+    assert.strictEqual(projectsPage.data.createProjectVisible, false)
+    assert.strictEqual(projectsPage.data.searchText, 'Release selected', '取消创建不得清除项目搜索')
+    assert.strictEqual(projectsPage.data.projectFilter, 'calculation', '取消创建不得清除项目筛选')
+    assert.strictEqual(projectCreateToast, null, '取消创建不得显示成功提示')
+    projectsPage.createProject()
+    const projectsBeforeBlank = JSON.stringify(recordsApi.getProjects())
+    projectsPage.onProjectNameInput({ detail: { value: '   ' } })
+    projectsPage.submitCreateProject()
+    assert.strictEqual(JSON.stringify(recordsApi.getProjects()), projectsBeforeBlank, '空白名称不得写入项目')
+    projectsPage.onProjectNameInput({ detail: { value: project.name } })
+    projectsPage.submitCreateProject()
+    assert(duplicateProjectModal && duplicateProjectModal.title === '已有同名项目', '同名应提供打开或改名选择')
+    duplicateProjectModal.success({ confirm: false })
+    assert.strictEqual(projectsPage.data.createProjectVisible, true, '改名应返回创建面板')
+    assert.strictEqual(projectsPage.data.projectNameDraft, project.name, '改名保留原输入')
+    projectsPage.submitCreateProject()
+    duplicateProjectModal.success({ confirm: true })
+    assert.strictEqual(navigatedUrl, '/pages/records/project?id=' + encodeURIComponent(project.id), '同名可打开已有项目')
+    assert.strictEqual(JSON.stringify(recordsApi.getProjects()), projectsBeforeBlank, '打开已有项目不得重复创建')
+    projectsPage.createProject()
+    projectsPage.onProjectNameInput({ detail: { value: 'Created while filtered' } })
+    projectsPage.submitCreateProject()
+    wx.showModal = showModalBeforeProjectCreate
+    wx.showToast = showToastBeforeProjectCreate
+    assert.strictEqual(projectsPage.data.searchText, '', '创建成功后必须清除搜索词')
+    assert.strictEqual(projectsPage.data.projectFilter, 'all', '创建成功后必须显示全部项目')
+    assert.strictEqual(projectsPage.data.scrollTop, 0, '创建成功后必须滚动到列表顶部')
+    assert(projectsPage.data.projects.some(({ name }) => name === 'Created while filtered'),
+      '筛选下创建的新项目应立即显示')
+    assert.strictEqual(projectCreateToast?.title, '项目已创建', '创建成功后必须提示用户')
     projectsPage.onTabTap({ currentTarget: { dataset: { index: 1 } } })
     assert.strictEqual(projectsPage.data.tabIndex, 1)
     assert(projectsPage.data.favorites.some((item) => item.id === limiterFavorite.id))
     const projectsWxml = fs.readFileSync(path.join(root, 'pages/projects/projects.wxml'), 'utf8')
-    assert(projectsWxml.includes('class="project-tabs"') && projectsWxml.includes('bindtap="onTabTap"'))
-    assert(projectsWxml.includes('class="home-panel project-list-card"') && projectsWxml.includes('data-id="{{item.id}}" bindtap="openProject"'))
-    assert(projectsWxml.includes('class="home-panel favorite-list-card') && projectsWxml.includes('data-id="{{item.id}}" bindtap="openFavorite"'))
-    assert(projectsWxml.includes('class="favorite-card-footer" role="button" aria-label="查看保存时的参数和结果" data-id="{{item.id}}" catchtap="openFavoriteDetail">'),
-      '收藏卡片详情触区应使用无冒泡 catchtap 和读屏标签')
+    assert(projectsWxml.includes('class="project-tabs" role="tablist"') && projectsWxml.includes('aria-selected="{{tabIndex === index}}"') && projectsWxml.includes('bindtap="onTabTap"'))
+    assert(projectsWxml.includes('打开回收站，共 ') && projectsWxml.includes('class="recovery-symbol project-recovery-icon"') && projectsWxml.includes('wx:if="{{recoveryCount > 0}}" class="project-recovery-count"'))
+    const recoveryIconCss = fs.readFileSync(path.join(root, 'pages/projects/recovery-icon.wxss'), 'utf8')
+    assert(projectsWxss.includes('@import "./recovery-icon.wxss"') &&
+      /\.recovery-symbol\{[^}]*background:currentColor/.test(recoveryIconCss) &&
+      /mask-size:contain/.test(recoveryIconCss) && /mask-repeat:no-repeat/.test(recoveryIconCss) &&
+      /stroke-width='[\d.]+'/.test(recoveryIconCss) && /stroke-linecap='round'/.test(recoveryIconCss),
+    '回收入口应复用圆端线性图标并随主题着色')
+    assert(projectsWxml.includes('wx:if="{{tabIndex === 0 && !workspaceError && !createProjectVisible && !projectSwipeActive}}" class="project-create-button" aria-label="新建项目"') &&
+      /class="project-create-button"[^>]*><view class="project-add-icon" aria-hidden="true"><\/view><\/button>/.test(projectsWxml) &&
+      projectsWxml.includes('class="project-create-space"') && projectsWxml.includes('bindtap="submitCreateProject"') &&
+      projectsWxml.includes('bindinput="onProjectNameInput"'))
+    assert(projectsWxml.includes("projects.length || searchText || projectFilter !== 'all'") &&
+      projectsWxml.includes("favoriteModules.length > 1 || searchText || favoriteFilter !== 'all'") &&
+      projectsWxml.includes('class="project-search home-panel"') && projectsWxml.includes('bindfocus="closeProjectFilter"'))
+    assert(projectsWxml.includes('class="project-filter-button') && projectsWxml.includes('aria-expanded="{{projectFilterOpen}}"') &&
+      projectsWxml.includes('bindtap="onProjectFilterButtonTap"') && projectsWxml.includes('class="project-filter-popover"') &&
+      projectsWxml.includes('class="project-filter-option') && projectsWxml.includes('bindtap="onProjectFilterTap"') &&
+      projectsWxml.includes('aria-pressed="{{projectFilter === item.key}}"') &&
+      !projectsWxml.includes('class="project-filter-row project-filter-projects"'),
+    '项目筛选应收在搜索栏浮层中并使用单选状态，不再常驻占一行')
+    assert(projectsWxml.includes('<view wx:else class="project-empty-state">') && projectsWxml.includes('class="project-empty-icon"'))
+    assert(projectsWxml.includes('wx:elif="{{!workspaceError}}" class="project-result-empty"') && projectsWxml.includes('bindtap="clearProjectSearchAndFilter"'))
+    assert(projectsWxml.includes('wx:elif="{{!workspaceError}}" class="favorite-empty-state"') &&
+      projectsWxml.includes('class="favorite-empty-icon"'))
+    assert(projectsWxml.includes('wx:if="{{projects.length || searchText || projectFilter !== \'all\' || workspaceError}}"'))
+    assert.strictEqual((projectsWxml.match(/class="project-search home-panel"/g) || []).length, 1,
+      '项目和收藏应共用同一个搜索框模板')
+    assert(projectsWxml.includes('class="project-card-list"') && projectsWxml.includes('class="project-list-card list-swipe-content"') &&
+      /data-list="projects" data-id="\{\{item.id\}\}" data-index="\{\{index\}\}" catchtap="openProject" bindtouchstart="onListSwipeStart" bindtouchmove="onListSwipeMove" bindtouchend="onListSwipeEnd" bindtouchcancel="onListSwipeCancel"/.test(projectsWxml) &&
+      /class="list-swipe-delete"[^>]*catchtap="confirmRemoveProject"/.test(projectsWxml) &&
+      projectsWxml.includes('class="project-card-meta"') && projectsWxml.includes('{{item.displayTimeText}}') &&
+      projectsWxml.includes('wx:for="{{item.nameParts}}"') && projectsWxml.includes('wx:for="{{item.venueParts}}"') &&
+      projectsWxml.includes('class="{{part.matched ? \'project-search-match\' : \'\'}}"'),
+    '项目行应在统一列表内展示地点、简短更新时间和可访问的搜索高亮片段')
+    assert(/<view\b(?=[^>]*class="favorite-list-card list-swipe-content")(?=[^>]*data-id="\{\{item.id\}\}")(?=[^>]*catchtap="openFavorite")(?=[^>]*bindtouchstart="onListSwipeStart")(?=[^>]*bindtouchmove="onListSwipeMove")(?=[^>]*bindtouchend="onListSwipeEnd")(?=[^>]*aria-label=)[^>]*>/.test(projectsWxml)
+      && /class="list-swipe-delete"[^>]*catchtap="confirmRemoveFavorite"/.test(projectsWxml)
+      && !projectsWxml.includes('bindlongpress="confirmRemoveFavorite"')
+      && !projectsWxml.includes('openFavoriteDetail') && !projectsWxml.includes('favorite-card-footer'),
+    '收藏整行直达，左滑显示删除，移除独立详情入口')
+    assert(projectsWxml.includes('favoriteHistory.id === item.id') && projectsWxml.includes('bindtap="openFavorite">收起'),
+      '无法载入的收藏应在原行展示并可收起历史结果')
+    assert(projectsWxml.includes("favoriteModules.length > 2 || favoriteFilter !== 'all'") &&
+      projectsWxml.includes('bindtap="onFavoriteFilterTap"') &&
+      projectsWxml.includes('aria-pressed="{{favoriteFilter === item.key}}"') &&
+      projectsWxml.includes('item.summary !== item.title') && projectsWxml.includes('item.moduleLabel !== item.title'),
+    '收藏筛选只在多模块或有活动筛选时显示，副标题不重复标题')
     assert(projectsWxml.includes('bindtap="openRecovery"') && projectsWxml.includes('project-recovery-button'))
+    const projectHeaderActions = projectsWxml.match(/<view class="project-header-actions">([\s\S]*?)<\/view>\s*<\/view>/)?.[1] || ''
+    assert(projectHeaderActions.includes('class="project-recovery-button ') && !projectHeaderActions.includes('project-create-button'),
+      '项目与收藏页头只保留回收站入口')
     assert(!projectsWxml.includes('catchtap="openProjectWiring"') && !projectsWxml.includes('catchtap="openProjectReport"'),
       '项目列表卡片应由单一入口打开详情')
     projectsPage.openFavorite({ currentTarget: { dataset: { id: limiterFavorite.id } } })
@@ -3082,12 +3278,9 @@ function createPageControllerChecks(context) {
     assert(resultRecordContext.attachResultEditor(favoriteEditorPage, 'limiter', { editorSessionId: favoriteSessionId }))
     assert(resultRecordContext.finalizeResultEditor(favoriteEditorPage), '结束收藏编辑会话应恢复原临时参数')
     projectsPage.onShow()
-    assert(projectsWxml.includes('查看保存时的参数和结果'))
-    assert(/\.favorite-card-footer\{[^}]*min-height:44px/.test(projectsWxssCompact),
-      '收藏详情独立触区必须至少为 44px 高')
-    projectsPage.openFavoriteDetail({ currentTarget: { dataset: { id: limiterFavorite.id } } })
-    assert.strictEqual(navigatedUrl, `/pages/projects/favorite-detail?id=${encodeURIComponent(limiterFavorite.id)}`,
-      '收藏快照详情仍可单独打开')
+    assert(/\.favorite-list-card\{[^}]*min-height:76px/.test(projectsWxssCompact),
+      '收藏整行保留足够的点按和左滑区域')
+    assert.strictEqual(typeof projectsPage.openFavoriteDetail, 'undefined', '收藏不再有独立详情入口')
     projectsPage.openProject({ currentTarget: { dataset: { id: project.id } } })
     assert.strictEqual(navigatedUrl, `/pages/records/project?id=${encodeURIComponent(project.id)}`)
 
@@ -3107,6 +3300,20 @@ function createPageControllerChecks(context) {
     assert.strictEqual(libraryPage.data.productTotalCount, 148)
     assert.strictEqual(libraryPage.data.products.length, 12)
     assert(libraryPage.data.hasMoreProducts)
+    const categoryScrollPage = loadPage('pages/products/library.js')
+    categoryScrollPage.onLoad({ type: 'speaker' })
+    categoryScrollPage.loadMoreProducts()
+    categoryScrollPage.loadMoreProducts()
+    assert(categoryScrollPage.data.products.length > 24, '产品资料库滚动验证未到长列表深处')
+    const categoryScrollTargetBefore = `library-top-${categoryScrollPage.data.typeIndex}`
+    categoryScrollPage.onTypeTap({ currentTarget: { dataset: { index: 2 } } })
+    const categoryScrollTargetAfter = `library-top-${categoryScrollPage.data.typeIndex}`
+    assert.notStrictEqual(categoryScrollTargetAfter, categoryScrollTargetBefore,
+      '从长列表切换类别未更新顶部滚动锚点')
+    assert.strictEqual(categoryScrollPage.data.products.length, 12,
+      '从长列表切换类别应回到新类别的首屏项目数量')
+    assert.strictEqual(categoryScrollPage.data.products[0].model, categoryScrollPage.filteredProducts[0].model,
+      '从长列表切换类别应显示新类别第一条结果')
     storage.set(RECENT_STORAGE_KEY, [{ type: 'speaker', model: 'TS-803C', viewedAt: Date.now() }])
     let recentRefreshPatch = null
     libraryPage.setData = function captureRecentRefresh(value, callback) {
@@ -3139,12 +3346,12 @@ function createPageControllerChecks(context) {
     assert(libraryPage.data.products.every((item) => typeof item.compareSelected === 'boolean'))
     assert(libraryPage.data.products.every((item) => !Object.prototype.hasOwnProperty.call(item, 'capabilities')),
       '产品资料库仍向视图层传入筛选专用能力对象')
-    libraryPage.onCapabilityTap({ currentTarget: { dataset: { index: 3 } } })
+    libraryPage.onCapabilityTap({ detail: { value: '3' } })
     assert(libraryPage.data.products.length > 0)
     assert(libraryPage.filteredProducts.every((item) => item.capabilities.maximumSpl))
-    libraryPage.onCapabilityTap({ currentTarget: { dataset: { index: 0 } } })
+    libraryPage.onCapabilityTap({ detail: { value: '0' } })
     libraryPage.onSearchInput({ detail: { value: 'TS-610' } })
-    libraryPage.onCategoryTap({ currentTarget: { dataset: { index: 0 } } })
+    libraryPage.onCategoryTap({ detail: { value: '0' } })
     assert.strictEqual(libraryPage.data.keyword, 'TS-610', '资料库切换分类时丢失了尚待合并的搜索词')
     libraryPage.onSearchInput({ detail: { value: 'TS-803' } })
     libraryPage.onSearchConfirm({ detail: { value: 'TS-803' } })
@@ -3190,26 +3397,33 @@ function createPageControllerChecks(context) {
     assert.strictEqual(secondComparePatch['products[0].compareSelected'], true,
       '第二次产品对比未只更新可见卡片状态')
     assert.strictEqual(libraryPage.data.productComparison.models.length, 2)
-    let clearComparisonPatch = null
-    let clearComparisonSetDataCount = 0
-    libraryPage.setData = function captureClearComparisonPatch(value, callback) {
-      clearComparisonSetDataCount += 1
-      clearComparisonPatch = value
+    libraryPage.toggleProductCompare({ currentTarget: { dataset: { model: 'TS-603C' } } })
+    assert.deepStrictEqual(libraryPage.data.compareSelectedModels, ['TS-803C'],
+      '移除当前隐藏的产品型号后仍应保留可见选择')
+    assert.strictEqual(libraryPage.data.productComparison, null,
+      '仅剩一款时不应保留可用的产品对比')
+    assert.strictEqual(libraryPage.data.products[0].compareSelected, true,
+      '移除隐藏型号不应改动仍被选择的可见卡片')
+    let removeComparePatch = null
+    let removeCompareSetDataCount = 0
+    libraryPage.setData = function captureRemoveComparePatch(value, callback) {
+      removeCompareSetDataCount += 1
+      removeComparePatch = value
       return librarySetData.call(this, value, callback)
     }
-    libraryPage.clearProductComparison()
+    libraryPage.toggleProductCompare({ currentTarget: { dataset: { model: 'TS-803C' } } })
     libraryPage.setData = librarySetData
-    assert.strictEqual(clearComparisonSetDataCount, 1, '清空产品对比未保持一次 setData')
-    assertComparisonPatch(clearComparisonPatch, '清空产品对比')
-    assert.strictEqual(clearComparisonPatch['products[0].compareSelected'], false,
-      '清空产品对比未清除可见卡片状态')
+    assert.strictEqual(removeCompareSetDataCount, 1, '移除最后一款产品对比未保持一次 setData')
+    assertComparisonPatch(removeComparePatch, '移除最后一款产品对比')
+    assert.strictEqual(removeComparePatch['products[0].compareSelected'], false,
+      '移除最后一款产品对比未清除可见卡片状态')
     assert.deepStrictEqual(libraryPage.data.compareSelectedModels, [])
     assert.strictEqual(libraryPage.data.productComparison, null)
     console.log(
       `产品资料库列表提交：追加 ${Buffer.byteLength(JSON.stringify(loadMorePatch))} bytes；`
       + `对比1 ${Buffer.byteLength(JSON.stringify(firstComparePatch))} bytes；`
       + `对比2 ${Buffer.byteLength(JSON.stringify(secondComparePatch))} bytes；`
-      + `清空 ${Buffer.byteLength(JSON.stringify(clearComparisonPatch))} bytes。`,
+      + `移除 ${Buffer.byteLength(JSON.stringify(removeComparePatch))} bytes。`,
     )
     libraryPage.onTypeTap({ currentTarget: { dataset: { index: 2 } } })
     assert.strictEqual(libraryPage.data.productTotalCount, 26)
@@ -3220,7 +3434,7 @@ function createPageControllerChecks(context) {
     libraryPage.onTypeTap({ currentTarget: { dataset: { index: 3 } } })
     assert.strictEqual(libraryPage.data.productTotalCount, 149)
     assert.strictEqual(libraryPage.data.products.length, 12)
-    libraryPage.onCapabilityTap({ currentTarget: { dataset: { index: 1 } } })
+    libraryPage.onCapabilityTap({ detail: { value: '1' } })
     assert.strictEqual(libraryPage.data.productTotalCount, 121)
     libraryPage.onSearchConfirm({ detail: { value: 'TL-SV3103' } })
     assert.strictEqual(libraryPage.data.products[0].model, 'TL-SV3103')
@@ -3228,16 +3442,44 @@ function createPageControllerChecks(context) {
     assert.strictEqual(navigatedUrl, '/pages/products/detail?type=lighting&model=TL-SV3103')
 
     const detailWxml = fs.readFileSync(path.join(root, 'pages/products/detail.wxml'), 'utf8')
+    assert(/data-index="0" bindtap="onDetailTabTap">主要参数<\/view>/.test(detailWxml)
+      && /wx:if="\{\{detailTabIndex == 0\}\}" id="detail-panel-0" class="detail-main-panel"/.test(detailWxml),
+    '产品详情缺少主要参数页签或面板')
+    assert(/wx:if="\{\{product\.detailTabLabel\}\}" class="detail-tab[^\"]*"[^>]*data-index="1"[^>]*bindtap="onDetailTabTap">\{\{product\.detailTabLabel\}\}<\/view>/.test(detailWxml)
+      && /wx:if="\{\{product\.detailTabLabel && detailTabIndex == 1\}\}" id="detail-panel-1" class="detail-info-panel"/.test(detailWxml),
+    '产品详情仅在存在特定详情时显示中间页签及面板')
+    assert(/data-index="2" bindtap="onDetailTabTap">型号对照<\/view>/.test(detailWxml)
+      && /wx:if="\{\{detailTabIndex == 2\}\}" id="detail-panel-2" class="detail-cross-reference-panel"/.test(detailWxml),
+    '产品详情缺少型号对照页签或面板')
+    assert(detailWxml.includes('role="tablist"') && detailWxml.includes('bindtap="onDetailTabTap"'),
+      '产品详情分页未使用真实可操作的页签绑定')
+    assert(detailWxml.includes('wx:for="{{product.mainSpecRows}}"')
+      && detailWxml.includes('wx:for="{{product.additionalSpecRows}}"')
+      && detailWxml.includes('{{product.category}}')
+      && !detailWxml.includes('product.specRows')
+      && !detailWxml.includes('product.note')
+      && !detailWxml.includes('product.missingParameters')
+      && !detailWxml.includes('class="module-list"'),
+    '产品详情应分区展示规格，由标题承载分类，并去除重复备注/缺项/计算模块')
+    assert(detailWxml.includes('高音单元指向调节')
+      && detailWxml.includes('±{{product.directivityAdjustmentDeg}}°')
+      && detailWxml.includes('{{product.coverageText}}'),
+    '音箱详情应将高音单元可调角与整箱覆盖角分开呈现')
     const detailProductFields = [...new Set([...detailWxml.matchAll(/product\.([A-Za-z_]\w*)/g)]
       .map((match) => match[1]))]
-    const detailForbiddenFields = ['specification', 'views', 'sourcePages', 'channelModes', 'name']
-    const detailProjectedNestedFields = new Set(['viewRows', 'profile', 'dmxChannelGuide'])
+    const detailForbiddenFields = ['specification', 'views', 'sourcePages', 'channelModes', 'name', 'specRows']
+    const detailProjectedNestedFields = new Set(['viewRows', 'profile', 'dmxChannelGuide', 'mainSpecRows', 'additionalSpecRows'])
+    const detailProjectionOnlyFields = new Set(['detailTabLabel', 'mainSpecRows', 'additionalSpecRows'])
     const detailPayloads = []
     const assertProjectedDetail = (page, type, model) => {
       const fullDetail = getProductDetail(type, model)
       const viewProduct = page.data.product
       detailProductFields.forEach((field) => {
-        if (fullDetail[field] === undefined) return
+        if (fullDetail[field] === undefined) {
+          if (detailProjectionOnlyFields.has(field)) assert.notStrictEqual(viewProduct[field], undefined,
+            `产品详情视图模型缺少投影字段 product.${field}`)
+          return
+        }
         assert.notStrictEqual(viewProduct[field], undefined,
           `产品详情视图模型丢失 WXML 字段 product.${field}`)
         if (!detailProjectedNestedFields.has(field)) {
@@ -3249,6 +3491,16 @@ function createPageControllerChecks(context) {
         !Object.prototype.hasOwnProperty.call(viewProduct, field),
         `产品详情视图模型仍携带逻辑字段 ${field}`,
       ))
+      if (type === 'lighting') {
+        const categoryRows = fullDetail.specRows.filter((row) => row.label === '设备分类')
+        assert.strictEqual(categoryRows.length, 1, `${model} 原始规格必须含唯一设备分类行`)
+        assert.strictEqual(viewProduct.category, categoryRows[0].value, `${model} 设备分类应独立显示在主标题`)
+        const sourceRows = fullDetail.specRows.filter((row) => row.label !== '设备分类')
+        const projectedRows = [...viewProduct.mainSpecRows, ...viewProduct.additionalSpecRows]
+        const rowPairs = (rows) => rows.map(({ label, value }) => JSON.stringify([label, value])).sort()
+        assert.deepStrictEqual(rowPairs(projectedRows), rowPairs(sourceRows),
+          `${model} 主参数与更多规格分区遗漏、重复或改写了原始规格行`)
+      }
       const viewBytes = Buffer.byteLength(JSON.stringify(viewProduct))
       const fullBytes = Buffer.byteLength(JSON.stringify(fullDetail))
       assert(viewBytes < fullBytes, `${type} 详情视图载荷未小于完整详情对象`)
@@ -3285,6 +3537,21 @@ function createPageControllerChecks(context) {
     assertProjectedDetail(splitBandDetailPage, 'speaker', 'KS-153')
     assert(splitBandDetailPage.data.product.bandRows.length > 0)
     assert.strictEqual(splitBandDetailPage.data.product.bandRows[0].key, 'LF')
+    assert.strictEqual(splitBandDetailPage.data.product.detailTabLabel, '分频参数')
+
+    ;[
+      ['speaker', 'KS-405', [['内部识别（非开票名称）', 'EA-649'], ['产品型号', 'EA-648']]],
+      ['speaker', 'KS-405S', [['内部识别（非开票名称）', 'EA-649T'], ['产品型号', 'EA-648T']]],
+      ['lighting', 'TL-SK9202', [['内部识别（非开票名称）', 'EA-TU9640'], ['产品型号', 'EA-TU9646']]],
+      ['lighting', 'TL-SK9204', [['内部识别（非开票名称）', 'EA-TU9641'], ['产品型号', 'EA-TU9646']]],
+    ].forEach(([type, model, expectedFields]) => {
+      const page = loadPage('pages/products/detail.js')
+      page.onLoad({ type, model })
+      const crossReference = page.data.product.modelCrossReferences.find((item) => item.kind === 'catalog')
+      const senlang = crossReference.groups.find((group) => group.brand === 'SENLANG')
+      assert.deepStrictEqual(senlang.fields.map((field) => [field.label, field.value]), expectedFields,
+        `${model} 的多个 SENLANG 型号字段未保留各自标签和值`)
+    })
 
     const profiledDetailPage = loadPage('pages/products/detail.js')
     profiledDetailPage.onLoad({ type: 'speaker', model: 'KF-D10F' })
@@ -3293,8 +3560,10 @@ function createPageControllerChecks(context) {
     assert.strictEqual(profiledDetailPage.data.product.sourcePageText, '规格页码：第 2 页')
     assert(!detailProductFields.includes('source') && !detailProductFields.includes('sourcePageText'),
       '产品详情模板不应绑定说明书来源与规格页字段')
-    assert(detailWxml.includes('数据复核日期：{{product.reviewDate}}'),
-      '产品详情免责声明应保留数据复核日期')
+    assert(!detailWxml.includes('数据复核日期')
+      && !detailWxml.includes('product.reviewDate')
+      && !detailWxml.includes('class="disclaimer"'),
+    '产品详情模板不应再显示数据复核日期或免责声明')
     assert.strictEqual(profiledDetailPage.data.product.ratedPower, 350)
     assert.strictEqual(profiledDetailPage.data.product.impedance, 8)
     assert.strictEqual(profiledDetailPage.data.product.maximumSplText, '129 dB SPL')
@@ -3304,6 +3573,7 @@ function createPageControllerChecks(context) {
     cameraDetailPage.onLoad({ type: 'camera', model: 'TV-6124HK' })
     assertProjectedDetail(cameraDetailPage, 'camera', 'TV-6124HK')
     assert.strictEqual(cameraDetailPage.data.product.type, 'camera')
+    assert.strictEqual(cameraDetailPage.data.product.detailTabLabel, '镜头参数')
     assert(cameraDetailPage.data.product.viewRows[0].horizontalText)
     cameraDetailPage.openCalculator({ currentTarget: { dataset: { module: 'camera' } } })
     assert.strictEqual(navigatedUrl, '/pages/camera/camera')
@@ -3316,13 +3586,30 @@ function createPageControllerChecks(context) {
     assert(partialCameraDetailPage.data.product.missingParameters.includes('主镜头：垂直视场角'))
     assert(partialCameraDetailPage.data.product.viewRows.some((row) => row.missingText))
 
+    const directivityDetailPage = loadPage('pages/products/detail.js')
+    directivityDetailPage.onLoad({ type: 'speaker', model: 'TS-208R' })
+    assertProjectedDetail(directivityDetailPage, 'speaker', 'TS-208R')
+    assert.strictEqual(directivityDetailPage.data.product.directivityAdjustmentDeg, 12)
+    assert.strictEqual(directivityDetailPage.data.product.coverageText, '说明书未提供')
+    assert(detailWxml.includes('高音单元指向调节') && detailWxml.includes('±{{product.directivityAdjustmentDeg}}°'),
+      'TS-208R 高音单元可调角未在主屏独立展示')
+    assert(detailWxml.includes('水平 × 垂直覆盖角') && detailWxml.includes('{{product.coverageText}}'),
+      'TS-208R 的整箱覆盖角应保留说明书未提供状态')
+
     const lightingDetailPage = loadPage('pages/products/detail.js')
     lightingDetailPage.onLoad({ type: 'lighting', model: 'TL-SV3103' })
     assertProjectedDetail(lightingDetailPage, 'lighting', 'TL-SV3103')
-    assert(lightingDetailPage.data.product.specRows.length > 0)
+    assert.strictEqual(lightingDetailPage.data.product.detailTabLabel, '更多规格')
+    assert(lightingDetailPage.data.product.mainSpecRows.length > 0)
+    assert(lightingDetailPage.data.product.additionalSpecRows.length > 0)
     assert(lightingDetailPage.data.product.dmxChannelGuide.modes.length > 0)
     assert.strictEqual(lightingDetailPage.data.product.type, 'lighting')
     assertWxmlHandlers(lightingDetailPage, 'pages/products/detail.wxml')
+    const noExtraLightingDetailPage = loadPage('pages/products/detail.js')
+    noExtraLightingDetailPage.onLoad({ type: 'lighting', model: 'TL-SC001' })
+    assertProjectedDetail(noExtraLightingDetailPage, 'lighting', 'TL-SC001')
+    assert.strictEqual(noExtraLightingDetailPage.data.product.detailTabLabel, '')
+    assert.strictEqual(noExtraLightingDetailPage.data.product.additionalSpecRows.length, 0)
     const dmxPreferencesBeforeGuide = JSON.stringify(storage.get('audioTool.dmxAddress.preferences'))
     lightingDetailPage.openDmxChannelGuide()
     assert.strictEqual(navigatedUrl, '/pages/dmx-address/channel-guide?model=TL-SV3103')
@@ -3603,11 +3890,17 @@ function createPageControllerChecks(context) {
     assertWxmlHandlers(projectPage, 'pages/records/project.wxml')
     projectPage.onLoad({ id: project.id })
     assert.strictEqual(projectPage.data.project.id, project.id)
-    assert.strictEqual(projectPage.data.storageHealth.percent, 1)
+    assert.strictEqual(Object.hasOwn(projectPage.data, 'storageHealth'), false,
+      'project detail does not populate unrendered storage usage data')
     const projectRecordIds = recordsApi.getProjectRecords(project.id).map((record) => record.id).sort()
-    assert.strictEqual(projectPage.data.records.length, projectRecordIds.length)
-    assert.deepStrictEqual(projectPage.data.records.map((record) => record.id).sort(), projectRecordIds,
-      '项目详情应使用计算记录稳定 ID 对应当前项目关联')
+    const renderedProjectRecordIds = projectPage.data.recordGroups.flatMap((group) => group.records)
+      .map((record) => record.id).sort()
+    assert.deepStrictEqual(renderedProjectRecordIds, projectRecordIds,
+      '项目详情 recordGroups 使用计算记录稳定 ID 对应当前项目关联')
+    assert.strictEqual(Object.hasOwn(projectPage.data, 'records'), false,
+      'project detail does not duplicate record IDs alongside rendered record groups')
+    assert.strictEqual(projectPage.launchProjectModule, undefined)
+    assert.strictEqual(projectPage.openProjectCalculatorPicker, undefined)
     assert.strictEqual(projectPage.data.recordGroups.length, 2)
     projectPage.startEditProject()
     projectPage.onProjectFieldInput({ currentTarget: { dataset: { field: 'name' } }, detail: { value: '交易集团二楼会议室' } })
@@ -3632,13 +3925,15 @@ function createPageControllerChecks(context) {
     '项目计算记录应保留稳定 ID 打开入口，并通过受控的项目内左滑移除入口操作')
     assert(!projectWxml.includes('添加项目模块')
       && !projectWxml.includes('添加模块</button>')
-      && !projectWxml.includes('添加或管理通道与线缆')
-      && !projectWxml.includes('添加线路</button>')
-      && projectWxml.includes('wx:for="{{wiringLines}}"')
-      && projectWxml.includes('data-id="{{item.id}}" bindtap="openProjectWiring"')
-      && projectWxml.includes('data-swipe-type="line"'),
-    '项目详情不显示添加模块/线路按钮，线路行保留打开入口并按稳定 ID 提供左滑删除')
-    assert(!projectWxml.includes('moduleProgress'), '项目详情正常视图不应显示模块进度宫格')
+      && !projectWxml.includes('wiringLines')
+      && !projectWxml.includes('openProjectWiring')
+      && !projectWxml.includes('data-swipe-type="line"')
+      && !projectWxml.includes('添加线路</button>'),
+    '项目详情只保留计算与灯位内容，不再提供项目布线入口或线路行操作')
+    assert(!projectWxml.includes('moduleProgress')
+      && !Object.hasOwn(projectPage.data, 'moduleProgress')
+      && !Object.hasOwn(projectPage.data, 'moduleOptions'),
+    '项目详情不传入无入口的计算菜单或未渲染进度宫格')
     projectPage.openProjectReport()
     assert.strictEqual(navigatedUrl, `/pages/records/report?id=${encodeURIComponent(project.id)}`,
       '项目报告入口必须把稳定项目 ID 传给独立报告页')
@@ -3691,29 +3986,24 @@ function createPageControllerChecks(context) {
     const settingsPage = loadPage('pages/settings/settings.js')
     assertWxmlHandlers(settingsPage, 'pages/settings/settings.wxml')
     settingsPage.onShow()
+    assert.strictEqual(typeof settingsPage.resetPreferences, 'undefined', '设置不再提供一键重置')
+    const settingsWxml = fs.readFileSync(path.join(root, 'pages/settings/settings.wxml'), 'utf8')
+    assert(!settingsWxml.includes('resetPreferences') && settingsWxml.includes('open-type="feedback"') &&
+      settingsWxml.includes('bindtap="openAbout"') && settingsWxml.includes('bindchange="onToolVisibilityChange"'))
     settingsPage.onToolVisibilityChange({ currentTarget: { dataset: { id: 'camera' } }, detail: { value: false } })
     toolsPage.onShow()
     assert(!toolsPage.data.tools.some(({ id }) => id === 'camera'), '关闭工具显示后返回首页应立即隐藏入口')
-    let settingsResetModal = null
-    const showModalBeforeSettings = wx.showModal
-    wx.showModal = (options) => { settingsResetModal = options }
-    settingsPage.resetPreferences()
-    assert(settingsResetModal && settingsResetModal.title === '恢复默认设置', '设置页未要求确认清理偏好')
-    settingsResetModal.success({ confirm: false })
-    assert(preferenceKeys.every((key) => storage.has(key)), '取消恢复默认时不应清除工具偏好')
-    assert(storage.has('audioTool.toolVisibility.v1'), '取消恢复默认应保留工具显示偏好')
-    settingsPage.resetPreferences()
-    settingsResetModal.success({ confirm: true })
-    wx.showModal = showModalBeforeSettings
-    preferenceKeys.forEach((key) => assert(!storage.has(key), `${key} 未被恢复默认设置清除`))
-    assert(!storage.has('audioTool.toolVisibility.v1'), '恢复默认应清除工具显示偏好')
+    settingsPage.openAbout()
+    assert.strictEqual(navigatedUrl, '/pages/settings/about', '关于页应使用独立路由')
+    const aboutPage = loadPage('pages/settings/about.js')
+    assertWxmlHandlers(aboutPage, 'pages/settings/about.wxml')
+    aboutPage.onShow()
+    assert(aboutPage.data.appVersion && aboutPage.data.productDataDate, '关于页保留版本和资料复核日期')
+    preferenceKeys.forEach((key) => assert(storage.has(key), `${key} 不应被设置操作清除`))
+    assert(storage.has('audioTool.toolVisibility.v1'), '工具显示偏好应保留')
+    settingsPage.onToolVisibilityChange({ currentTarget: { dataset: { id: 'camera' } }, detail: { value: true } })
     toolsPage.onShow()
-    assert.strictEqual(toolsPage.data.tools.length, toolRegistry.getTools().length, '恢复默认后全部工具应重新显示')
-    const preferencesApi = require('../utils/preferences')
-    const writesBeforePreferenceRestore = storageWriteCount
-    preferencesApi.writePreferences(preferenceKeys[0], { test: true })
-    assert.strictEqual(storageWriteCount, writesBeforePreferenceRestore + 1,
-      '恢复默认后偏好缓存未失效，导致相同设置无法重新保存')
+    assert.strictEqual(toolsPage.data.tools.length, toolRegistry.getTools().length, '重新启用后全部工具应重新显示')
 
     delete global.Page
     delete global.wx

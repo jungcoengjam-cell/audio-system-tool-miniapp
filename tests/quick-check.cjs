@@ -8,6 +8,7 @@ const vm = require('node:vm')
 const { createPackageChecks } = require('./release-check/package-checks.cjs')
 
 const quickRegressionScripts = [
+  'package-budget-regression.cjs',
   'camera-project-roundtrip-regression.cjs',
   'project-report-selection-regression.cjs',
   'project-workspace-refresh-regression.cjs',
@@ -16,8 +17,8 @@ const quickRegressionScripts = [
   'subpackage-navigation-regression.cjs',
   'project-save-shared-regression.cjs',
   'load-timing-probe-regression.cjs',
-  'wiring-field-609.cjs',
   'project-find-609.cjs',
+  'project-wiring-retirement.cjs',
   'report-navigation-609.cjs',
   'catalog-storage-609.cjs',
   'venue-search-609.cjs',
@@ -26,18 +27,11 @@ const quickRegressionScripts = [
 function checkProductionSources() {
   const root = path.resolve(__dirname, '..')
   const app = require('../app.json')
-  const ignore = require('../project.config.json').packOptions.ignore
+  const projectConfig = require('../project.config.json')
   const checks = createPackageChecks({ assert, fs, path, vm, root })
-  const files = new Set()
-  function collect(directory) {
-    for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
-      const file = path.posix.join(directory, entry.name)
-      if (entry.name === '.git' || checks.isPackageIgnored(file, ignore)) continue
-      if (entry.isDirectory()) collect(file)
-      else files.add(file)
-    }
-  }
-  collect('')
+  const packageFiles = checks.getEffectivePackageFiles(projectConfig)
+  checks.checkSourceBudget(app, projectConfig, packageFiles)
+  const files = new Set(packageFiles.map((file) => path.relative(root, file).replace(/\\/g, '/')))
   const pages = checks.getRegisteredPagePaths(app)
   assert.deepEqual([...pages].sort(), [...checks.EXPECTED_APP_PAGES].sort(), '注册页面与发布基线不一致')
   for (const page of pages) {

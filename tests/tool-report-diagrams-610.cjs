@@ -163,12 +163,19 @@ function compare(tool) {
 }
 
 test('声压级测点采用线性距离，20 m 外仅保留精确读数与提示', () => {
-  for (const d of [1, 1.01, 2, 4, 6, 11.25, 20, 20.01, 1000]) {
+  for (const d of [1, 1.01, 1.1234567890123457, 2, 4, 6, 11.25, 20, 20.01, 1000]) {
     const tool = page('spl', { speakerModel: 'TS-803C', speakerCount: 1, distanceText: String(d), summationMode: 'distributed' })
     const ctx = compare(tool)
     const curve = ctx.paths.find(path => path.length === 10 && path[1].length === 6)
     assert(curve && curve[0][1] < curve.at(-1)[5])
     const text = ctx.texts.map(([s]) => s)
+    const caption = ctx.texts.find(([s]) => s === '距离曲线 · 1–20 m')
+    assert(caption && caption[2] < curve[0][1] - 40)
+    assert(text.join('').includes('测量距离 ' + tool.data.result.distanceMeters + ' m'))
+    if (d > 20) {
+      const warning = ctx.texts.find(([s]) => s === '当前测量距离超出曲线范围')
+      assert(caption[2] < warning[2] && warning[2] < curve[0][1] - 20)
+    }
     const plotLabels = ctx.texts.filter(([, , y]) => y >= curve[0][1] - 40 && y <= curve[0][1] + 200)
     for (const point of tool.data.result.plotPoints) {
       const tick = point.distanceMeters + (point.distanceMeters === 20 ? ' m' : '')
@@ -183,7 +190,7 @@ test('声压级测点采用线性距离，20 m 外仅保留精确读数与提示
       assert(text.includes(row.distanceMeters + ' m') && text.includes(row.spl + ' dB SPL'))
       if ([1, 2, 4, 8, 12, 16, 20].includes(row.distanceMeters)) assert(text.includes(String(row.spl)))
     }
-    assert.equal(text.some(s => s.includes('超出图示范围')), d > 20)
+    assert.equal(text.includes('当前测量距离超出曲线范围'), d > 20)
     assert.equal(ctx.gradients[0].stops.length, 2)
     assert(text.includes('理论声压级') && text.includes(tool.data.result.soundScene))
     const marker = ctx.arcs.find(([, , radius]) => radius === 20 || radius === 21)
@@ -224,10 +231,14 @@ test('室外截断、未舍入设计带载功率跨档及表外警告与工具�
       assert.deepEqual(ctx.dashes, [[6, 4], []])
       assert.equal(ctx.arcs[0][0], 142 + chart.x * 5.26)
       assert(text.includes(result.hasFormula ? 'RVV 2×' + result.selectedArea : tool.data.speakerSpec.conductor))
-      assert(text.includes('档选型'))
+      const power = result.hasFormula ? tool.data.constantPowerText : tool.data.professionalPowerText
+      const lookup = result.hasFormula ? result.powerBracket : chart.bracket + ' W'
+      assert(main.includes(`总功率 ${power} W → 设计带载 ${result.designPowerW} W → 查表 ${lookup} 档`))
+      assert(main.includes(result.hasFormula ? '距离档 ' + result.distanceBracket : '专业音箱线'))
+      if (result.hasFormula && tool.data.environmentIndex === 1) assert(main.includes('室外加粗'))
       if (chart.truncated) assert(text.includes('超过 750 m 的室外规格需工程复核'))
       if (mode === 'constant' && distance === 100) {
-        assert.equal(text.split('100 m / 250 W').length, 2)
+        assert.equal(text.split('距离档 100 m').length, 2)
         assert(text.includes('线材规格只能选大，不能选小。'))
         assert(!ctx.texts.some(([s]) => /^[，。；]+$/.test(s)))
       }
@@ -277,14 +288,22 @@ test('三种功率关系、旧记录缺参数与原值冲突', () => {
   }
 })
 
-test('限幅器未选 HPF 时保留阈值、设备与参数占位', () => {
+test('限幅器未选 HPF 时保留阈值与设备，使用简短提示', () => {
   const tool = page('limiter', { amplifierModel: 'KT-P21000', speakerModel: 'KA-2100H', count: 1,
     mode: 'stereo', wiring: 'parallel', sensitivityVoltage: 1, highPassFrequency: null })
   const ctx = compare(tool)
   const text = ctx.texts.map(([s]) => s)
   assert.equal(ctx.images.length, 2)
-  assert.equal(text.filter(s => s === '—').length, 2)
-  assert(text.includes('未选择') && text.join('').includes('选择通道 HPF 后可查看建议时间，限幅阈值已可用。'))
+  const hero = text.slice(0, text.indexOf('限幅器参数'))
+  assert(!hero.includes('—') && !hero.includes('未选择'))
+  assert(!hero.includes('建立') && !hero.includes('释放') && !hero.includes('高通'))
+  assert(hero.includes('阈值已可用，选择 HPF 查看建议时间。'))
+  assert(hero.includes('−' + -tool.data.result.thresholdDbfs) && hero.includes('功放脉冲') && hero.includes('音箱额定'))
+  const report = reports.limiter()
+  const payload = buildResultReportPayload(tool.buildResultReportRecord())
+  const without = report.buildReportModel({ ...payload, power: tool.data.result }, canvas()).commands.find(c => c.type === 'power')
+  const withHpf = report.buildReportModel({ ...payload, power: { ...tool.data.result, timingReady: true } }, canvas()).commands.find(c => c.type === 'power')
+  assert.equal(withHpf.height - without.height, 50, '未选 HPF 使用单行提示并缩短主卡')
 })
 
 test('增益链保留记录的 dBu 精度，衰减、直通及驱动不足方向正确', () => {

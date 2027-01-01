@@ -9,7 +9,6 @@ const app = JSON.parse(fs.readFileSync(appPath, 'utf8'))
 const triggerPage = 'pages/tools/tools'
 const expectedPackages = [
   'pages/audio-wiring',
-  'pages/project-wiring',
   'pages/dmx-address',
   'pages/camera',
   'pages/led-screen',
@@ -29,7 +28,9 @@ assert.ok(Array.isArray(rule.packages), 'preload packages must be an array')
 assert.equal(new Set(rule.packages).size, rule.packages.length, 'preload packages must be unique')
 assert.deepEqual([...rule.packages].sort(), [...expectedPackages].sort())
 assert.ok(onDemandPackages.every((root) => !rule.packages.includes(root)),
-  'control-protocol and products packages must remain on-demand')
+  'control protocol and products packages must remain on-demand from the tools page')
+assert.ok(!(app.subPackages || []).some((item) => item.root === 'pages/project-wiring'),
+  'retired project wiring package must not remain registered')
 for (const page of ['pages/dmx-address/dmx-address', 'pages/records/project']) {
   assert.deepEqual(app.preloadRule[page], { network: 'wifi', packages: ['pages/dmx-layout'] })
 }

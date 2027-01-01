@@ -21,15 +21,16 @@ function decorateProducts(products, selectedModels) {
   const selectedSet = new Set(selectedModels)
   return products.map((item) => {
     const light = item.type === 'lighting' ? getProduct('lighting', item.model) : null
+    const uniqueStatus = item.statusKey === 'partial'
+      || item.statusLabel === '分通道参数已录入'
+      || light?.categoryKey === 'fixture'
     return {
       ...(light?.categoryKey === 'fixture' ? getFixtureVisual(light) : {}),
       model: item.model,
       category: item.category,
       meta: item.meta,
-      statusLabel: item.statusLabel,
+      statusLabel: uniqueStatus ? item.statusLabel : '',
       statusKey: item.statusKey,
-      abilityLabels: item.abilityLabels,
-      verifiedType: item.verifiedType,
       crossReferenceMatched: Boolean(item.crossReferenceMatched),
       crossReferenceHint: item.crossReferenceHint || '',
       compareSelected: selectedSet.has(item.model),
@@ -75,6 +76,7 @@ Page({
     showRecent: true,
     compareSelectedModels: [],
     productComparison: null,
+    comparisonMode: false,
   },
 
   onLoad(options = {}) {
@@ -122,6 +124,7 @@ Page({
       capabilityFilterIndex: 0,
       compareSelectedModels: [],
       productComparison: null,
+      comparisonMode: false,
     })
     vibrate('light')
   },
@@ -144,7 +147,7 @@ Page({
 
   onCategoryTap(event) {
     const keyword = this.pendingSearchKeyword ?? this.data.keyword
-    const categoryIndex = Number(event.currentTarget.dataset.index)
+    const categoryIndex = Number(event.detail.value)
     const changed = Number.isInteger(categoryIndex) && Boolean(this.data.categories[categoryIndex])
       && categoryIndex !== this.data.categoryIndex
     this.cancelSearchRefresh()
@@ -159,7 +162,7 @@ Page({
 
   onCapabilityTap(event) {
     const keyword = this.pendingSearchKeyword ?? this.data.keyword
-    const capabilityFilterIndex = Number(event.currentTarget.dataset.index)
+    const capabilityFilterIndex = Number(event.detail.value)
     const changed = Number.isInteger(capabilityFilterIndex) && Boolean(this.data.capabilityFilters[capabilityFilterIndex])
       && capabilityFilterIndex !== this.data.capabilityFilterIndex
     this.cancelSearchRefresh()
@@ -301,10 +304,35 @@ Page({
     })
   },
 
-  onDifferenceChange(event) {
-    const onlyDifferent = event.detail.value
-    if (!this.data.productComparison || this.data.productComparison.onlyDifferent === onlyDifferent) return
-    this.setData({ 'productComparison.onlyDifferent': onlyDifferent })
+  onProductRowTap(event) {
+    return this.data.comparisonMode ? this.toggleProductCompare(event) : this.openProduct(event)
+  },
+
+  enterComparisonMode() {
+    if (this.data.comparisonMode) return
+    this.setData({ comparisonMode: true })
+    vibrate('light')
+  },
+
+  exitComparisonMode() {
+    if (!this.data.comparisonMode) return
+    this.setData({ comparisonMode: false })
+    vibrate('light')
+  },
+
+  openComparison() {
+    const comparison = this.data.productComparison
+    if (!comparison) return
+    wx.navigateTo({
+      url: '/pages/products/comparison',
+      events: {
+        comparisonChanged: (onlyDifferent) => {
+          this.setData({ 'productComparison.onlyDifferent': onlyDifferent })
+        },
+      },
+      success: ({ eventChannel }) => eventChannel.emit('comparison', comparison),
+      fail: () => wx.showToast({ title: '对比页面打开失败，请点按重试', icon: 'none' }),
+    })
     vibrate('light')
   },
 
@@ -328,11 +356,6 @@ Page({
       patch.productComparison.onlyDifferent = !!this.data.productComparison?.onlyDifferent
       patch.productComparison.hasDifferences = patch.productComparison.rows.some((row) => row.different)
     }
-    if (type === 'amplifier' && patch.productComparison) {
-      for (const row of patch.productComparison.rows) {
-        for (const value of row.values) value.text = value.text.replace(/W \/ /g, 'W\n')
-      }
-    }
     this.data.products.forEach((product, index) => {
       const compareSelected = next.includes(product.model)
       if (product.compareSelected !== compareSelected) {
@@ -343,16 +366,4 @@ Page({
     if (isProduct) vibrate('light')
   },
 
-  clearProductComparison() {
-    const changed = this.data.compareSelectedModels.length > 0
-    const patch = {
-      compareSelectedModels: [],
-      productComparison: null,
-    }
-    this.data.products.forEach((product, index) => {
-      if (product.compareSelected) patch[`products[${index}].compareSelected`] = false
-    })
-    this.setData(patch)
-    if (changed) vibrate('light')
-  },
 })

@@ -19,7 +19,7 @@ const audioWiringInputIds = new Set([
 function checkFavoriteLoad(favorite) {
   const metadata = getModuleMetadata(favorite?.module)
   if (!metadata || metadata.retired || !MODULES[favorite.module] || favorite.module === 'dmxAddress') {
-    return { canLoad: false, reason: '此历史模块不支持安全重算，原始参数和结果仍可查看。' }
+    return { canLoad: false, reason: '此工具已不支持重新计算，仍可查看保存的结果。' }
   }
   const preferences = favorite.preferences
   if (!isPlainObject(preferences)) return { canLoad: false, reason: '保存的参数格式不完整，无法安全载入。' }

@@ -52,14 +52,6 @@ function loadProjectPage(records, lightingWorkspace) {
   return definition
 }
 
-function makeLine() {
-  return {
-    purpose: '主扩', fromDevice: '调音台', fromPort: 'L', toDevice: '功放', toPort: 'CH1',
-    buildType: 'finished', cableType: 'balanced', spec: '双芯屏蔽', connectorA: 'xlrFemale',
-    connectorB: 'xlrMale', lengthText: '8', status: 'checked', notes: '删除恢复保留此线路快照',
-  }
-}
-
 function makeRecordPayload() {
   return {
     module: 'cable',
@@ -165,8 +157,6 @@ function createWorld() {
     assert(project, 'real records module creates project')
     const otherProject = records.createProject('保留的其他项目')
     assert(otherProject, 'real records module creates a second project')
-    const wiring = records.saveProjectWiring(project.id, { type: 'upsert', line: makeLine() }, 0)
-    assert.equal(wiring.ok, true, wiring.error)
     const payload = makeRecordPayload()
     const record = records.addRecordToProject(payload, project.id)
     assert(record, 'real records module stores a project-linked record')
@@ -188,7 +178,6 @@ function createWorld() {
     page.onLoad({ id: project.id })
     page.onShow()
     assert.equal(page.data.project.id, project.id, 'delete regression enters through real project page onLoad')
-    assert.equal(page.data.wiringLines.length, 1, 'project page loads the stored line')
     assert.equal(page._visibleLightingFixtures.length, 2, 'project page loads both stored fixtures')
     writeAttempts.length = 0
 
@@ -247,7 +236,6 @@ function assertNoStorageWrites(world, before, message) {
 function testSuccessfulProjectMove() {
   const world = createWorld()
   try {
-    const beforeWiring = clone(world.records.getProjectWiring(world.project.id).schedule)
     const beforeLighting = clone(world.lightingWorkspace.readLightingWorkspace(world.project.id))
     const beforeLightingEnvelope = clone(world.storage.get(world.lightingWorkspace.WORKSPACE_KEY))
     const beforeRecord = clone(world.records.getRecordById(world.record.id))
@@ -260,6 +248,8 @@ function testSuccessfulProjectMove() {
     assert.match(modal.title, /回收站/)
     assert.match(modal.content, /删除回归项目/)
     assert.match(modal.content, /移入回收站/)
+    assert.match(modal.content, /1 个灯位方案（2 个灯位）/, 'available lighting statistics retain the normal count copy')
+    assert.match(modal.content, /项目 > 回收站/, 'project deletion points to the current recovery location')
     assert.match(modal.content, /独立收藏不会删除/)
     assertNoStorageWrites(world, beforeStorage, 'opening the native confirmation is inert')
 
@@ -271,8 +261,6 @@ function testSuccessfulProjectMove() {
     assert(workspace.projects.some((item) => item.id === world.otherProject.id), 'unrelated project remains active')
     const recovery = workspace.recoveryEntries.find((entry) => entry.kind === 'project' && entry.targetId === world.project.id)
     assert(recovery, 'confirmed project is moved into recovery')
-    assert.deepEqual(recovery.snapshot.wiringSchedule, beforeWiring, 'recovery keeps the exact project wiring schedule and line')
-    assert.equal(recovery.snapshot.wiringSchedule.lines[0].notes, '删除恢复保留此线路快照')
     const afterLighting = world.lightingWorkspace.readLightingWorkspace(world.project.id)
     assert.equal(afterLighting.ok, true)
     assert.deepEqual(afterLighting.scheme, beforeLighting.scheme, 'orphaned lighting scheme remains byte-for-byte intact')
@@ -357,9 +345,35 @@ function testStaleProjectConfirmationDoesNotDelete() {
   }
 }
 
+function testLightingReadFailureDoesNotClaimZeroSchemes() {
+  const world = createWorld()
+  try {
+    const failedLightingWorkspace = {
+      ...world.lightingWorkspace,
+      readLightingWorkspace() { return { ok: false, error: '模拟灯位读取失败' } },
+    }
+    const page = Object.create(loadProjectPage(world.records, failedLightingWorkspace))
+    page.data = clone(page.data)
+    page.setData = (patch, callback) => { Object.assign(page.data, patch); callback?.() }
+    page.onLoad({ id: world.project.id })
+    assert.equal(page.data.project.lightingSummaryError, '模拟灯位读取失败')
+    assert.equal(page.data.project.hasLighting, false)
+    assert.equal(page.data.project.lightingFixtureCount, 0)
+    world.page = page
+
+    const modal = selectDeleteFromNativeMenu(world)
+    assert(modal, 'project management can still open delete confirmation during a lighting read error')
+    assert.match(modal.content, /“删除回归项目”及1 条计算记录将移入回收站。灯位方案暂时无法统计。/)
+    assert.doesNotMatch(modal.content, /0 个灯位方案/)
+  } finally {
+    world.close()
+  }
+}
+
 testSuccessfulProjectMove()
 testCancelDoesNotWrite()
 testModalFailureCanRetry()
 testSynchronousThrowCanRetry()
 testStaleProjectConfirmationDoesNotDelete()
+testLightingReadFailureDoesNotClaimZeroSchemes()
 console.log('project-delete-modal-regression: all checks passed')

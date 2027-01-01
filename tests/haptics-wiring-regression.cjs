@@ -64,7 +64,6 @@ function resetRuntime() {
 }
 
 const audio = loadPage('../pages/audio-wiring/index.js')
-const project = loadPage('../pages/project-wiring/index.js')
 const protocol = loadPage('../pages/control-protocol/detail.js')
 
 function testAudioModeAndCopyFeedback() {
@@ -99,73 +98,6 @@ function testAudioModeAndCopyFeedback() {
   current = false
   runtime.clipboardRequests.at(-1).success()
   assert.deepEqual(runtime.vibrations, ['light', 'medium'], 'a stale copy completion is silent')
-}
-
-function testProjectDeletionAndBatchSaveFeedback() {
-  resetRuntime()
-  const makeDeletePage = () => {
-    const page = createPage(project, {
-      projectId: 'project-1',
-      _schedule: { revision: 4, lines: [{ id: 'line-1' }] },
-      _workspaceEditorDeleteToken: 0,
-      _destroyed: false,
-      _hidden: false,
-    })
-    page.data.project = { id: 'project-1' }
-    page.data.draft = { id: 'line-1', code: 'A1' }
-    page.data.draftIsNew = false
-    page.data.editorVisible = true
-    page.captureWorkspaceEditorContext = () => ({ projectId: 'project-1', revision: 4, lineId: 'line-1' })
-    page.isWorkspaceEditorContextCurrent = () => true
-    page.closeEditor = () => { page.data.editorVisible = false }
-    page.acceptSavedSchedule = () => {}
-    page.saveCommand = (command, onSuccess) => onSuccess({ ok: true })
-    return page
-  }
-
-  const cancelled = makeDeletePage()
-  cancelled.deleteLine()
-  runtime.modal.success({ confirm: false })
-  assert.deepEqual(runtime.vibrations, [], 'cancelled deletion is silent')
-
-  const deleted = makeDeletePage()
-  deleted.deleteLine()
-  runtime.modal.success({ confirm: true })
-  assert.deepEqual(runtime.vibrations, ['medium'], 'confirmed, successful deletion gives medium feedback')
-
-  const makeReportPage = () => {
-    const page = createPage(project, {
-      _reportSignature: 'signature-1',
-      _reportRevision: 7,
-      _reportSaveJobRevision: 0,
-      _reportSaveInFlight: null,
-      _reportSavedPages: new Map(),
-      _destroyed: false,
-      _hidden: false,
-    })
-    page.data.reportPreviewVisible = true
-    page.data.reportImages = [{ path: '/one.png' }, { path: '/two.png' }]
-    page.data.editorVisible = false
-    page.data.batchVisible = false
-    page.syncReportSaveView = () => {}
-    return page
-  }
-
-  resetRuntime()
-  const partial = makeReportPage()
-  partial.startReportSaveJob([0, 1], 'all')
-  runtime.saveRequests[0].success()
-  assert.deepEqual(runtime.vibrations, [], 'a batch save does not buzz after only its first image')
-  runtime.saveRequests[1].fail({ errMsg: 'cancelled by user' })
-  assert.deepEqual(runtime.vibrations, [], 'a cancelled or partial batch save is silent')
-
-  resetRuntime()
-  const complete = makeReportPage()
-  complete.startReportSaveJob([0, 1], 'all')
-  runtime.saveRequests[0].success()
-  assert.deepEqual(runtime.vibrations, [], 'batch feedback waits until every requested image succeeds')
-  runtime.saveRequests[1].success()
-  assert.deepEqual(runtime.vibrations, ['medium'], 'a fully successful batch gives one medium vibration')
 }
 
 function testProtocolSelectionAndClipboardLifecycle() {
@@ -214,7 +146,6 @@ function testProtocolSelectionAndClipboardLifecycle() {
 }
 
 testAudioModeAndCopyFeedback()
-testProjectDeletionAndBatchSaveFeedback()
 testProtocolSelectionAndClipboardLifecycle()
 
-console.log('haptics-wiring-regression: ok')
+console.log('haptics regression passed (audio wiring and protocol feedback).')

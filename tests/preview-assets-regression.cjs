@@ -8,6 +8,7 @@ const { TOOLS } = require('../utils/tool-registry')
 
 const root = path.resolve(__dirname, '..')
 const backups = path.join(root, 'docs/asset-source/png')
+const retiredProductionAssets = new Set(['assets/home/module-project-wiring-catalog.png'])
 const files = fs.readdirSync(backups, { recursive: true })
   .filter(name => name.endsWith('.png')).map(name => name.split(path.sep).join('/')).sort()
 assert.equal(files.length, 23)
@@ -17,7 +18,11 @@ for (const file of files) {
   const original = fs.readFileSync(path.join(backups, file))
   const target = file.replace(/\.png$/, '.webp')
   const image = fs.readFileSync(path.join(root, 'docs/asset-source/webp', target))
-  assert.deepEqual(fs.readFileSync(path.join(root, file)), original, file)
+  if (retiredProductionAssets.has(file)) {
+    assert.equal(fs.existsSync(path.join(root, file)), false, file + ' was retired from production')
+  } else {
+    assert.deepEqual(fs.readFileSync(path.join(root, file)), original, file)
+  }
   assert(!fs.existsSync(path.join(root, target)), target + ' belongs only in the WebP trial')
   assert.equal(image.toString('ascii', 0, 4), 'RIFF', target)
   assert.equal(image.readUInt32LE(4) + 8, image.length, target)

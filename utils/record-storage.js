@@ -375,6 +375,7 @@ function createRecordStorage({
     withStorageMutation,
     wrapMutation,
     readStorageValue,
+    readRawStorageValueDirect,
     readValueResult,
     readValue,
     writeValue,

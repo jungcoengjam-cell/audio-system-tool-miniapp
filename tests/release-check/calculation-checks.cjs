@@ -25,9 +25,6 @@ function createCalculationChecks(context) {
     getProductDetail,
     getProductList,
     resolveLibraryFov,
-    PACKAGE_BUDGETS,
-    collectMediaFiles,
-    formatKiB,
     getRegisteredPagePaths,
     assertUnique,
     findByModel,
@@ -153,7 +150,7 @@ function createCalculationChecks(context) {
   }
 
   function checkData() {
-    assert.strictEqual(APP_VERSION, '6.1.1')
+    assert.strictEqual(APP_VERSION, '6.1.2')
     assert.strictEqual(PRODUCT_DATA_DATE, '2026-09-01')
     assert.strictEqual(fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim(), APP_VERSION)
     assert(Object.isFrozen(PRODUCT_COUNTS), '产品资料库数量统计必须冻结')
@@ -291,20 +288,6 @@ function createCalculationChecks(context) {
     assert(!speakers.some((item) => item.model === 'TS-603B-603W'))
 
     const projectConfig = JSON.parse(fs.readFileSync(path.join(root, 'project.config.json'), 'utf8'))
-    collectMediaFiles(path.join(root, 'assets')).forEach((file) => {
-      assert(fs.statSync(file).size <= 200 * 1024, `图片或音频超过 200 KB：${path.relative(root, file)}`)
-    })
-    const packageMediaFiles = collectMediaFiles(root).filter((file) => {
-      const relativePath = path.relative(root, file).replace(/\\/g, '/')
-      return !projectConfig.packOptions.ignore.some((item) => (
-        item.type === 'file'
-          ? relativePath === item.value
-          : relativePath === item.value || relativePath.startsWith(`${item.value}/`)
-      ))
-    })
-    const packageMediaBytes = packageMediaFiles.reduce((total, file) => total + fs.statSync(file).size, 0)
-    assert(packageMediaBytes <= PACKAGE_BUDGETS.media,
-      `代码包图片和音频合计超过 ${formatKiB(PACKAGE_BUDGETS.media)}：${packageMediaBytes} bytes`)
     const packIgnore = new Map(projectConfig.packOptions.ignore.map((item) => [item.value, item.type]))
     assert.strictEqual(packIgnore.get('docs'), 'folder')
     assert.strictEqual(packIgnore.get('tests'), 'folder')

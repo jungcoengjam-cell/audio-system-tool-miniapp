@@ -26,6 +26,13 @@ function matchesProjectResult(page, frozen) {
   try { return JSON.stringify(page.getRecordPayload()) === frozen.signature } catch (error) { return false }
 }
 
+function findProjectSaveRecord(projectId, recordId, getRecordById, findTargetRecord) {
+  const targetRecord = findTargetRecord()
+  if (targetRecord) return targetRecord
+  const sourceRecord = recordId && getRecordById(recordId)
+  return sourceRecord?.projectIds?.includes(projectId) ? sourceRecord : null
+}
+
 function createProjectSave({ getProjectRecordView, getRecordById, getRecordByPayload, getWorkspaceSnapshot, wx }) {
   function readProjectSnapshot() {
     try { return getWorkspaceSnapshot({ forceRefresh: true }) } catch (error) { return null }
@@ -48,7 +55,8 @@ function createProjectSave({ getProjectRecordView, getRecordById, getRecordByPay
   }
 
   function getProjectRecordMetadataState(payload, projectId, recordId) {
-    const record = (recordId && getRecordById(recordId)) || getRecordByPayload(payload)
+    const record = findProjectSaveRecord(projectId, recordId, getRecordById,
+      () => getRecordByPayload(payload, { projectId }))
     const linked = Boolean(record?.projectIds?.includes(projectId))
     const view = linked ? getProjectRecordView(record, projectId) : null
     const metadata = linked && record?.projectMetadata
@@ -119,4 +127,4 @@ function createProjectSave({ getProjectRecordView, getRecordById, getRecordByPay
   return { projectListMethods, readProjectSnapshot, getProjectRecordMetadataState, getProjectKeyboardHeight, getProjectKeyboardField }
 }
 
-module.exports = { projectChoice, filterProjects, createProjectSave, captureProjectResult, matchesProjectResult }
+module.exports = { projectChoice, filterProjects, createProjectSave, captureProjectResult, matchesProjectResult, findProjectSaveRecord }

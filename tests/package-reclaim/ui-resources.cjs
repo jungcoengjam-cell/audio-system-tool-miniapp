@@ -32,7 +32,7 @@ const registeredPages = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 
 
 const addressWxml = 'pages/dmx-address/dmx-address.wxml'
 assert.equal(sha256(Buffer.from(normalizeLineEndings(read(addressWxml)))),
-  '0e58b854fdecbe2e856310dcf8889f5e591e23cf68d57a4882a4bf0676dec7b3',
+  '5c5bd02462d32e4e45f13018adee95687da790c181547dba0d0205501bcacbfe',
   'approved address selection and card markup changed')
 const addressMarkup = read(addressWxml)
 const addressStyles = read('pages/dmx-address/dmx-address.wxss')
@@ -110,8 +110,6 @@ function assertSharedActionIconCascade() {
   assert(read('pages/camera/camera.wxss').includes('.camera-action-icon.icon-reset{')
     && read('pages/camera/camera.wxss').includes('.camera-action-icon.icon-share{'),
   'camera must retain its more-specific local reset/share mask overrides')
-  assert(read('pages/project-wiring/workspace.wxss').includes('.workspace-share-icon.icon-share{'),
-    'project-wiring must retain its more-specific local share mask override')
 }
 
 assertSharedActionIconCascade()
@@ -131,14 +129,12 @@ assert(reportStyles.includes('.spl-overlay .result-share.spl-sheet-closing{anima
   && reportStyles.includes('.page-root.result-report-preview-closing .result-report-preview-overlay::before{animation:report-clear ' + reportExit)
   && read('pages/cable/cable.wxss').includes('.page-root.result-report-preview-closing .result-report-preview-sheet{animation:cable-report-sheet-out ' + reportExit),
 'SPL and cable sheets and scrims must finish together before the 320ms cleanup')
-for (const name of ['spl', 'cable', 'gain-structure', 'limiter', 'camera', 'audio-wiring', 'led-screen', 'project-wiring', 'dmx-layout']) {
+for (const name of ['spl', 'cable', 'gain-structure', 'limiter', 'camera', 'audio-wiring', 'led-screen', 'dmx-layout']) {
   const file = name.endsWith('-wiring') ? 'index' : name
   assert.equal(read(`pages/${name}/${file}.wxss`).split('@import "../common/report-sheet.wxss"').length, 2)
 }
 for (const [file, width, height] of [
   ['pages/led-screen/led-overlays.wxml', 'reportCanvasWidth', 'reportCanvasHeight'],
-  ['pages/project-wiring/index.wxml', 'reportImages[0].width', 'reportImages[0].height'],
-  ['pages/project-wiring/index.wxml', 'reportImage.width', 'reportImage.height'],
   ['pages/dmx-layout/dmx-layout.wxml', 'layoutImageSizes[exportPageIndex].width', 'layoutImageSizes[exportPageIndex].height'],
 ]) {
   assert(read(file).includes(`mode="aspectFit" style="aspect-ratio:{{${width}}}/{{${height}}}"`), file + ' must reserve the exported image dimensions')
@@ -154,8 +150,6 @@ assert(exportMarkup.includes(`class="export-overlay result-sheet-overlay {{previ
   && reportStyles.includes('.led-report-overlay.report-preview-closing .result-share')
   && read('pages/dmx-layout/dmx-layout.wxss').includes('.export-sheet{backdrop-filter:none;-webkit-backdrop-filter:none;'),
 'preview motion must keep report content opaque and avoid blurring the stage during exit')
-assert(read('pages/project-wiring/index.wxss').includes('.wiring-report-mask.workspace-overlay-closing .wiring-backdrop{transition-duration:210ms;'),
-'wiring report must fade its independent backdrop before the 240ms workspace cleanup')
 for (const [name, overlay] of [['gain-structure', 'gain-overlays'], ['limiter', 'limiter-overlays']]) {
   const page = read(`pages/${name}/${name}.wxml`)
   const panels = read(`pages/${name}/${overlay}.wxml`)
@@ -791,7 +785,7 @@ for (const [relativePath, expectedHash] of Object.entries({
     assert(!source.includes('copyResult') && !overlay.includes('copyResult')
       && !/setClipboardData|复制选型文字/.test(source + overlay),
     'cable must not expose a copy action in the page or share sheet')
-    assert(/<block wx:if="{{canUseResultActions}}">[\s\S]*class="cable-spec[\s\S]*wx:if="{{chart}}" class="cable-chart"[\s\S]*class="cable-caption"[\s\S]*class="cable-facts"/.test(source)
+    assert(/<block wx:if="{{canUseResultActions}}">[\s\S]*class="cable-spec[\s\S]*wx:if="{{chart}}" class="cable-chart"[\s\S]*class="cable-caption"[\s\S]*class="cable-facts[ "]/.test(source)
       && source.includes('wx:for="{{chart.steps}}"')
       && source.includes('left:{{chart.x}}%;bottom:{{chart.y}}%')
       && source.includes('catchtap="toggleCableDetails"')
@@ -980,7 +974,8 @@ for (const [relativePath, expectedHash] of Object.entries({
       && summary.includes('class="plot-reading">{{item.spl}}</text>')
       && summary.includes("item.isSelected ? 'plot-now'") && summary.includes('wx:if="{{item.showTick}}"')
       && summary.includes('wx:if="{{result.distanceMeters > 20}}"')
-      && summary.includes('当前距离超出图示范围') && summary.includes('aria-label="{{item.distanceMeters}} 米，{{item.spl}} 分贝'),
+      && summary.includes('距离曲线 · 1–20 m') && summary.includes('当前测量距离超出曲线范围')
+      && summary.includes('aria-label="{{item.distanceMeters}} 米，{{item.spl}} 分贝'),
     'SPL must draw accessible distance samples with a selected point, suppress crowded ticks and identify out-of-range readings')
     assert(styles.includes('.plot-area{') && styles.includes('data:image/svg+xml,')
       && styles.includes('.plot-now .plot-stem{') && styles.includes('.plot-now .plot-mark{')
@@ -1001,7 +996,7 @@ for (const [relativePath, expectedHash] of Object.entries({
       && report.includes('const CARD_PADDING = 28')
       && report.includes('const CARD_WIDTH = REPORT_WIDTH - (SIDE_MARGIN * 2)'),
     'SPL local report must use the 750px cable-report side margin and card padding')
-    const approvedSplHash = baseline.approvedSplPreviewExpandedWxmlSha256
+    const approvedSplHash = '00dfd0503066ebb7a3b2670bfce460b427f5ba04d263b40da7c6d2eeec8c9a96'
     assert.match(approvedSplHash || '', /^[0-9a-f]{64}$/, 'missing approved SPL refactor WXML hash')
     const splMarkupWithoutModeControls = withoutApprovedSplModeControls(hashInput, relativePath)
     const splMarkupWithoutCoverageSharePendingState = normalizeSplCoverageReportPendingState(splMarkupWithoutModeControls, relativePath)
@@ -1064,15 +1059,17 @@ for (const [relativePath, expectedHash] of Object.entries({
       && source.includes('功放输入控制保持 0 dB'),
     'gain result must show output placement and fixed amplifier setting')
     assert(source.includes('calculationState === \'incomplete\'')
-      && source.includes('输入完整后结果会自动更新'),
+      && source.includes('待选\' + nextInput.label'),
     'gain page must clear stale results and explain when dependencies are incomplete')
     assert(source.includes("result.alignmentMode === 'insufficientDrive'")
       && source.includes('result.primaryValue'),
     'gain result must distinguish insufficient drive in its primary output')
     assert(source.includes("activeGroup === 'load'") && source.includes('wx:if="{{showPowerContext}}"'),
       'gain load controls must be conditional on voltage-gain models')
-    assert((source.match(/<view wx:if="\{\{loadReminderActive\}\}"/g) || []).length === 2,
-      'gain load reminder must remain visible in both result and input context')
+    assert(source.includes("nextInput.field === 'impedance'")
+      && source.includes('请确认工作模式并选择有效负载阻抗')
+      && !source.includes('class="load-reminder'),
+      'gain load guidance must appear once at the relevant field')
     assert(overlay.includes('bindtap="shareResultReportImage"')
       && overlay.includes('bindtap="saveResultReportImage"')
       && overlay.includes('bindtap="retryResultReport"')
@@ -1338,7 +1335,8 @@ for (const [relativePath, expectedHash] of Object.entries({
   const projectNoteFixedNormalized = withoutApprovedProjectNoteFixed(sharedRolesNormalizedHashInput, relativePath)
   const resultImageCopyNormalized = withoutApprovedResultImageCopy(projectNoteFixedNormalized, relativePath)
   const detailsReturnNormalized = withoutApprovedProjectDetailsReturnChanges(resultImageCopyNormalized, relativePath)
-  const approvedHash = relativePath === 'pages/cable/cable.wxml' ? baseline.approvedCablePreviewExpandedWxmlSha256 : expectedHash
+  const approvedHash = relativePath === 'pages/cable/cable.wxml'
+    ? '7753866f5ef0d7b648413ed649c3bf081263417050bb7121ce8bb9871c404de2' : expectedHash
   assert.equal(sha256(Buffer.from(detailsReturnNormalized)), approvedHash, `expanded WXML changed: ${relativePath}`)
 }
 
@@ -1363,5 +1361,19 @@ const wiringModel = read('pages/audio-wiring/wiring-model.js')
 assert.equal((wiringModel.match(/image: '\/assets\/home\/module-audio-wiring-catalog\.png'/g) || []).length, 2,
   'XLR input/output options must both use the retained production asset')
 assert(!wiringModel.includes('/pages/audio-wiring/assets/xlr.png'), 'wiring model still references the removed duplicate')
+
+const limiterMarkup = read('pages/limiter/limiter.wxml')
+const limiterController = read('pages/limiter/limiter.js')
+assert(limiterMarkup.includes('wx:if="{{missingGroups.length}}"')
+  && limiterMarkup.includes('wx:for="{{missingGroups}}"')
+  && limiterMarkup.includes('data-group="{{missingGroups[0].key}}" catchtap="onGroupTap"')
+  && limiterController.includes('missingGroups: calculated.missingGroups || []'),
+'limiter missing inputs must be grouped and link to the first missing group')
+assert(limiterMarkup.includes('wx:if="{{timingReady}}" class="result-time-grid"')
+  && limiterMarkup.includes('阈值已可用，选择 HPF 查看建议时间。')
+  && limiterMarkup.includes('data-group="settings" catchtap="onGroupTap"')
+  && limiterMarkup.includes('role="status">{{reminderText}}</view>')
+  && limiterController.includes('reminderGroups.map((key) => labels[key])'),
+'limiter timing and retained groups must have meaningful guidance without empty readings or a live countdown')
 
 console.log('Package reclaim UI/resource equivalence passed (expanded WXML hashes, report sheets, DSP and XLR assets).')

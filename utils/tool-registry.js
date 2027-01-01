@@ -14,10 +14,6 @@ const TOOLS = Object.freeze([
     icon: '/assets/home/module-audio-wiring-catalog.png', path: recordRoute('audioWiring'),
   },
   {
-    id: 'projectWiring', title: '通道与线缆', category: '布线', subtitle: '通道、端口与线路记录',
-    icon: '/assets/home/module-project-wiring-catalog.png', path: '/pages/project-wiring/index',
-  },
-  {
     id: 'cable', title: '线材选型', category: '布线', subtitle: '按公司资料估算线材规格',
     icon: '/assets/home/module-cable-catalog.png', path: recordRoute('cable'),
     basis: {
@@ -109,6 +105,7 @@ const TOOLS = Object.freeze([
     id: 'controlProtocol', title: '控制协议', category: '中控', subtitle: '查看型号对应的接线与协议资料',
     icon: '/assets/home/module-control-protocol-catalog.png', path: '/pages/control-protocol/detail',
   },
+  // The tools page and settings page filter this list without reordering. Keep the library last.
   {
     id: 'productLibrary', title: '产品资料库', category: '资料', subtitle: '查阅产品规格与资料',
     icon: '/assets/home/module-library-catalog.png', path: '/pages/products/library',

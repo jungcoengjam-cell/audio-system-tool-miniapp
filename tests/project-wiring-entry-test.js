@@ -60,19 +60,20 @@ const toolsDefinition = loadPage('pages/tools/tools.js', {
 const { CATEGORY_FILTERS, getTool, getTools } = require('../utils/tool-registry')
 const { TOOL_VISIBILITY_KEY } = require('../utils/tool-visibility')
 assert.deepStrictEqual(CATEGORY_FILTERS, ['全部', '布线', '音频', '视频', '灯光', '中控', '资料'])
-assert.deepStrictEqual(getTools('布线').map(({ id }) => id), ['audioWiring', 'projectWiring', 'cable'])
+assert.deepStrictEqual(getTools('布线').map(({ id }) => id), ['audioWiring', 'cable'])
+assert.deepStrictEqual(getTools('全部').map(({ id }) => id), [
+  'audioWiring', 'cable', 'gainStructure', 'limiter', 'spl', 'camera', 'ledScreen', 'dmxAddress',
+  'controlProtocol', 'productLibrary',
+])
+assert.strictEqual(getTools('全部').length, 10)
 assert.deepStrictEqual(toolsDefinition.data.categories, CATEGORY_FILTERS)
 assert.strictEqual(getTool('audioWiring').title, '接线助手')
-assert.strictEqual(getTool('projectWiring').title, '通道与线缆')
-assert.strictEqual(getTool('projectWiring').path, '/pages/project-wiring/index')
 assert.deepStrictEqual(getTools('资料').map(({ id }) => id), ['productLibrary'])
 assert.strictEqual(getTool('productLibrary').title, '产品资料库')
 assert.strictEqual(getTool('productLibrary').path, '/pages/products/library')
 assert.strictEqual(Object.hasOwn(getTool('productLibrary'), 'basis'), false)
 const libraryIconPath = path.join(root, 'assets', 'home', 'module-library-catalog.png')
 assert(fs.existsSync(libraryIconPath), '产品资料库入口专属 PNG 文件缺失')
-const projectWiringImagePath = path.join(root, 'assets', 'home', 'module-project-wiring-catalog.png')
-assert(fs.existsSync(projectWiringImagePath), '通道与线缆入口专属图片文件缺失')
 
 const toolsWxml = fs.readFileSync(path.join(root, 'pages/tools/tools.wxml'), 'utf8')
 assert(toolsWxml.includes('<button wx:for="{{tools}}"')
@@ -83,6 +84,9 @@ assert(toolsWxml.includes('wx:for="{{categories}}"') && toolsWxml.includes('data
   '工具分类筛选使用 registry 提供的分类')
 assert(toolsWxml.includes('aria-label="打开{{item.title}}，{{item.subtitle}}"'),
   '工具卡路由保留标题和用途的辅助信息')
+assert(toolsWxml.includes('<view wx:else class="home-tool-title-line">{{item.title}}</view>')
+  && !toolsWxml.includes('projectWiring'),
+  '工具卡标题使用普通单行标题模板')
 const toolsPageInstance = instantiate(toolsDefinition)
 const toolsSetDataPatches = []
 toolsPageInstance.setData = function setToolData(patch, callback) {
@@ -101,8 +105,6 @@ try {
   })
   assert(Buffer.byteLength(JSON.stringify(toolsSetDataPatches[0].tools))
     < Buffer.byteLength(JSON.stringify(getTools('全部'))), '工具卡投影应减少 setData 的目录字节')
-  assert.strictEqual(toolsPageInstance.data.tools.find(({ id }) => id === 'projectWiring').icon,
-    '/assets/home/module-project-wiring-catalog.png')
   toolsSetDataPatches.length = 0
   toolsPageInstance.onShow()
   assert.strictEqual(toolsSetDataPatches.length, 0, '从工具返回且目录未变化时不重复提交工具卡数组')
@@ -123,16 +125,23 @@ try {
   toolsPageInstance.onShow()
   assert.strictEqual(toolsSetDataPatches.length, 1, '重新启用隐藏工具后返回会提交恢复后的目录')
   assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), getTools('全部').map(({ id }) => id))
+  toolStorage.set(TOOL_VISIBILITY_KEY, { version: 1, hiddenToolIds: ['productLibrary'] })
+  toolsPageInstance.onShow()
+  assert(!toolsPageInstance.data.tools.some(({ id }) => id === 'productLibrary'), '隐藏产品资料库时不强制显示')
+  assert.strictEqual(toolsPageInstance.data.tools.at(-1).id, 'controlProtocol', '隐藏产品资料库后最后一个可见普通工具保持原序')
+  toolStorage.delete(TOOL_VISIBILITY_KEY)
+  toolsPageInstance.onShow()
+  assert.strictEqual(toolsPageInstance.data.tools.at(-1).id, 'productLibrary', '重新启用产品资料库后恢复到全部工具末位')
   toolsSetDataPatches.length = 0
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '布线' } } })
   assert.strictEqual(toolsSetDataPatches.length, 1, '切换分类应在一个 setData 中更新分类和工具卡')
   assert.deepStrictEqual(Object.keys(toolsSetDataPatches[0]).sort(), ['activeCategory', 'tools', 'visibilityError'])
-  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), ['audioWiring', 'projectWiring', 'cable'],
-    '布线筛选仍展示接线助手、通道与线缆、线材选型')
+  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), ['audioWiring', 'cable'],
+    '布线分类保留接线助手和线材选型顺序')
   toolsSetDataPatches.length = 0
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '未知分类' } } })
   assert.strictEqual(toolsSetDataPatches.length, 0, '未知分类不能触发 setData')
-  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), ['audioWiring', 'projectWiring', 'cable'],
+  assert.deepStrictEqual(toolsPageInstance.data.tools.map(({ id }) => id), ['audioWiring', 'cable'],
     '未知分类不会清空上次有效的工具列表')
   toolsPageInstance.onCategoryTap({ currentTarget: { dataset: { category: '布线' } } })
   assert.strictEqual(toolsSetDataPatches.length, 0, '重复选择当前分类不能触发无效 setData')
@@ -188,12 +197,16 @@ try {
 let workspace = null
 let lastWorkspaceOptions = null
 let projectCreateModalCount = 0
+let projectCreateModal = null
+let projectCreateResult = null
+const projectCreateCalls = []
 const routes = []
 let activeProjectChanges = 0
 const recordsApi = {
   MODULES: { limiter: { label: '限幅器', trustLabel: '核验完成', theme: 'blue' } },
   getModuleMetadata: (key) => recordsApi.MODULES[key],
   getWorkspaceSnapshot: (options) => { lastWorkspaceOptions = options; return workspace },
+  createProject(name) { projectCreateCalls.push(name); return projectCreateResult },
   setActiveProject() { activeProjectChanges += 1; return true },
 }
 const projectsDefinition = loadPage('pages/projects/projects.js', {
@@ -207,7 +220,7 @@ const projectsDefinition = loadPage('pages/projects/projects.js', {
 const previousWx = global.wx
 global.wx = {
   navigateTo: ({ url }) => routes.push(url),
-  showModal: () => { projectCreateModalCount += 1 },
+  showModal: (options) => { projectCreateModalCount += 1; projectCreateModal = options },
   showToast() {},
 }
 try {
@@ -215,10 +228,6 @@ try {
     id: 'project / 42',
     name: '社区剧场',
     updatedAt: 100,
-    wiringSchedule: {
-      revision: 4,
-      lines: [{ id: 'line-1' }, { id: 'line-2' }, { id: 'line-3' }],
-    },
   }
   const favorite = {
     id: 'favorite-1', updatedAt: 99, favorite: true, module: 'limiter',
@@ -230,9 +239,8 @@ try {
   assert.deepStrictEqual(page.data.tabs, ['项目', '收藏'])
   assert.strictEqual(page.data.tabIndex, 0)
   assert.strictEqual(page.data.projects.length, 1)
-  assert.strictEqual(page.data.projects[0].wiringCount, 3)
-  assert.strictEqual(Object.hasOwn(page.data.projects[0], 'wiringSchedule'), false,
-    '项目卡视图只接收线路数，不携带完整 schedule')
+  assert.strictEqual(Object.hasOwn(page.data.projects[0], 'wiringCount'), false,
+    '项目卡不再呈现项目布线统计')
   assert.strictEqual(Object.hasOwn(page.data, 'activeProject'), false, '项目列表不绑定历史当前项目状态')
   assert.strictEqual(page.data.favorites[0].id, favorite.id, '收藏视图数据保留，首屏由项目标签展示现场项目')
 
@@ -263,6 +271,68 @@ try {
   assert.strictEqual(page.data.workspaceError, '', '同一快照重读成功也清除错误横幅')
   assert.strictEqual(page.data.projects[0].id, project.id)
 
+  const createPage = instantiate(projectsDefinition)
+  createPage.onShow()
+  createPage.onSearchInput({ detail: { value: '剧场' } })
+  createPage.onProjectFilterTap({ currentTarget: { dataset: { key: 'calculation' } } })
+  createPage.createProject()
+  assert(createPage.data.createProjectVisible)
+  assert(!createPage.data.projectNameReady)
+  createPage.onProjectNameInput({ detail: { value: '   ' } })
+  createPage.submitCreateProject()
+  assert(!createPage.data.projectNameReady && projectCreateCalls.length === 0, '空白名称不能写入')
+  createPage.cancelCreateProject()
+  assert(!createPage.data.createProjectVisible)
+  assert.strictEqual(createPage.data.searchText, '剧场', '取消保留搜索')
+  assert.strictEqual(createPage.data.projectFilter, 'calculation', '取消保留筛选')
+
+  createPage.createProject()
+  createPage.onProjectNameInput({ detail: { value: ' 社区剧场 ' } })
+  createPage.submitCreateProject()
+  assert.strictEqual(projectCreateModal.title, '已有同名项目')
+  projectCreateModal.success({ confirm: false })
+  assert(createPage.data.createProjectVisible && createPage.data.projectNameDraft === ' 社区剧场 ')
+  assert.strictEqual(projectCreateCalls.length, 0, '同名项目不重复写入')
+  createPage.submitCreateProject()
+  projectCreateModal.success({ confirm: true })
+  assert(!createPage.data.createProjectVisible)
+  assert.strictEqual(routes.at(-1), '/pages/records/project?id=project%20%2F%2042')
+
+  createPage.createProject()
+  createPage.onProjectNameInput({ detail: { value: '新会议室' } })
+  createPage.submitCreateProject()
+  assert(createPage.data.createProjectVisible && createPage.data.projectCreateError)
+  assert.strictEqual(createPage.data.projectNameDraft, '新会议室', '写入失败保留草稿')
+  projectCreateResult = { id: 'new', name: '新会议室' }
+  createPage.submitCreateProject()
+  assert.deepStrictEqual(projectCreateCalls, ['新会议室', '新会议室'])
+  assert(!createPage.data.createProjectVisible && createPage.data.searchText === '' && createPage.data.projectFilter === 'all')
+
+  const thirty = '甲'.repeat(30)
+  workspace = { ...workspace, projects: [...workspace.projects, { id: 'long', name: thirty, updatedAt: 101 }] }
+  createPage.createProject()
+  const rawLongName = '  ' + thirty + '多余  '
+  createPage.onProjectNameInput({ detail: { value: rawLongName } })
+  assert.strictEqual(createPage.data.projectNameLength, 32, '计数忽略首尾空白')
+  createPage.submitCreateProject()
+  assert.strictEqual(projectCreateModal.title, '已有同名项目', '查重使用去空白后前 30 字')
+  projectCreateModal.success({ confirm: false })
+  assert.strictEqual(createPage.data.projectNameDraft, rawLongName, '返回改名保留完整原草稿')
+  createPage.onProjectNameInput({ detail: { value: '  ' + '乙'.repeat(30) + '  ' } })
+  assert.strictEqual(createPage.data.projectNameLength, 30)
+  createPage.submitCreateProject()
+  assert.strictEqual(projectCreateCalls.at(-1), '  ' + '乙'.repeat(30) + '  ', '原始输入交由存储 API 去空白并限长')
+  createPage.createProject()
+  const spacedName = '丙'.repeat(29) + ' 后续'
+  createPage.onProjectNameInput({ detail: { value: spacedName } })
+  createPage.submitCreateProject()
+  assert.strictEqual(projectCreateCalls.at(-1), spacedName, '截断位置为空格时仍交给 API 处理原始输入')
+  workspace = { ...workspace, projects: [project] }
+  createPage.createProject()
+  createPage.onProjectNameInput({ detail: { value: '未完成' } })
+  createPage.onHide()
+  assert(!createPage.data.createProjectVisible && !createPage.data.projectNameDraft, '隐藏页面关闭创建面板')
+
   workspace = { ok: true, projects: [], records: [favorite], favorites: [favorite], recoveryEntries: [], activeProject: null }
   const emptyPage = instantiate(projectsDefinition)
   emptyPage.onShow()
@@ -280,31 +350,61 @@ try {
 
 const projectsWxml = fs.readFileSync(path.join(root, 'pages/projects/projects.wxml'), 'utf8')
 const projectsWxss = fs.readFileSync(path.join(root, 'pages/projects/projects.wxss'), 'utf8')
-assert(projectsWxml.includes('class="home-panel project-list-card"') && projectsWxml.includes('bindtap="openProject"'))
-assert(projectsWxml.includes('{{item.contentText}}') && projectsWxml.includes('线路'))
+const projectsWxssCompact = projectsWxss.replace(/\s+/g, '')
+assert(projectsWxml.includes('class="project-card-list"') && projectsWxml.includes('class="project-list-card list-swipe-content"')
+  && /data-list="projects" data-id="\{\{item.id\}\}" data-index="\{\{index\}\}" catchtap="openProject" bindtouchstart="onListSwipeStart" bindtouchmove="onListSwipeMove" bindtouchend="onListSwipeEnd" bindtouchcancel="onListSwipeCancel"/.test(projectsWxml)
+  && /class="list-swipe-delete"[^>]*catchtap="confirmRemoveProject"/.test(projectsWxml))
+assert(projectsWxml.includes('{{item.contentText}}') && !projectsWxml.includes('wiringCount')
+  && !projectsWxml.includes('wiringSchedule'))
 assert(projectsWxml.includes('项目') && projectsWxml.includes('收藏'))
+assert(projectsWxml.includes('class="project-search-wrap"') && projectsWxml.includes('class="project-filter-button')
+  && projectsWxml.includes('class="project-filter-popover"') && projectsWxml.includes('class="project-filter-option'))
+assert(projectsWxml.includes('wx:for="{{item.nameParts}}"') && projectsWxml.includes('wx:for="{{item.venueParts}}"')
+  && projectsWxml.includes('project-search-match') && projectsWxml.includes('{{item.displayTimeText}}'))
 assert(!projectsWxml.includes('project-open-hint'))
 assert(!projectsWxml.includes('project-current-badge') && !projectsWxml.includes('size="mini"'),
   '项目入口没有当前项目徽标，恢复/新建按钮不受 mini 原生尺寸样式影响')
-assert(projectsWxss.includes('.project-header .project-header-actions button.project-recovery-button')
-  && projectsWxss.includes('height:44px;min-height:44px;max-height:44px;')
-  && projectsWxss.includes('padding:0 14px;align-items:center;justify-content:center;')
-  && projectsWxss.includes('line-height:44px;'), '恢复/新建按钮覆盖原生行高并四向居中')
-assert(projectsWxss.includes('.project-tab{') && projectsWxss.includes('min-height:44px;flex:1;'))
+const projectHeaderButtonDeclarations = projectsWxss.match(/\.project-header-actions\s+\.project-recovery-button\{([^}]*)\}/)?.[1].replace(/\s+/g, '').split(';')
+const projectCreateButtonDeclarations = projectsWxss.match(/\.projects-content\s+\.project-create-button\{([^}]*)\}/)?.[1].replace(/\s+/g, '').split(';')
+assert(projectHeaderButtonDeclarations && ['width:44px', 'height:44px', 'min-width:44px', 'min-height:44px', 'margin:0']
+  .every((declaration) => projectHeaderButtonDeclarations.includes(declaration))
+  && projectCreateButtonDeclarations && ['position:fixed', 'width:52px', 'height:52px', 'min-height:52px', 'margin:0']
+    .every((declaration) => projectCreateButtonDeclarations.includes(declaration)),
+  '回收站保留 44px 触区，新建按钮固定在项目页右下')
+assert(projectsWxml.includes('class="project-add-icon"') && !projectsWxml.includes('project-empty-create')
+  && projectsWxssCompact.includes('.project-add-icon::before,.project-add-icon::after{'),
+  '空项目和正常列表共用圆形加号新建入口')
+assert(projectsWxss.includes('.project-tabs .project-tab{') && projectsWxss.includes('min-height:44px;flex:none;')
+  && projectsWxss.includes('.project-tabs .project-tab-active{') && projectsWxss.includes('font-size:28px;font-weight:700;'))
+const projectCardGroupCss = projectsWxssCompact.match(/\.project-card-list\{([^}]*)\}/)?.[1] || ''
+const projectListRowCss = projectsWxssCompact.match(/\.projects-content\.project-list-card\{([^}]*)\}/)?.[1] || ''
+const projectListSeparatorCss = projectsWxssCompact.match(/\.project-list-item\+\.project-list-item::before,\.favorite-list-item\+\.favorite-list-item::before\{([^}]*)\}/)?.[1] || ''
+assert(/border-radius:17px/.test(projectCardGroupCss) && /background:var\(--theme-surface\)/.test(projectCardGroupCss)
+  && /min-height:76px/.test(projectListRowCss) && /border:0/.test(projectListRowCss)
+  && /height:1rpx/.test(projectListSeparatorCss) && /background:var\(--theme-divider\)/.test(projectListSeparatorCss)
+  && /\.list-swipe-content\{[^}]*touch-action:pan-y/.test(projectsWxssCompact),
+  '项目卡片应合并为圆角列表组，单行保留44px以上触区与内缩主题分隔线')
 
 const projectDetailWxml = fs.readFileSync(path.join(root, 'pages/records/project.wxml'), 'utf8')
-assert(projectDetailWxml.includes('<view class="interior-section-title">通道与线缆</view>'))
-assert(projectDetailWxml.includes('data-id="{{item.id}}" bindtap="openProjectWiring"')
-  && projectDetailWxml.includes('data-swipe-type="line"')
-  && projectDetailWxml.includes('catchtap="onProjectSwipeDelete"'))
-assert(projectDetailWxml.includes('{{item.endpointSummary}}') && projectDetailWxml.includes('{{item.materialSummary}}'),
-  '项目线路卡显示真实端点和材料信息，并整卡打开布线工作区')
+assert(projectDetailWxml.includes('wx:for="{{projectViewFilters}}"')
+  && projectDetailWxml.includes('data-key="{{item.key}}" bindtap="onProjectViewFilterTap"'),
+  '项目详情筛选通过控制器提供的三类筛选项渲染')
+assert(!projectDetailWxml.includes('wiring') && !projectDetailWxml.includes('线路')
+  && !projectDetailWxml.includes('openProjectWiring'),
+  '项目详情模板不再包含布线内容或导航')
+assert(projectDetailWxml.includes('暂无计算记录或灯位方案')
+  && projectDetailWxml.includes('保存到本项目的计算结果和灯位方案会显示在这里。'),
+  '空项目仍显示明确说明，并指引保存计算结果或灯位方案')
+assert(!projectDetailWxml.includes('添加项目模块') && !projectDetailWxml.includes('添加模块</button>')
+  && !projectDetailWxml.includes('openAddProjectModule'),
+  '项目详情不恢复通用添加内容按钮')
 
 let detailWorkspace = { ok: true, projects: [], records: [], activeProject: null }
 const detailSnapshotOptions = []
 const detailEffects = { activate: 0, draft: 0, recordEditor: 0, delete: 0, update: 0, actionSheet: 0, modal: 0, navigate: 0, navigateBack: 0 }
 const detailUrls = []
 const detailActionSheets = []
+let detailLightingState = { ok: true, scheme: { fixtures: [] }, revision: 1 }
 const detailProject = { id: 'detail-project', name: '详情存储测试', createdAt: 1, updatedAt: 2 }
 const detailRecord = {
   id: 'detail-record', module: 'limiter', projectIds: [detailProject.id], updatedAt: 2,
@@ -318,7 +418,6 @@ const detailRecordsApi = {
   getModuleMetadata: (key) => detailRecordsApi.MODULES[key],
   getWorkspaceSnapshot(options) { detailSnapshotOptions.push(options); return detailWorkspace },
   getProjectRecordView: require('../utils/records').getProjectRecordView,
-  getStorageHealth: () => ({ warning: false, text: '本地保存', percent: 1 }),
   deleteProject() { detailEffects.delete += 1; return true },
   setActiveProject() { detailEffects.activate += 1; return true },
   updateProject() { detailEffects.update += 1; return true },
@@ -338,11 +437,10 @@ try {
     '../../utils/haptics': { vibrate() {} },
     '../../utils/records': detailRecordsApi,
     '../../utils/result-record-context': {
-      openProjectDraft() { detailEffects.draft += 1; return 'draft-session' },
       openRecordEditor() { detailEffects.recordEditor += 1; return true },
     },
     '../common/lighting-workspace': {
-      readLightingWorkspace: () => ({ ok: true, scheme: { fixtures: [] }, revision: 1 }),
+      readLightingWorkspace: () => detailLightingState,
       calculateScheme: () => ({ ok: true, valid: true, result: { fixtures: [] } }),
     },
   })
@@ -351,46 +449,49 @@ try {
   detailPage.onLoad({ id: detailProject.id })
   assert.strictEqual(detailSnapshotOptions.at(-1).forceRefresh, true, '详情初次进入绕过本地快照缓存')
   detailPage.onShow()
+  assert.strictEqual(detailPage.openProjectModule, undefined, '详情页没有不可达的项目计算菜单')
+  assert.strictEqual(detailPage.openProjectCalculatorPicker, undefined, '详情页没有不可达的计算选择器')
+  assert.strictEqual(Object.hasOwn(detailPage.data, 'moduleOptions'), false)
+  assert.strictEqual(Object.hasOwn(detailPage.data, 'storageHealth'), false)
   assert.strictEqual(detailPage.data.project.id, detailProject.id)
-  detailPage.openProjectWiring()
-  assert.strictEqual(detailUrls.at(-1), '/pages/project-wiring/index?id=detail-project',
-    '项目详情线路入口沿用稳定项目 ID，并明确进入对应线路工作区')
-  assert.strictEqual(detailEffects.activate, 0, '打开项目线路不会写入历史项目状态')
+  assert.deepStrictEqual(detailPage.data.projectViewFilters.map(({ key }) => key), ['all', 'calculations', 'lighting'])
+  detailPage.onProjectViewFilterTap({ currentTarget: { dataset: { key: 'lighting' } } })
+  assert.strictEqual(detailPage.data.showCalculations, false, '灯位筛选隐藏计算记录')
+  assert.strictEqual(detailPage.data.showLighting, false, '无灯位项目在灯位筛选下保留清晰空态')
+  assert.strictEqual(detailPage.data.projectTypeEmpty, true, '空灯位分类显示类型空态')
+  detailPage.onProjectViewFilterTap({ currentTarget: { dataset: { key: 'all' } } })
+  detailPage.onProjectSearchInput({ detail: { value: 'no-match' } })
+  assert.strictEqual(detailPage.data.projectSearchEmpty, true, '搜索无结果保留通用搜索空状态')
+  detailPage.clearProjectSearch()
+  assert.strictEqual(detailEffects.activate, 0, '打开项目记录和报告不会更改历史项目状态')
   detailPage.openManagementMenu()
-  assert(!detailActionSheets.at(-1).itemList.includes('设为当前项目'), '项目菜单不提供设为当前项目功能')
+  assert.deepStrictEqual(detailActionSheets.at(-1).itemList, ['重命名', '编辑项目资料', '删除项目'],
+    '项目菜单继续提供管理项目资料和删除操作')
   detailPage.openProjectReport()
   assert.strictEqual(detailUrls.at(-1), '/pages/records/report?id=detail-project',
     '项目报告入口使用稳定项目 ID 的正式报告路由')
-  detailPage.openAddProjectModule()
-  assert.deepStrictEqual(detailActionSheets.at(-1).itemList, ['计算记录', '通道与线缆', '灯位方案'],
-    '单一添加内容菜单保留计算、线路和灯位三个入口')
-  detailActionSheets.at(-1).success({ tapIndex: 1 })
-  assert.strictEqual(detailUrls.at(-1), '/pages/project-wiring/index?id=detail-project',
-    '项目添加菜单的线路入口保持项目上下文')
   const navigationsBeforeStorageFailure = detailEffects.navigate
   detailWorkspace = { ok: false, error: '本地读取失败', projects: [detailProject], records: [detailRecord], activeProject: detailProject }
   detailPage.onShow()
   assert.strictEqual(detailSnapshotOptions.at(-1).forceRefresh, true, '返回详情页时重新验证本地存储')
   assert.strictEqual(detailPage.data.project.id, detailProject.id, '读取失败保留上次成功项目')
-  assert.strictEqual(detailPage.data.records.length, 1, '读取失败保留上次成功记录')
+  assert.strictEqual(detailPage.data.recordGroups.reduce((total, group) => total + group.records.length, 0), 1,
+    '读取失败保留上次成功记录组')
   assert.strictEqual(detailPage.data.workspaceError, '本地读取失败')
   detailPage.openProjectReport()
   assert.strictEqual(detailEffects.navigate, navigationsBeforeStorageFailure,
     '本地读取失败时正式项目 PDF 报告入口不会导航')
 
   detailPage.startEditProject()
-  detailPage.openProjectModule({ currentTarget: { dataset: { module: 'limiter' } } })
-  detailPage.openProjectWiring()
   detailPage.openProjectLighting()
   detailPage.openProjectReport()
   detailPage.openManagementMenu()
-  detailPage.openAddProjectModule()
   detailPage.confirmDeleteProject()
   detailPage.saveProjectDetails()
   detailPage.onProjectItemTap({ currentTarget: { dataset: { id: detailRecord.id } } })
   assert.deepStrictEqual(detailEffects, {
-    activate: 0, draft: 0, recordEditor: 0, delete: 0, update: 0, actionSheet: 2, modal: 0,
-    navigate: 3, navigateBack: 0,
+    activate: 0, draft: 0, recordEditor: 0, delete: 0, update: 0, actionSheet: 1, modal: 0,
+    navigate: navigationsBeforeStorageFailure, navigateBack: 0,
   }, '读取失败期间阻止项目资料写入、删除、弹层、记录编辑和导航')
 
   detailWorkspace = { ok: true, projects: [detailProject], records: [detailRecord], activeProject: detailProject }
@@ -416,6 +517,27 @@ try {
   erroredMissingPage.retryWorkspace()
   assert.strictEqual(erroredMissingPage.data.missing, true)
   assert.strictEqual(erroredMissingPage.data.workspaceError, '', '已知缺失项目重试后清除错误')
+
+  const emptyProject = { id: 'empty-project', name: '空内容项目', createdAt: 3, updatedAt: 4 }
+  detailWorkspace = { ok: true, projects: [emptyProject], records: [], activeProject: null }
+  const emptyProjectPage = instantiate(detailDefinition)
+  emptyProjectPage.onLoad({ id: emptyProject.id })
+  assert.strictEqual(emptyProjectPage.data.missing, false, '没有计算和灯位内容的项目仍正常打开')
+  assert.strictEqual(emptyProjectPage.data.project.id, emptyProject.id, '空项目仍保留项目详情')
+  assert.strictEqual(emptyProjectPage.data.project.recordCount, 0)
+  assert.strictEqual(emptyProjectPage.data.projectTypeEmpty, true, '空项目显示正常内容空态')
+  assert.strictEqual(emptyProjectPage.data.projectSearchEmpty, false, '空项目不显示搜索无结果状态')
+  assert(projectDetailWxml.includes('暂无计算记录或灯位方案'), '正常空项目显示明确的空内容说明')
+
+  detailLightingState = { ok: false, error: '灯位读取失败' }
+  const unreadableProject = { id: 'unreadable-project', name: '灯位读取失败项目', createdAt: 5, updatedAt: 6 }
+  detailWorkspace = { ok: true, projects: [unreadableProject], records: [], activeProject: null }
+  const unreadableProjectPage = instantiate(detailDefinition)
+  unreadableProjectPage.onLoad({ id: unreadableProject.id })
+  assert.strictEqual(unreadableProjectPage.data.project.lightingSummaryError, '灯位读取失败')
+  assert.strictEqual(unreadableProjectPage.data.showLighting, true, '灯位读取异常保留错误区域')
+  assert.strictEqual(unreadableProjectPage.data.projectTypeEmpty, false,
+    '灯位读取异常不得显示成没有灯位数据的正常空项目')
 } finally {
   if (previousDetailWx === undefined) delete global.wx
   else global.wx = previousDetailWx
@@ -532,17 +654,10 @@ function runProjectDetailSwipeDeletionRegression() {
   let throwModalNext = false
   let actualRecords
   const clone = (value) => value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value
-  const line = (id, code, overrides = {}) => ({
-    id, code, purpose: 'program audio', fromDevice: 'Console', fromPort: 'MAIN L',
-    toDevice: 'Speaker', toPort: 'IN 1', buildType: 'bulk', cableType: 'balanced',
-    spec: '2-core shielded', connectorA: 'xlrFemale', connectorB: 'xlrMale',
-    lengthText: '8', status: 'pending', notes: '', ...overrides,
-  })
-  const project = (id, name, wiringSchedule) => ({
+  const project = (id, name) => ({
     id, name, venueName: `${name} venue`, engineer: 'Engineer', projectDate: '2026-10-20',
     notes: `${name} notes`, roomLengthText: '12', roomWidthText: '8', roomHeightText: '4',
     standardClassKey: 'conference', gradeKey: 'II', createdAt: 100, updatedAt: 200,
-    ...(wiringSchedule ? { wiringSchedule: clone(wiringSchedule) } : {}),
   })
   const sharedRecord = {
     id: 'shared-record', module: 'limiter', title: 'Canonical title', summary: 'Shared calculation',
@@ -564,24 +679,11 @@ function runProjectDetailSwipeDeletionRegression() {
     resultText: 'Favorite output', preferences: { model: 'favorite' }, favorite: true, archived: false,
     projectIds: [], createdAt: 50, updatedAt: 60, signature: '["limiter",{"model":"favorite"}]',
   }
-  const scheduleA = {
-    version: 1, revision: 7, nextNumber: 5,
-    devices: [{ id: 'device-a', type: 'mixer', name: 'Console' }],
-    lines: [
-      line('line-target', 'A001', { fromDeviceId: 'device-a' }),
-      line('line-other', 'A002', { toDeviceId: 'device-a', notes: 'preserve' }),
-    ],
-  }
-  const scheduleB = {
-    version: 1, revision: 3, nextNumber: 2,
-    devices: [{ id: 'device-b', type: 'speaker', name: 'Other room speaker' }],
-    lines: [line('line-project-b', 'B001', { toDeviceId: 'device-b' })],
-  }
   function resetStorage() {
     storage.clear()
     storage.set(storageKeys.projects, [
-      project('project-a', 'Project A', scheduleA),
-      project('project-b', 'Project B', scheduleB),
+      project('project-a', 'Project A'),
+      project('project-b', 'Project B'),
     ])
     storage.set(storageKeys.records, [clone(otherRecord), clone(sharedRecord)])
     storage.set(storageKeys.favorites, [clone(favorite)])
@@ -714,36 +816,8 @@ function runProjectDetailSwipeDeletionRegression() {
     assertDeleteWaitsForSwipeEnd(createPage(), 'record', 'shared-record', (currentPage) => (
       currentPage.data.recordGroups.flatMap((group) => group.records).find((record) => record.id === 'shared-record')
     ))
-    assertDeleteWaitsForSwipeEnd(createPage(), 'line', 'line-target', (currentPage) => (
-      currentPage.data.wiringLines.find((item) => item.id === 'line-target')
-    ))
 
     let page = createPage()
-    page.onProjectViewFilterTap({ currentTarget: { dataset: { key: 'wiring' } } })
-    const firstLine = rowEvent('line', 'line-target')
-    swipeOpen(page, 'line', 'line-target')
-    page.toggleWiringGroup(firstLine)
-    assert.strictEqual(page._projectOpenSwipe, null, '折叠前关闭左滑操作')
-    assert.strictEqual(page.data.collapsedWiring['line-target'], true)
-    page.toggleWiringPending()
-    assert.deepStrictEqual(page.data.collapsedWiring, {}, '筛选后展开匹配的线路')
-    assert.strictEqual(page.data.wiringPendingOnly, true)
-    page.onProjectSearchInput({ detail: { value: 'A002' } })
-    assert.deepStrictEqual(page.data.wiringLines.map((item) => item.id), ['line-other'])
-    page.openProjectWiring(rowEvent('line', 'line-other'))
-    assert.strictEqual(navigated.at(-1), '/pages/project-wiring/index?id=project-a&lineId=line-other')
-    page.onHide()
-    page.onShow()
-    assert.strictEqual(page.data.projectSearchText, 'A002')
-    assert.strictEqual(page.data.wiringPendingOnly, true, '从布线返回保留筛选条件')
-    page.toggleWiringPending()
-    assert.strictEqual(page.data.wiringPendingOnly, false)
-    assert.strictEqual(page.data.wiringLines.length, 1, '取消筛选仍保留搜索条件')
-    page.clearProjectSearch()
-    assert.strictEqual(page.data.wiringLines.length, 2)
-    assert.strictEqual(writeAttempts.length, 0, '折叠、筛选、跳转不写入项目存储')
-
-    page = createPage()
     assert.strictEqual(page.rawRecords.find((record) => record.id === 'shared-record').title, 'A-side result',
       '详情页展示本项目的投影标题')
     assert.strictEqual(page.rawRecords.find((record) => record.id === 'shared-record').projectNote, 'A-side note')
@@ -984,57 +1058,24 @@ function runProjectDetailSwipeDeletionRegression() {
     readFailureKey = ''
     page.retryWorkspace()
 
-    page = createPage()
-    page.onProjectViewFilterTap({ currentTarget: { dataset: { key: 'wiring' } } })
-    assert.strictEqual(page.data.wiringLines.length, 2)
-    const otherProjectBefore = clone(storage.get(storageKeys.projects).find((item) => item.id === 'project-b'))
-    const deviceIdsBefore = storage.get(storageKeys.projects).find((item) => item.id === 'project-a')
-      .wiringSchedule.devices.map((device) => device.id)
-    swipeOpen(page, 'line', 'line-target')
-    modal = tapDelete(page, 'line', 'line-target')
-    assert.strictEqual(modal.title, '删除该线路？')
-    assert(modal.content.includes('仅删除') && modal.content.includes('设备和其他线路保留'))
-    modal.success({ confirm: false })
-    assert.deepStrictEqual(writeAttempts, [], '取消线路删除零写入')
-    const scheduleBeforeLineWriteFailure = clone(storage.get(storageKeys.projects).find((item) => item.id === 'project-a').wiringSchedule)
-    modal = tapDelete(page, 'line', 'line-target')
-    writeFailureKey = storageKeys.projects
-    modal.success({ confirm: true })
-    writeFailureKey = ''
-    assert.deepStrictEqual(storage.get(storageKeys.projects).find((item) => item.id === 'project-a').wiringSchedule,
-      scheduleBeforeLineWriteFailure, '线路存储写入失败必须保留完整原线路表')
-    assert(page.data.wiringLines.some((item) => item.id === 'line-target'), '线路写入失败后仍显示原线路并可重试')
-    swipeOpen(page, 'line', 'line-target')
-    modal = tapDelete(page, 'line', 'line-target')
-    modal.success({ confirm: true })
-    const projectAAfterLineDelete = storage.get(storageKeys.projects).find((item) => item.id === 'project-a')
-    assert.deepStrictEqual(projectAAfterLineDelete.wiringSchedule.lines.map((item) => item.id), ['line-other'],
-      '只删除当前线路稳定 ID')
-    assert.deepStrictEqual(projectAAfterLineDelete.wiringSchedule.devices.map((device) => device.id), deviceIdsBefore,
-      '删除线路不连带删除设备')
-    assert.strictEqual(projectAAfterLineDelete.wiringSchedule.revision, 8, '线路删除使用确认时捕获的线路版本')
-    assert.deepStrictEqual(storage.get(storageKeys.projects).find((item) => item.id === 'project-b'), otherProjectBefore,
-      '线路删除只写当前项目')
-    assert.deepStrictEqual(page.data.wiringLines.map((item) => item.id), ['line-other'], '线路删除后刷新项目内容行')
     const projectWxml = fs.readFileSync(path.join(root, 'pages/records/project.wxml'), 'utf8')
     const projectWxss = fs.readFileSync(path.join(root, 'pages/records/project.wxss'), 'utf8')
     const projectJs = fs.readFileSync(path.join(root, 'pages/records/project.js'), 'utf8')
     assert(projectWxml.includes('data-id="{{record.id}}" bindtap="onProjectItemTap"')
-      && projectWxml.includes('data-id="{{item.id}}" bindtap="openProjectWiring"'),
-    '左滑入口不替换计算记录和线路的原有点击导航')
+      && !projectWxml.includes('openProjectWiring'),
+    '计算记录保留稳定 ID 点击导航，项目详情不再保留布线导航')
     const swipeActions = Array.from(projectWxml.matchAll(/<view\b(?=[^>]*class="interior-swipe-delete")(?=[^>]*aria-role="button")[^>]*>([\s\S]*?)<\/view>/g))
     const swipeLabels = swipeActions.map((action) => action[1].match(/<text class="interior-swipe-label">([^<]+)<\/text>/)?.[1] || null)
-    assert.deepStrictEqual(swipeLabels, ['移除', '删除'],
-      '项目详情只为计算记录和线路保留显式左滑操作文字')
+    assert.deepStrictEqual(swipeLabels, ['移除'],
+      '项目详情仅为计算记录保留显式左滑操作文字')
     assert(!/<button\b[^>]*class="interior-swipe-delete"/.test(projectWxml)
-      && swipeActions.length === 2
+      && swipeActions.length === 1
       && swipeActions[0][0].includes('data-swipe-type="record" data-swipe-id="{{record.id}}" catchtap="onProjectSwipeDelete"')
-      && swipeActions[1][0].includes('data-swipe-type="line" data-swipe-id="{{item.id}}" catchtap="onProjectSwipeDelete"')
       && !projectWxml.includes('data-swipe-type="lighting"'),
-    '记录和线路左滑操作继续绑定稳定 ID，灯位摘要不暴露逐台左滑操作')
+    '计算记录左滑操作绑定稳定 ID，灯位摘要不暴露逐台左滑操作')
     assert(projectWxml.includes('wx:if="{{record.swipeOpen || (record.swipeDragging && record.swipeOffset < 0)}}"')
-      && (projectWxml.match(/wx:if="\{\{item\.swipeOpen \|\| \(item\.swipeDragging && item\.swipeOffset < 0\)\}\}"/g) || []).length === 1,
-    '记录和线路左滑操作在负向拖动时即显示，回滑到零位后隐藏')
+      && !projectWxml.includes('item.swipeOpen'),
+    '计算记录左滑操作在负向拖动时显示，回滑到零位后隐藏')
     const swipeRule = projectWxss.match(/\.interior-swipe-delete\{([^}]+)\}/)
     const swipeRowRule = projectWxss.match(/\.interior-swipe-row\{([^}]+)\}/)
     const rowRule = projectWxss.match(/\.interior-item\{([^}]+)\}/)
@@ -1067,408 +1108,129 @@ function runProjectDetailSwipeDeletionRegression() {
   }
 }
 
-function runProjectDetailLightingSwipeRegression() {
-  const storageKeys = {
-    records: 'audioTool.records.v1',
+function runProjectDetailLightingSummaryRegression() {
+  const keys = {
+    schema: 'audioTool.storageSchemaVersion',
     projects: 'audioTool.projects.v1',
+    records: 'audioTool.records.v1',
     favorites: 'audioTool.favorites.v1',
     recovery: 'audioTool.recovery.v1',
-    active: 'audioTool.activeProject.v1',
-    schema: 'audioTool.storageSchemaVersion',
   }
   const previousWx = global.wx
-  const recordsModulePath = require.resolve('../utils/records')
-  const lightingModulePath = require.resolve('../pages/common/lighting-workspace')
-  const previousRecordsModule = require.cache[recordsModulePath]
-  const previousLightingModule = require.cache[lightingModulePath]
-  const storage = new Map()
-  const writeAttempts = []
-  const modalRequests = []
-  const navigated = []
-  const toasts = []
-  let readFailureKey = ''
-  let writeFailureKey = ''
-  let throwModalNext = false
-  let actualRecords
-  let lightingWorkspace
-  const clone = (value) => value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value
-  const project = (id, name) => ({
-    id, name, venueName: `${name} venue`, engineer: 'Engineer', projectDate: '2026-10-20',
-    notes: `${name} notes`, roomLengthText: '12', roomWidthText: '8', roomHeightText: '4',
-    standardClassKey: 'conference', gradeKey: 'II', createdAt: 100, updatedAt: 200,
-  })
-  const fixtureFingerprint = (fixture) => JSON.stringify([
-    String(fixture.fixtureModel || ''),
-    Number(fixture.channelCount) || 0,
-    String(fixture.universeLabel || ''),
-    Number(fixture.startAddress) || 0,
-    Number(fixture.endAddress) || 0,
+  const recordsPath = require.resolve('../utils/records')
+  const lightingPath = require.resolve('../pages/common/lighting-workspace')
+  const previousRecords = require.cache[recordsPath]
+  const previousLighting = require.cache[lightingPath]
+  const storage = new Map([
+    [keys.schema, 4],
+    [keys.projects, []],
+    [keys.records, []],
+    [keys.favorites, []],
+    [keys.recovery, []],
   ])
-
-  function resetStorage() {
-    storage.clear()
-    storage.set(storageKeys.projects, [project('project-a', 'Project A'), project('project-b', 'Project B')])
-    storage.set(storageKeys.records, [])
-    storage.set(storageKeys.favorites, [])
-    storage.set(storageKeys.recovery, [])
-    storage.set(storageKeys.active, 'project-b')
-    storage.set(storageKeys.schema, 4)
-    writeAttempts.length = 0
-    modalRequests.length = 0
-    navigated.length = 0
-    toasts.length = 0
-    readFailureKey = ''
-    writeFailureKey = ''
-    throwModalNext = false
-  }
-
+  const navigated = []
+  const clone = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
   global.wx = {
-    getStorageSync(key) {
-      if (key === readFailureKey) throw new Error('simulated project lighting read failure')
-      return clone(storage.get(key))
-    },
-    setStorageSync(key, value) {
-      writeAttempts.push(key)
-      if (key === writeFailureKey) throw new Error('simulated project lighting write failure')
-      storage.set(key, clone(value))
-    },
-    removeStorageSync(key) { storage.delete(key) },
-    getStorageInfoSync() { return { currentSize: 10, limitSize: 1000 } },
+    getStorageSync: (key) => clone(storage.get(key)),
+    setStorageSync: (key, value) => storage.set(key, clone(value)),
+    removeStorageSync: (key) => storage.delete(key),
+    getStorageInfoSync: () => ({ currentSize: 1, limitSize: 1024 }),
     setNavigationBarTitle() {},
-    showToast(options) { toasts.push(options) },
-    navigateTo(options) { navigated.push(options.url) },
-    showModal(options) {
-      assert(Array.from(String(options.confirmText || '')).length <= 4, '原生确认按钮文案不得超过4字')
-      assert(Array.from(String(options.cancelText || '')).length <= 4, '原生取消按钮文案不得超过4字')
-      if (throwModalNext) {
-        throwModalNext = false
-        throw new Error('simulated synchronous native modal failure')
-      }
-      modalRequests.push(options)
-    },
+    showToast() {},
+    navigateTo: (options) => navigated.push(options.url),
   }
 
   try {
-    delete require.cache[recordsModulePath]
-    delete require.cache[lightingModulePath]
-    actualRecords = require('../utils/records')
-    lightingWorkspace = require('../pages/common/lighting-workspace')
+    delete require.cache[recordsPath]
+    delete require.cache[lightingPath]
+    const records = require('../utils/records')
+    const lighting = require('../pages/common/lighting-workspace')
+    const project = records.createProject('项目灯位摘要')
+    const initial = lighting.readLightingWorkspace(project.id)
+    assert.strictEqual(initial.ok, true, initial.error)
+    const { createGroup, buildPreferences } = require('../pages/dmx-address/group-input')
+    const group = createGroup(1, {
+      fixtureSource: 'library', fixtureModel: 'TL-SE3401', libraryChannelCount: 16,
+      channelCount: '16', fixtureCount: '2', targetUniverse: 'A',
+    })
+    const scheme = lighting.createLightingScheme(buildPreferences({
+      groups: [group], startAddressText: '1', allocationMode: 'manual',
+    }))
+    scheme.groupIds = ['fixture-a-group']
+    scheme.fixtureIdsByGroup = { 'fixture-a-group': ['fixture-a-target', 'fixture-a-other'] }
+    const calculation = lighting.calculateScheme(scheme)
+    assert(calculation.ok && calculation.valid, 'two-fixture project plan passes the real calculator')
+    calculation.scheme.layout = {
+      stageWidthText: '12',
+      stageDepthText: '8',
+      apronDirection: 'bottom',
+      internalRods: [{ id: 'fixture-a-rod-a', distance: 1 }, { id: 'fixture-a-rod-b', distance: 2 }],
+      frontRods: [],
+      positionsById: {
+        'fixture-a-target': { rodId: 'fixture-a-rod-a', t: 0.25 },
+        'fixture-a-other': { rodId: 'fixture-a-rod-b', t: 0.75 },
+      },
+    }
+    const saved = lighting.saveLightingScheme(project.id, calculation.scheme, initial.revision)
+    assert.strictEqual(saved.ok, true, saved.error)
+    const beforeNavigation = lighting.readLightingWorkspace(project.id)
+    const definition = loadPage('pages/records/project.js', {
+      '../../utils/performance': { printPerformanceSummary() {}, startMeasurement: () => () => null },
+      '../../utils/haptics': { vibrate() {} },
+      '../../utils/records': records,
+      '../../utils/result-record-context': { openRecordEditor() { return true } },
+      '../common/lighting-workspace': lighting,
+    })
+    const page = instantiate(definition)
+    page.onLoad({ id: project.id })
+    page.onShow()
 
-    function seedLighting(projectId, prefix) {
-      const initial = lightingWorkspace.readLightingWorkspace(projectId)
-      assert.strictEqual(initial.ok, true, `${projectId}灯位工作区应可初始化`)
-      const { createGroup, buildPreferences } = require('../pages/dmx-address/group-input')
-      const group = createGroup(1, {
-        fixtureSource: 'library', fixtureModel: 'TL-SE3401', libraryChannelCount: 16,
-        channelCount: '16', fixtureCount: '2', targetUniverse: 'A',
-      })
-      const scheme = lightingWorkspace.createLightingScheme(buildPreferences({
-        groups: [group], startAddressText: '1', allocationMode: 'manual',
-      }))
-      assert(scheme, `${projectId}有效灯位方案应可创建`)
-      scheme.groupIds = [`${prefix}-group`]
-      scheme.fixtureIdsByGroup = { [`${prefix}-group`]: [`${prefix}-target`, `${prefix}-other`] }
-      const calculated = lightingWorkspace.calculateScheme(scheme)
-      assert(calculated.ok && calculated.valid, `${projectId} fixture scheme should pass the real calculator`)
-      calculated.result.fixtures.forEach((fixture) => {
-        calculated.scheme.checksById[fixture.stableId] = { fingerprint: fixtureFingerprint(fixture) }
-      })
-      calculated.scheme.layout = {
-        stageWidthText: '12',
-        stageDepthText: '8',
-        apronDirection: 'bottom',
-        internalRods: [
-          { id: `${prefix}-rod-a`, distance: 1, note: 'preserve rod A' },
-          { id: `${prefix}-rod-b`, distance: 2, note: 'preserve rod B' },
-        ],
-        frontRods: [{ id: `${prefix}-front`, distance: 1 }],
-        positionsById: {
-          [`${prefix}-target`]: { rodId: `${prefix}-rod-a`, t: 0.25 },
-          [`${prefix}-other`]: { rodId: `${prefix}-rod-b`, t: 0.75 },
-        },
-        customLayoutField: `${prefix}-preserve-layout-field`,
-      }
-      calculated.scheme.legacySideLayout = { source: `${prefix}-preserve-legacy` }
-      const saved = lightingWorkspace.saveLightingScheme(projectId, calculated.scheme, initial.revision)
-      assert.strictEqual(saved.ok, true, `${projectId}灯位方案应通过真实workspace API保存`)
-      const latest = lightingWorkspace.readLightingWorkspace(projectId)
-      assert.strictEqual(latest.ok, true)
-      assert.deepStrictEqual(Object.keys(latest.scheme.checksById).sort(), [`${prefix}-other`, `${prefix}-target`].sort(),
-        '测试灯位方案须包含可守恒的双灯具核对')
-      return { targetId: `${prefix}-target`, otherId: `${prefix}-other` }
-    }
-
-    function createPage() {
-      resetStorage()
-      const projectAFixtures = seedLighting('project-a', 'fixture-a')
-      seedLighting('project-b', 'fixture-b')
-      const definition = loadPage('pages/records/project.js', {
-        '../../utils/performance': { printPerformanceSummary() {}, startMeasurement: () => () => null },
-        '../../utils/haptics': { vibrate() {} },
-        '../../utils/records': actualRecords,
-        '../../utils/result-record-context': { openProjectDraft() {}, openRecordEditor() { return true } },
-      })
-      const page = instantiate(definition)
-      page.setData = function setNestedData(patch, callback) {
-        Object.entries(patch).forEach(([key, value]) => {
-          const parts = Array.from(key.matchAll(/([^.[\]]+)|\[(\d+)\]/g), (match) => (
-            match[1] === undefined ? Number(match[2]) : match[1]
-          ))
-          let target = this.data
-          parts.forEach((part, index) => {
-            if (index === parts.length - 1) target[part] = value
-            else {
-              if (!target[part]) target[part] = typeof parts[index + 1] === 'number' ? [] : {}
-              target = target[part]
-            }
-          })
-        })
-        if (callback) callback()
-      }
-      page.onLoad({ id: 'project-a' })
-      page.onShow()
-      assert.strictEqual(page.data.project.id, 'project-a', '灯位滑动测试必须经过真实页面onLoad')
-      assert.strictEqual(page._visibleLightingFixtures.length, 2, '详情页保留项目内全部有效灯具行')
-      assert(page._visibleLightingFixtures.every((item) => item.isPlaced), '初始两个灯具均显示为已上杆')
-      writeAttempts.length = 0
-      modalRequests.length = 0
-      return { page, projectAFixtures }
-    }
-
-    function rowEvent(type, id) {
-      return { currentTarget: { dataset: { swipeType: type, swipeId: id, id } } }
-    }
-    function swipeOpen(page, type, id) {
-      page.onProjectSwipeStart({ ...rowEvent(type, id), touches: [{ clientX: 120, clientY: 20 }] })
-      page.onProjectSwipeMove({ touches: [{ clientX: 24, clientY: 20 }] })
-      page.onProjectSwipeEnd()
-      assert.deepStrictEqual(page._projectOpenSwipe, { key: `${type}:${id}`, type, id, offset: -72 },
-        '灯位行必须依据 stableId 打开左滑操作')
-      page.onProjectSwipeStart({ ...rowEvent(type, id), touches: [{ clientX: 24, clientY: 20 }] })
-      page.onProjectSwipeEnd()
-      assert.strictEqual(page._projectOpenSwipe?.key, `${type}:${id}`, '按下已展开操作不能收起灯位行')
-    }
-    function tapDelete(page, id) {
-      page.onProjectSwipeDelete(rowEvent('lighting', id))
-      return modalRequests[modalRequests.length - 1]
-    }
-    function assertLightingDeleteWaitsForSwipeEnd() {
-      const { page, projectAFixtures } = createPage()
-      const id = projectAFixtures.targetId
-      const row = page._visibleLightingFixtures.find((item) => item.stableId === id)
-      page.onProjectSwipeStart({ ...rowEvent('lighting', id), touches: [{ clientX: 120, clientY: 20 }] })
-      page.onProjectSwipeMove({ touches: [{ clientX: 48, clientY: 20 }] })
-      assert.strictEqual(row.swipeDragging, true, '灯位最大位移拖动期间保留手势状态')
-      assert.strictEqual(row.swipeOffset, -72, '灯位动作位移到达完整宽度')
-      assert.strictEqual(row.swipeOpen, false, '灯位触摸结束前不进入确认态')
-      const modalCountBeforeDragTap = modalRequests.length
-      const writesBeforeDragTap = workspaceWrites()
-      page.onProjectSwipeDelete(rowEvent('lighting', id))
-      assert.strictEqual(modalRequests.length, modalCountBeforeDragTap, '灯位触摸结束前零确认')
-      assert.strictEqual(workspaceWrites(), writesBeforeDragTap, '灯位触摸结束前零workspace写入')
-      page.onProjectSwipeEnd()
-      assert.strictEqual(row.swipeDragging, false, '灯位触摸结束后清除手势状态')
-      assert.strictEqual(row.swipeOpen, true, '灯位触摸结束后进入完整展开态')
-      page.onProjectSwipeDelete(rowEvent('lighting', id))
-      assert.strictEqual(modalRequests.length, modalCountBeforeDragTap + 1, '灯位抬手后仍可打开确认')
-      modalRequests.at(-1).success({ confirm: false })
-      assert.strictEqual(workspaceWrites(), writesBeforeDragTap, '灯位确认取消仍零workspace写入')
-    }
-    function workspaceWrites() {
-      return writeAttempts.filter((key) => key === lightingWorkspace.WORKSPACE_KEY).length
-    }
-
-    assertLightingDeleteWaitsForSwipeEnd()
-
-    let { page, projectAFixtures } = createPage()
-    const projectABefore = lightingWorkspace.readLightingWorkspace('project-a')
-    const projectBBefore = lightingWorkspace.readLightingWorkspace('project-b')
-    const writesBeforeNavigation = navigated.length
-    page.openProjectLighting()
-    assert.strictEqual(navigated.length, writesBeforeNavigation + 1,
-      '灯位摘要入口应导航到灯位图')
-    assert.strictEqual(navigated.at(-1), '/pages/dmx-layout/dmx-layout?lightingContextId=project-a',
-      '灯位摘要入口打开项目灯位图')
-    page.openProjectLightingAddress()
-    assert.strictEqual(navigated.at(-1), '/pages/dmx-address/dmx-address?lightingProjectId=project-a',
-      '灯具编址入口仍打开项目灯具编址页')
-    assert.deepStrictEqual(lightingWorkspace.readLightingWorkspace('project-a'), projectABefore,
-      '项目详情中的灯位图和编址入口只读取方案，不改变本项目灯位数据')
-    assert.deepStrictEqual(lightingWorkspace.readLightingWorkspace('project-b'), projectBBefore,
-      '查看A项目灯位入口不改变B项目灯位数据')
-
-    page = createPage().page
-    projectAFixtures = { targetId: 'fixture-a-target', otherId: 'fixture-a-other' }
-    const before = lightingWorkspace.readLightingWorkspace('project-a')
-    const beforeProjectB = lightingWorkspace.readLightingWorkspace('project-b')
-    const originalFixtureCount = page.data.project.lightingFixtureCount
-    const originalRows = page._visibleLightingFixtures.map((item) => ({ id: item.stableId, address: item.addressSummary }))
-    const expectedScheme = clone(before.scheme)
-    delete expectedScheme.layout.positionsById[projectAFixtures.targetId]
-    const initialWorkspaceWrites = workspaceWrites()
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    const modal = tapDelete(page, projectAFixtures.targetId)
-    assert(modal, '已上杆灯位应显示移出确认')
-    assert.strictEqual(modal.title, '移出灯位？')
-    assert.strictEqual(modal.confirmText, '移出灯位')
-    assert(modal.content.includes('灯具数量、地址、核对和其他灯位保留'))
-    assert.strictEqual(workspaceWrites(), initialWorkspaceWrites, '显示移出确认前不保存灯光方案')
-    modal.success({ confirm: true })
-    modal.success({ confirm: true })
-    const after = lightingWorkspace.readLightingWorkspace('project-a')
-    const afterProjectB = lightingWorkspace.readLightingWorkspace('project-b')
-    assert.strictEqual(after.revision, before.revision + 1, '成功移出仅通过workspace CAS提交一个新版本')
-    assert.deepStrictEqual(after.scheme, expectedScheme, '仅移除stableId对应的位置，方案其余字段逐项守恒')
-    assert.strictEqual(Object.keys(after.scheme.checksById).length, 2, '移出灯位保留灯具数量与核对')
-    assert.strictEqual(after.scheme.checksById[projectAFixtures.targetId].fingerprint,
-      before.scheme.checksById[projectAFixtures.targetId].fingerprint, '目标灯具核对记录仍保留')
-    assert.deepStrictEqual(after.scheme.layout.internalRods, before.scheme.layout.internalRods, '其他灯杆定义保留')
-    assert.deepStrictEqual(after.scheme.layout.frontRods, before.scheme.layout.frontRods, '前沿灯杆定义保留')
-    assert.deepStrictEqual(after.scheme.legacySideLayout, before.scheme.legacySideLayout, 'legacy布局字段保留')
-    assert.strictEqual(page.data.project.lightingFixtureCount, originalFixtureCount, '项目灯具数量不变')
-    assert.deepStrictEqual(page._visibleLightingFixtures.map((item) => ({ id: item.stableId, address: item.addressSummary })),
-      originalRows, '移出后所有灯位行和地址仍保留')
-    assert.strictEqual(page._visibleLightingFixtures.find((item) => item.stableId === projectAFixtures.targetId).isPlaced,
-      false, '移出后的灯位行显示未上杆状态')
-    assert.strictEqual(page._visibleLightingFixtures.find((item) => item.stableId === projectAFixtures.otherId).isPlaced,
-      true, '其他灯具仍显示已上杆')
-    assert.deepStrictEqual(afterProjectB.scheme, beforeProjectB.scheme, '移出A项目灯位不修改B项目方案')
-    assert.strictEqual(afterProjectB.revision, beforeProjectB.revision, '移出A项目灯位不修改B项目版本')
-    const writesAfterCommit = workspaceWrites()
-    const requestsAfterCommit = modalRequests.length
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    tapDelete(page, projectAFixtures.targetId)
-    assert.strictEqual(workspaceWrites(), writesAfterCommit, '未上杆灯位再次操作零workspace保存')
-    assert.strictEqual(modalRequests.length, requestsAfterCommit, '未上杆灯位不再弹出破坏性确认')
+    assert.strictEqual(page.data.project.lightingFixtureCount, 2, 'project summary retains both fixtures')
+    assert.strictEqual(page.data.project.lightingPlacedCount, 2, 'project summary retains placed fixture count')
+    assert.deepStrictEqual(page._visibleLightingFixtures.map((fixture) => fixture.stableId),
+      ['fixture-a-target', 'fixture-a-other'], 'fixture IDs remain available for search and location')
     const projectWxml = fs.readFileSync(path.join(root, 'pages/records/project.wxml'), 'utf8')
-    const projectWxss = fs.readFileSync(path.join(root, 'pages/records/project.wxss'), 'utf8')
     assert(projectWxml.includes('class="interior-lighting-summary-main"')
       && projectWxml.includes('bindtap="openProjectLighting"')
       && projectWxml.includes('catchtap="openProjectLightingAddress"')
       && !projectWxml.includes('data-swipe-type="lighting"')
       && !projectWxml.includes('wx:for="{{lightingFixtures}}"')
       && !projectWxml.includes('item.stableId'),
-    '项目详情只显示灯位摘要并提供灯位图和编址入口，不呈现逐台灯具或左滑操作')
-    assert(!projectWxss.includes('.interior-lighting-swipe-delete')
-      && !projectWxss.includes('.interior-lighting-swipe-label'), '灯位左滑操作复用共享文字与层级样式')
+    'project detail keeps the lighting summary, layout and addressing actions without fixture rows')
 
-    page = createPage().page
-    projectAFixtures = { targetId: 'fixture-a-target', otherId: 'fixture-a-other' }
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    let cancelModal = tapDelete(page, projectAFixtures.targetId)
-    let writesBeforeCancel = workspaceWrites()
-    cancelModal.success({ confirm: false })
-    assert.strictEqual(workspaceWrites(), writesBeforeCancel, '取消移出不写workspace')
-    assert.strictEqual(page._projectDeletionPending, null, '取消后释放移出pending')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    let failModal = tapDelete(page, projectAFixtures.targetId)
-    writesBeforeCancel = workspaceWrites()
-    failModal.fail()
-    assert.strictEqual(workspaceWrites(), writesBeforeCancel, '原生确认fail不写workspace')
-    assert.strictEqual(page._projectDeletionPending, null, '原生确认fail释放pending并允许重试')
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    assert(tapDelete(page, projectAFixtures.targetId), '确认fail后可再次打开移出确认')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    throwModalNext = true
-    const writesBeforeModalThrow = workspaceWrites()
-    tapDelete(page, projectAFixtures.targetId)
-    assert.strictEqual(workspaceWrites(), writesBeforeModalThrow, '原生确认同步抛错不写workspace')
-    assert.strictEqual(page._projectDeletionPending, null, '原生确认同步抛错释放pending')
-    assert(tapDelete(page, projectAFixtures.targetId), '原生确认同步抛错后可重试')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    let staleModal = tapDelete(page, projectAFixtures.targetId)
-    const latestBeforeExternalChange = lightingWorkspace.readLightingWorkspace('project-a')
-    const externallyChanged = clone(latestBeforeExternalChange.scheme)
-    externallyChanged.layout.positionsById[projectAFixtures.targetId].t = 0.4
-    const externalSave = lightingWorkspace.saveLightingScheme('project-a', externallyChanged, latestBeforeExternalChange.revision)
-    assert.strictEqual(externalSave.ok, true, '并发方案编辑通过真实workspace API提交')
-    writeAttempts.length = 0
-    staleModal.success({ confirm: true })
-    assert.strictEqual(workspaceWrites(), 0, '旧revision/方案快照确认不覆盖并发方案')
-    assert.strictEqual(lightingWorkspace.readLightingWorkspace('project-a').scheme.layout.positionsById[projectAFixtures.targetId].t,
-      0.4, '并发灯位位置保留')
-    assert.strictEqual(page._projectDeletionPending, null, '陈旧方案确认释放pending')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    staleModal = tapDelete(page, projectAFixtures.targetId)
-    const sameRevisionBefore = lightingWorkspace.readLightingWorkspace('project-a')
-    const rawEnvelope = clone(storage.get(lightingWorkspace.WORKSPACE_KEY))
-    rawEnvelope.contexts['project-a'].scheme.layout.customLayoutField = 'same-revision-external-change'
-    storage.set(lightingWorkspace.WORKSPACE_KEY, rawEnvelope)
-    writeAttempts.length = 0
-    staleModal.success({ confirm: true })
-    assert.strictEqual(workspaceWrites(), 0, 'revision未变化但完整方案快照变化时旧确认零保存')
-    const sameRevisionAfter = lightingWorkspace.readLightingWorkspace('project-a')
-    assert.strictEqual(sameRevisionAfter.revision, sameRevisionBefore.revision, '同revision外部变更测试保持revision原值')
-    assert.strictEqual(sameRevisionAfter.scheme.layout.customLayoutField, 'same-revision-external-change',
-      '同revision外部方案内容保留')
-    assert(sameRevisionAfter.scheme.layout.positionsById[projectAFixtures.targetId], '同revision方案变更时保留目标灯位')
-    assert.strictEqual(page._projectDeletionPending, null, '同revision陈旧确认释放pending')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    staleModal = tapDelete(page, projectAFixtures.targetId)
-    const writesBeforeHide = workspaceWrites()
-    page.onHide()
-    staleModal.success({ confirm: true })
-    assert.strictEqual(workspaceWrites(), writesBeforeHide, '隐藏页返回的陈旧确认不得提交灯位变更')
-    assert.strictEqual(page._projectDeletionPending, null, '隐藏页面使旧确认失效')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    readFailureKey = lightingWorkspace.WORKSPACE_KEY
-    const modalsBeforePreflightReadFailure = modalRequests.length
-    const writesBeforePreflightReadFailure = workspaceWrites()
-    tapDelete(page, projectAFixtures.targetId)
-    assert.strictEqual(modalRequests.length, modalsBeforePreflightReadFailure, '灯位预检读失败不弹确认')
-    assert.strictEqual(workspaceWrites(), writesBeforePreflightReadFailure, '灯位预检读失败零保存')
-    assert(toasts.some((toast) => toast.title === '读取灯位失败，请重试'), '灯位预检读失败给出可重试提示')
-    readFailureKey = ''
-    page.retryWorkspace()
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    let readFailureModal = tapDelete(page, projectAFixtures.targetId)
-    readFailureKey = lightingWorkspace.WORKSPACE_KEY
-    const writesBeforeConfirmReadFailure = workspaceWrites()
-    readFailureModal.success({ confirm: true })
-    assert.strictEqual(workspaceWrites(), writesBeforeConfirmReadFailure, '最终确认灯位读取失败零保存')
-    assert.strictEqual(page._projectDeletionPending, null, '最终确认读取失败释放pending')
-    assert(toasts.some((toast) => toast.title === '读取灯位失败，请重试'), '最终确认读取失败提示用户重试')
-    readFailureKey = ''
-    page.retryWorkspace()
-    assert.strictEqual(page._visibleLightingFixtures.length, 2, '恢复读取后原灯位列表可重试')
-
-    page = createPage().page
-    swipeOpen(page, 'lighting', projectAFixtures.targetId)
-    let writeFailureModal = tapDelete(page, projectAFixtures.targetId)
-    writeFailureKey = lightingWorkspace.WORKSPACE_KEY
-    writeFailureModal.success({ confirm: true })
-    writeFailureKey = ''
-    const afterWriteFailure = lightingWorkspace.readLightingWorkspace('project-a')
-    assert.strictEqual(afterWriteFailure.revision, 1, '底层workspace写入失败经journal恢复后不增加版本')
-    assert(afterWriteFailure.scheme.layout.positionsById[projectAFixtures.targetId], '底层workspace写入失败保留原灯位')
-    assert.strictEqual(page._projectDeletionPending, null, '底层workspace写入失败释放pending')
-    assert(page._visibleLightingFixtures.some((item) => item.stableId === projectAFixtures.targetId && item.isPlaced),
-      '底层workspace写入失败保留当前灯位行并可重试')
+    page.openProjectLighting()
+    assert.strictEqual(navigated.at(-1), `/pages/dmx-layout/dmx-layout?lightingContextId=${project.id}`,
+      'lighting summary opens the project layout')
+    page.onProjectSearchInput({ detail: { value: 'A001' } })
+    assert.deepStrictEqual(page._visibleLightingFixtures.map((fixture) => fixture.stableId), ['fixture-a-target'],
+      'address search keeps the single matching fixture ID')
+    assert.strictEqual(page.data.matchedLightingFixtureCount, 1)
+    page.openProjectLighting()
+    assert.strictEqual(navigated.at(-1), `/pages/dmx-layout/dmx-layout?lightingContextId=${project.id}&fixtureId=fixture-a-target`,
+      'a unique project search match opens at its fixture')
+    page.onProjectSearchInput({ detail: { value: 'TL-SE3101' } })
+    assert.strictEqual(page.data.matchedLightingFixtureCount, 0, 'an unmatched query stays empty')
+    page.onProjectSearchInput({ detail: { value: 'TL-SE3401' } })
+    assert.strictEqual(page.data.matchedLightingFixtureCount, 2, 'model search retains both matching fixture IDs')
+    page.openProjectLighting()
+    assert.strictEqual(navigated.at(-1), `/pages/dmx-layout/dmx-layout?lightingContextId=${project.id}&fixtureQuery=TL-SE3401`,
+      'multiple project search matches open with their search query')
+    page.openProjectLightingAddress()
+    assert.strictEqual(navigated.at(-1), `/pages/dmx-address/dmx-address?lightingProjectId=${project.id}`,
+      'project lighting addressing entry remains available')
+    assert.deepStrictEqual(lighting.readLightingWorkspace(project.id), beforeNavigation,
+      'summary, search and navigation do not mutate the lighting plan')
   } finally {
-    delete require.cache[recordsModulePath]
-    delete require.cache[lightingModulePath]
-    if (previousRecordsModule) require.cache[recordsModulePath] = previousRecordsModule
-    if (previousLightingModule) require.cache[lightingModulePath] = previousLightingModule
+    delete require.cache[recordsPath]
+    delete require.cache[lightingPath]
+    if (previousRecords) require.cache[recordsPath] = previousRecords
+    if (previousLighting) require.cache[lightingPath] = previousLighting
     if (previousWx === undefined) delete global.wx
     else global.wx = previousWx
   }
 }
 
 runProjectDetailSwipeDeletionRegression()
-runProjectDetailLightingSwipeRegression()
+runProjectDetailLightingSummaryRegression()
 
-console.log('项目布线双入口、项目详情记录/线路/灯位左滑存储闭环专项通过。')
+    console.log('项目详情记录左滑与灯位摘要入口专项通过。')

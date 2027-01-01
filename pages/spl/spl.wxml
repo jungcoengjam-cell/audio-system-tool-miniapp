@@ -1,67 +1,67 @@
 <template name="splResultActions"><view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view><view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{canUse ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions"><button id="splReset" class="action-button" aria-label="{{covering ? '重置声场布置' : '清空输入'}}" disabled="{{!canReset || isResetPending}}" bindtap="requestReset"><view class="action-icon icon-reset"></view></button><button id="splShare" class="action-button" aria-label="{{covering ? '生成并分享声场覆盖图' : '生成并分享结果图片'}}" disabled="{{!canUse || isGeneratingResultReport || isCheckingResultReportCache}}" bindtap="openSharePreview"><view class="action-icon icon-share"></view></button><button id="splFavorite" class="action-button" aria-label="{{covering ? '收藏当前声场覆盖' : '收藏当前估算'}}" aria-pressed="{{currentFavorite}}" disabled="{{!canUse}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button><button id="splProject" class="action-button" aria-label="选择项目保存" disabled="{{!canUse}}" bindtap="openProjectSheet"><view class="action-icon icon-folder"></view></button></view></template>
 <view class="page-root">
-  <view class="page-scroll">
-    <view class="page-content">
+ <view class="page-scroll">
+  <view class="page-content">
       <view class="spl-mode-switch {{covering ? 'spl-mode-switch-covering' : ''}}" role="group" aria-label="声压工具模式"><view class="spl-mode-thumb" aria-hidden="true"></view><button class="spl-mode-button {{!covering ? 'spl-mode-button-active' : ''}}" aria-pressed="{{!covering}}" bindtap="backToEstimate">声压估算</button><button class="spl-mode-button {{covering ? 'spl-mode-button-active' : ''}}" aria-pressed="{{covering}}" bindtap="openCoverage">声场覆盖</button></view><view class="{{covering ? 'spl-mode-hidden' : 'spl-mode-enter'}}" hidden="{{covering}}">
-      <view class="result-pane">
+   <view class="result-pane">
         <view class="result-card" style="{{canUseResultActions && !isCalculationPending ? '' : resultAreaStyle}}" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
 <template wx:if="{{!covering}}" is="splResultActions" data="{{resultActionsVisible,canUse:canUseResultActions&&!isCalculationPending,canReset,isResetPending,isGeneratingResultReport,isCheckingResultReportCache,currentFavorite,covering}}" />
-          <view class="result-label">理论声压级</view><view wx:if="{{isCalculationPending || !result}}" class="result-state" aria-live="polite" aria-busy="{{isCalculationPending}}">
-            <view class="spl-value">—<text class="spl-unit">dB SPL</text></view><view class="result-subtitle">{{isCalculationPending ? '参数变化后正在重新计算' : (distanceError || '请选择音箱型号、数量并输入距离。')}}</view>
-          </view><view wx:else class="spl-summary">
-            <view class="spl-primary" aria-label="距离 {{result.distanceMeters}} 米，理论声压级 {{result.selectedSpl}} 分贝">
-              <view class="spl-value">{{result.selectedSpl}}<text class="spl-unit">dB SPL</text></view><view class="spl-distance">
-                <view wx:if="{{result.distanceMeters <= 20}}" class="plot-key-dot" aria-hidden="true"></view>
-                <text>{{result.distanceMeters}} m</text>
-              </view>
-            </view><view wx:if="{{result.distanceMeters > 20}}" class="plot-range">当前距离超出图示范围（1–20 m）</view><view class="plot-frame" aria-label="1 至 20 米不同距离的理论声压级">
-              <view class="plot-inner {{result.hasCustomPoint ? 'plot-custom' : ''}}">
-                <view class="plot-area" aria-hidden="true"></view><view wx:for="{{result.plotPoints}}" wx:key="distanceMeters"
+     <view class="result-label">理论声压级</view><view wx:if="{{isCalculationPending || !result}}" class="result-state" aria-live="polite" aria-busy="{{isCalculationPending}}">
+      <view class="spl-value">—<text class="spl-unit">dB SPL</text></view><view class="result-subtitle">{{isCalculationPending ? '参数变化后正在重新计算' : (distanceError || '请选择音箱型号、数量并输入距离。')}}</view>
+     </view><view wx:else class="spl-summary">
+      <view class="spl-primary" aria-label="距离 {{result.distanceMeters}} 米，理论声压级 {{result.selectedSpl}} 分贝">
+       <view class="spl-value">{{result.selectedSpl}}<text class="spl-unit">dB SPL</text></view><view class="spl-distance">
+        <view wx:if="{{result.distanceMeters <= 20}}" class="plot-key-dot" aria-hidden="true"></view>
+        <text>测量距离 {{result.distanceMeters}} m</text>
+       </view>
+      </view><view class="plot-caption">距离曲线 · 1–20 m</view><view wx:if="{{result.distanceMeters > 20}}" class="plot-range">当前测量距离超出曲线范围</view><view class="plot-frame" aria-label="1 至 20 米不同距离的理论声压级">
+       <view class="plot-inner {{result.hasCustomPoint ? 'plot-custom' : ''}}">
+        <view class="plot-area" aria-hidden="true"></view><view wx:for="{{result.plotPoints}}" wx:key="distanceMeters"
                   class="plot-point {{item.standard ? 'plot-p' + item.distanceMeters : ''}} {{item.isSelected ? 'plot-now' : ''}}"
                   style="left:{{item.x}}%;top:{{item.y}}%"
                   aria-label="{{item.distanceMeters}} 米，{{item.spl}} 分贝{{item.isSelected ? '，当前测量距离' : ''}}">
-                  <view wx:if="{{item.standard || item.distanceMeters >= 4.5}}" class="plot-stem"></view><view class="plot-mark"></view>
-                  <text wx:if="{{item.standard}}" class="plot-reading">{{item.spl}}</text>
-                  <text wx:if="{{item.showTick}}" class="plot-tick">{{item.distanceMeters}}{{item.distanceMeters == 20 ? ' m' : ''}}</text>
-                </view>
-              </view>
-            </view><view class="spl-metrics">
-              <view><view class="spl-caption">总额定功率</view><view>{{result.totalRatedPower}} W</view></view><view><view class="spl-caption">灵敏度 (1 W/1 m)</view><view>{{result.sensitivityDb}} dB</view></view><view><view class="spl-caption">叠加增益</view><view>+{{result.summationGainDb}} dB</view></view>
-            </view><view class="spl-references">
-              <view><view class="spl-caption">听感</view><view>{{result.humanReference.level}}</view></view><view><view class="spl-caption">会议参考</view><view>{{result.meetingReference.level}}</view></view><view class="notes-toggle" role="button" aria-expanded="{{notesExpanded}}" aria-controls="splNotes" catchtap="toggleResultNotes">
-                {{notesExpanded ? '收起' : '说明'}}<view class="notes-chevron {{notesExpanded ? 'notes-chevron-up' : ''}}" aria-hidden="true"></view>
-              </view>
-            </view><view wx:if="{{notesExpanded}}" id="splNotes" class="result-notes">
-              <view class="note-line"><text>听感类比</text><text>{{result.soundScene}}</text></view><view class="sound-scale" aria-label="常见听感对照">
-                <view><view class="sound-db">约 60 dB</view><view>日常交谈</view></view><view><view class="sound-db">约 80 dB</view><view>明显偏响</view></view><view><view class="sound-db">约 100 dB</view><view>高声压扩声</view></view>
-              </view><view class="note-line"><text>会议门槛</text><text>一级 ≥ 98 dB · 二级 ≥ 95 dB</text></view><view class="note-line" wx:if="{{result.speakerCount > 1}}"><text>单只 {{result.singleSelectedSpl}} dB SPL</text><text>数量翻倍约增 {{result.summationMode === 'coherent' ? 6 : 3}} dB</text></view>
-            </view>
-          </view>
+         <view wx:if="{{item.standard || item.distanceMeters >= 4.5}}" class="plot-stem"></view><view class="plot-mark"></view>
+         <text wx:if="{{item.standard}}" class="plot-reading">{{item.spl}}</text>
+         <text wx:if="{{item.showTick}}" class="plot-tick">{{item.distanceMeters}}{{item.distanceMeters == 20 ? ' m' : ''}}</text>
         </view>
+       </view>
+      </view><view class="spl-metrics">
+       <view><view class="spl-caption">总额定功率</view><view>{{result.totalRatedPower}} W</view></view><view><view class="spl-caption">灵敏度 (1 W/1 m)</view><view>{{result.sensitivityDb}} dB</view></view><view><view class="spl-caption">叠加增益</view><view>+{{result.summationGainDb}} dB</view></view>
+      </view><view class="spl-references">
+       <view><view class="spl-caption">听感</view><view>{{result.humanReference.level}}</view></view><view><view class="spl-caption">会议参考</view><view>{{result.meetingReference.level}}</view></view><view class="notes-toggle" role="button" aria-expanded="{{notesExpanded}}" aria-controls="splNotes" catchtap="toggleResultNotes">
+                {{notesExpanded ? '收起' : '说明'}}<view class="notes-chevron {{notesExpanded ? 'notes-chevron-up' : ''}}" aria-hidden="true"></view>
+       </view>
+      </view><view wx:if="{{notesExpanded}}" id="splNotes" class="result-notes">
+       <view class="note-line"><text>听感类比</text><text>{{result.soundScene}}</text></view><view class="sound-scale" aria-label="常见听感对照">
+        <view><view class="sound-db">约 60 dB</view><view>日常交谈</view></view><view><view class="sound-db">约 80 dB</view><view>明显偏响</view></view><view><view class="sound-db">约 100 dB</view><view>高声压扩声</view></view>
+       </view><view class="note-line"><text>会议门槛</text><text>一级 ≥ 98 dB · 二级 ≥ 95 dB</text></view><view class="note-line" wx:if="{{result.speakerCount > 1}}"><text>单只 {{result.singleSelectedSpl}} dB SPL</text><text>数量翻倍约增 {{result.summationMode === 'coherent' ? 6 : 3}} dB</text></view>
       </view>
+     </view>
+    </view>
+   </view>
 
       <view class="card settings-card">
-        <view class="field speaker-field">
-          <view class="field-label">型号</view><view class="picker-value equipment-value" bindtap="openSpeakerSelector">
-            <view wx:if="{{selectedSpeaker}}">
-              <view class="equipment-model">{{selectedSpeaker.model}}</view>
-            </view><view wx:else class="equipment-placeholder">请选择音箱型号</view>
-            <text class="picker-arrow">›</text>
-          </view>
-        </view>
+    <view class="field speaker-field">
+     <view class="field-label">型号</view><view class="picker-value equipment-value" bindtap="openSpeakerSelector">
+      <view wx:if="{{selectedSpeaker}}">
+       <view class="equipment-model">{{selectedSpeaker.model}}</view>
+      </view><view wx:else class="equipment-placeholder">请选择音箱型号</view>
+      <text class="picker-arrow">›</text>
+     </view>
+    </view>
 
         <view class="field-grid compact-grid {{showSummationMode ? 'parameter-grid' : ''}}">
-          <view class="field field-half">
-            <view class="field-label">音箱数量</view><picker range="{{countPickerOptions}}" value="{{countIndex + 1}}" bindchange="onCountPickerChange">
-              <view class="picker-value">{{countIndex >= 0 ? counts[countIndex] + ' 只' : '请选择数量'}}<text class="picker-arrow">›</text></view>
-            </picker>
-          </view><view wx:if="{{showSummationMode}}" class="field field-half">
-            <view class="field-label">叠加方式</view><picker range="{{summationModes}}" range-key="label" value="{{summationModeIndex}}" data-field="summationModeIndex" bindchange="onPickerChange">
-              <view class="picker-value">{{summationModes[summationModeIndex].shortLabel}}<text class="picker-arrow">›</text></view>
-            </picker>
-          </view><view class="field field-half">
-            <view class="field-label">测量距离</view><view class="distance-input-wrap">
-              <input
+     <view class="field field-half">
+      <view class="field-label">音箱数量</view><picker range="{{countPickerOptions}}" value="{{countIndex + 1}}" bindchange="onCountPickerChange">
+       <view class="picker-value">{{countIndex >= 0 ? counts[countIndex] + ' 只' : '请选择数量'}}<text class="picker-arrow">›</text></view>
+      </picker>
+     </view><view wx:if="{{showSummationMode}}" class="field field-half">
+      <view class="field-label">叠加方式</view><picker range="{{summationModes}}" range-key="label" value="{{summationModeIndex}}" data-field="summationModeIndex" bindchange="onPickerChange">
+       <view class="picker-value">{{summationModes[summationModeIndex].shortLabel}}<text class="picker-arrow">›</text></view>
+      </picker>
+     </view><view class="field field-half">
+      <view class="field-label">测量距离</view><view class="distance-input-wrap">
+       <input
                 class="distance-input {{distanceError ? 'distance-input-error' : ''}}"
                 type="digit"
                 value="{{distanceText}}"
@@ -69,63 +69,63 @@
                 bindinput="onDistanceInput"
                 bindblur="onDistanceBlur"
               />
-              <view class="distance-unit">m</view>
-            </view><view wx:if="{{distanceError}}" class="field-error">{{distanceError}}</view>
-          </view>
-        </view><view wx:if="{{resetError}}" class="field-error reset-error" role="alert">{{resetError}}</view>
-      </view>
+       <view class="distance-unit">m</view>
+      </view><view wx:if="{{distanceError}}" class="field-error">{{distanceError}}</view>
+     </view>
+    </view><view wx:if="{{resetError}}" class="field-error reset-error" role="alert">{{resetError}}</view>
+   </view>
 </view><view class="spl-coverage-stage {{covering ? 'spl-mode-enter' : 'spl-mode-hidden'}}" hidden="{{!covering}}"><view wx:if="{{covering && !coverageReady}}" class="spl-coverage-loading" role="status" aria-live="polite">正在准备声场排布…</view><coverage-panel wx:if="{{coverageRequested}}" hidden="{{!covering}}" active="{{covering}}" actions-visible="{{covering && resultActionsVisible}}" source="{{coverageSource}}" bind:ready="onCoverageReady" bind:actions="toggleCoverageActions" bind:dismiss="hideResultActions" bind:scenechange="onCoverageSceneChange" id="coveragePanel"><template wx:if="{{covering}}" is="splResultActions" data="{{resultActionsVisible,canUse:coverageCanUse,canReset:coverageCanReset,isResetPending,isGeneratingResultReport,isCheckingResultReportCache,currentFavorite,covering}}" /></coverage-panel></view>
-    </view>
   </view>
+ </view>
 
   <view wx:if="{{selectorVisible}}" class="selector-mask {{selectorClosing ? 'selector-closing' : ''}}" catchtap="closeSpeakerSelector">
-    <view class="selector-panel device-picker-scope device-picker-standard {{selectorClosing ? 'selector-panel-closing' : ''}}" catchtap="stopTap">
-      <view class="selector-header device-picker-header">
-        <view class="selector-title device-picker-title">选择音箱型号</view><button class="selector-close device-picker-close panel-close-control" aria-label="关闭音箱型号选择" catchtap="closeSpeakerSelector"><view class="panel-close-icon" aria-hidden="true"></view></button>
-      </view><input class="selector-search device-picker-search" value="{{selectorKeyword}}" placeholder="输入型号关键词，例如 TS-803、KF-D" confirm-type="search" bindinput="onSelectorInput" />
-      <scroll-view class="category-scroll device-picker-category-scroll" scroll-x enhanced show-scrollbar="{{false}}">
-        <view class="category-list">
-          <view wx:for="{{speakerCategories}}" wx:key="label" class="category-chip device-picker-category {{index == selectorCategoryIndex ? 'category-chip-active device-picker-category-active' : ''}}" data-index="{{index}}" catchtap="onSelectorCategoryTap">{{item.label}}</view>
-        </view>
-      </scroll-view>
-      <view class="selector-count device-picker-count">共 {{selectorTotalCount}} 个已录入灵敏度的型号</view><scroll-view class="selector-list device-picker-list" scroll-y enhanced show-scrollbar="{{false}}" bindscrolltolower="appendSelectorItems">
-        <view wx:for="{{selectorItems}}" wx:key="model" class="selector-row device-picker-row" data-index="{{item.index}}" catchtap="selectSpeaker">
-          <view class="selector-row-copy">
-            <view class="selector-model device-picker-item-title">{{item.model}}</view><view class="selector-meta device-picker-item-meta">{{item.sensitivityDb}} dB @ 1W/1m · {{item.category}}</view>
-            <view wx:if="{{item.aliasMatch}}" class="selector-meta device-picker-item-meta device-picker-alias-match">对照型号：{{item.aliasMatch}}</view>
-          </view><view class="selector-row-actions">
-            <button class="selector-detail device-picker-detail" data-model="{{item.model}}" catchtap="openSpeakerDetail">资料</button><view class="selector-row-arrow device-picker-arrow">›</view>
-          </view>
-        </view><view wx:if="{{selectorItems.length == 0}}" class="selector-empty device-picker-empty">没有匹配型号，请换一个关键词或选择“全部”分类。</view>
-      </scroll-view>
+  <view class="selector-panel device-picker-scope device-picker-standard {{selectorClosing ? 'selector-panel-closing' : ''}}" catchtap="stopTap">
+   <view class="selector-header device-picker-header">
+    <view class="selector-title device-picker-title">选择音箱型号</view><button class="selector-close device-picker-close panel-close-control" aria-label="关闭音箱型号选择" catchtap="closeSpeakerSelector"><view class="panel-close-icon" aria-hidden="true"></view></button>
+   </view><input class="selector-search device-picker-search" value="{{selectorKeyword}}" placeholder="输入型号关键词，例如 TS-803、KF-D" confirm-type="search" bindinput="onSelectorInput" />
+   <scroll-view class="category-scroll device-picker-category-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+    <view class="category-list">
+     <view wx:for="{{speakerCategories}}" wx:key="label" class="category-chip device-picker-category {{index == selectorCategoryIndex ? 'category-chip-active device-picker-category-active' : ''}}" data-index="{{index}}" catchtap="onSelectorCategoryTap">{{item.label}}</view>
     </view>
+   </scroll-view>
+   <view class="selector-count device-picker-count">共 {{selectorTotalCount}} 个已录入灵敏度的型号</view><scroll-view class="selector-list device-picker-list" scroll-y enhanced show-scrollbar="{{false}}" bindscrolltolower="appendSelectorItems">
+    <view wx:for="{{selectorItems}}" wx:key="model" class="selector-row device-picker-row" data-index="{{item.index}}" catchtap="selectSpeaker">
+     <view class="selector-row-copy">
+      <view class="selector-model device-picker-item-title">{{item.model}}</view><view class="selector-meta device-picker-item-meta">{{item.sensitivityDb}} dB @ 1W/1m · {{item.category}}</view>
+      <view wx:if="{{item.aliasMatch}}" class="selector-meta device-picker-item-meta device-picker-alias-match">对照型号：{{item.aliasMatch}}</view>
+     </view><view class="selector-row-actions">
+      <button class="selector-detail device-picker-detail" data-model="{{item.model}}" catchtap="openSpeakerDetail">资料</button><view class="selector-row-arrow device-picker-arrow">›</view>
+     </view>
+    </view><view wx:if="{{selectorItems.length == 0}}" class="selector-empty device-picker-empty">没有匹配型号，请换一个关键词或选择“全部”分类。</view>
+   </scroll-view>
   </view>
+ </view>
 
   <view wx:if="{{shareSheetVisible}}" class="spl-overlay result-sheet-overlay {{shareSheetClosing ? 'spl-closing' : ''}}" catchtap="closeSharePreview" catchtouchmove="stopTap">
-    <view id="splSharePanel" class="spl-sheet share-panel result-sheet result-share {{shareSheetClosing ? 'spl-sheet-closing' : ''}}" catchtap="stopTap">
-      <view id="splShareHeader" class="sheet-header result-header">
-        <view>
-          <view class="sheet-title result-title">结果图片预览</view><view class="sheet-subtitle result-copy">完整预览，点击图片可查看原图</view>
-        </view><button class="sheet-close panel-close-control" aria-label="关闭结果图片预览" bindtap="closeSharePreview"><view class="panel-close-icon" aria-hidden="true"></view></button>
-      </view><view wx:if="{{isGeneratingResultReport || isCheckingResultReportCache}}" class="share-state result-copy" role="status">
-        <view class="loading-dot"></view>
-        <text>{{isCheckingResultReportCache ? '正在检查图片缓存…' : '正在生成结果图片…'}}</text>
-      </view>
+  <view id="splSharePanel" class="spl-sheet share-panel result-sheet result-share {{shareSheetClosing ? 'spl-sheet-closing' : ''}}" catchtap="stopTap">
+   <view id="splShareHeader" class="sheet-header result-header">
+    <view>
+     <view class="sheet-title result-title">结果图片预览</view><view class="sheet-subtitle result-copy">完整预览，点击图片可查看原图</view>
+    </view><button class="sheet-close panel-close-control" aria-label="关闭结果图片预览" bindtap="closeSharePreview"><view class="panel-close-icon" aria-hidden="true"></view></button>
+   </view><view wx:if="{{isGeneratingResultReport || isCheckingResultReportCache}}" class="share-state result-copy" role="status">
+    <view class="loading-dot"></view>
+    <text>{{isCheckingResultReportCache ? '正在检查图片缓存…' : '正在生成结果图片…'}}</text>
+   </view>
       <scroll-view wx:elif="{{resultReportPreviewVisible && resultReportImagePath && !resultReportError}}" class="share-image-scroll result-scroll" scroll-y enhanced show-scrollbar="{{false}}"><image class="share-image" src="{{resultReportImagePath}}" mode="aspectFit" style="--report-height:{{resultReportCanvasHeight}}" aria-label="{{covering ? '声场覆盖' : '声压级'}}结果图片" bindtap="previewResultReportImage"></image></scroll-view>
-      <view wx:else class="share-state share-error" role="alert">
-        <text>{{resultReportError || '图片暂未生成，请重试。'}}</text>
-        <button class="share-retry" disabled="{{isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="retryResultReport">重新生成</button>
-      </view><view id="splShareActions" class="share-actions result-footer">
-        <button class="share-action share-action-primary" disabled="{{!resultReportImagePath || isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="shareResultReportImage">分享图片</button><button class="share-action" disabled="{{!resultReportImagePath || isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="saveResultReportImage">保存到相册</button>
-      </view>
-    </view>
+   <view wx:else class="share-state share-error" role="alert">
+    <text>{{resultReportError || '图片暂未生成，请重试。'}}</text>
+    <button class="share-retry" disabled="{{isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="retryResultReport">重新生成</button>
+   </view><view id="splShareActions" class="share-actions result-footer">
+    <button class="share-action share-action-primary" disabled="{{!resultReportImagePath || isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="shareResultReportImage">分享图片</button><button class="share-action" disabled="{{!resultReportImagePath || isGeneratingResultReport || isCheckingResultReportCache || (isCalculationPending&&!covering)}}" bindtap="saveResultReportImage">保存到相册</button>
+   </view>
   </view>
+ </view>
 
   <view wx:if="{{projectSheetVisible}}" class="spl-overlay project-overlay {{projectKeyboardActive ? 'project-keyboard-open' : ''}} {{projectSheetClosing ? 'spl-closing' : ''}}">
-    <view class="spl-sheet project-panel result-sheet result-save {{projectKeyboardActive ? 'project-keyboard-open' : ''}} {{projectStep === 'select' ? 'project-select-sheet' : ''}} {{projectSheetClosing ? 'spl-sheet-closing' : ''}}" style="{{projectKeyboardPanelStyle}}" catchtap="stopTap">
-      <view class="sheet-header result-header">
-        <view class="sheet-title result-title">{{projectStep === 'create' ? '新建项目' : projectStep === 'details' ? '配置名称与备注' : projectStep === 'success' ? '保存完成' : '保存到项目'}}</view><button class="sheet-close panel-close-control" aria-label="关闭项目保存面板" disabled="{{isSavingProject}}" bindtap="closeProjectSheet"><view class="panel-close-icon" aria-hidden="true"></view></button>
-      </view>
+  <view class="spl-sheet project-panel result-sheet result-save {{projectKeyboardActive ? 'project-keyboard-open' : ''}} {{projectStep === 'select' ? 'project-select-sheet' : ''}} {{projectSheetClosing ? 'spl-sheet-closing' : ''}}" style="{{projectKeyboardPanelStyle}}" catchtap="stopTap">
+   <view class="sheet-header result-header">
+    <view class="sheet-title result-title">{{projectStep === 'create' ? '新建项目' : projectStep === 'details' ? '配置名称与备注' : projectStep === 'success' ? '保存完成' : '保存到项目'}}</view><button class="sheet-close panel-close-control" aria-label="关闭项目保存面板" disabled="{{isSavingProject}}" bindtap="closeProjectSheet"><view class="panel-close-icon" aria-hidden="true"></view></button>
+   </view>
 
       <view wx:if="{{projectStep === 'select'}}" class="project-sheet-body project-select-body">
         <input class="project-search" data-project-field="projectSearch" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" value="{{projectSearch}}" placeholder="搜索项目名称或场地" confirm-type="search" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectSearch"  placeholder-class="result-placeholder"/>
@@ -143,39 +143,39 @@
       </view>
 
       <scroll-view wx:elif="{{projectStep === 'create'}}" class="project-sheet-body project-create-body" scroll-y enhanced show-scrollbar="{{false}}">
-        <text class="field-label">项目名称（最多 30 个字符）</text>
-        <input class="project-search project-name-input" data-project-field="newProjectName" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" maxlength="30" value="{{newProjectName}}" placeholder="请输入项目名称" confirm-type="done" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onNewProjectNameInput"  placeholder-class="result-placeholder"/>
-        <text wx:if="{{projectNameError}}" class="form-error" role="alert">{{projectNameError}}</text>
-      </scroll-view>
+    <text class="field-label">项目名称（最多 30 个字符）</text>
+    <input class="project-search project-name-input" data-project-field="newProjectName" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" maxlength="30" value="{{newProjectName}}" placeholder="请输入项目名称" confirm-type="done" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onNewProjectNameInput"  placeholder-class="result-placeholder"/>
+    <text wx:if="{{projectNameError}}" class="form-error" role="alert">{{projectNameError}}</text>
+   </scroll-view>
 
       <scroll-view wx:elif="{{projectStep === 'details'}}" class="project-sheet-body project-details-body" scroll-y enhanced show-scrollbar="{{false}}">
-        <view class="project-target"><text class="project-target-label">保存到</text><text class="project-target-name">{{projectTargetName}}</text></view>
-        <text class="field-label">配置名称（最多 60 个字符）</text>
-        <input class="project-search project-config-name" data-project-field="projectConfigName" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" maxlength="60" value="{{projectConfigName}}" placeholder="输入配置名称" confirm-type="done" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectConfigNameInput"  placeholder-class="result-placeholder"/>
-        <text wx:if="{{projectConfigNameError}}" class="form-error" role="alert">{{projectConfigNameError}}</text>
-        <text class="field-label project-note-label">备注（可选，最多 200 个字符）</text>
-        <textarea class="project-note" data-project-field="projectConfigNote" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" fixed="{{true}}" maxlength="200" value="{{projectConfigNote}}" placeholder="补充说明" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectConfigNoteInput"  placeholder-class="result-placeholder"/>
-        <view class="project-preview"><text class="preview-title">当前配置预览</text><text class="project-preview-title">{{projectPreview.title}}</text><text class="project-preview-summary">{{projectPreview.summary}}</text><text class="project-preview-result">{{projectPreview.resultText}}</text></view>
-        <text wx:if="{{projectNoteError}}" class="form-error" role="alert">{{projectNoteError}}</text>
-        <text wx:if="{{projectSaveError}}" class="form-error" role="alert">{{projectSaveError}}</text>
-      </scroll-view>
+    <view class="project-target"><text class="project-target-label">保存到</text><text class="project-target-name">{{projectTargetName}}</text></view>
+    <text class="field-label">配置名称（最多 60 个字符）</text>
+    <input class="project-search project-config-name" data-project-field="projectConfigName" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" maxlength="60" value="{{projectConfigName}}" placeholder="输入配置名称" confirm-type="done" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectConfigNameInput"  placeholder-class="result-placeholder"/>
+    <text wx:if="{{projectConfigNameError}}" class="form-error" role="alert">{{projectConfigNameError}}</text>
+    <text class="field-label project-note-label">备注（可选，最多 200 个字符）</text>
+    <textarea class="project-note" data-project-field="projectConfigNote" data-project-revision="{{projectRevision}}" data-project-episode="{{projectKeyboardEpisode}}" adjust-position="{{false}}" fixed="{{true}}" maxlength="200" value="{{projectConfigNote}}" placeholder="补充说明" bindfocus="onProjectInputFocus" bindblur="onProjectInputBlur" bindkeyboardheightchange="onProjectKeyboardHeightChange" bindinput="onProjectConfigNoteInput"  placeholder-class="result-placeholder"/>
+    <view class="project-preview"><text class="preview-title">当前配置预览</text><text class="project-preview-title">{{projectPreview.title}}</text><text class="project-preview-summary">{{projectPreview.summary}}</text><text class="project-preview-result">{{projectPreview.resultText}}</text></view>
+    <text wx:if="{{projectNoteError}}" class="form-error" role="alert">{{projectNoteError}}</text>
+    <text wx:if="{{projectSaveError}}" class="form-error" role="alert">{{projectSaveError}}</text>
+   </scroll-view>
 
       <scroll-view wx:elif="{{projectStep === 'success'}}" class="project-sheet-body project-success-scroll" scroll-y enhanced show-scrollbar="{{false}}">
-        <view class="project-success"><text class="success-title">已保存到项目</text><text class="success-project">{{savedProjectName}}</text><text class="saved-config-name">{{savedConfigName}}</text><text class="saved-at">{{savedAtText}}</text></view>
-      </scroll-view>
+    <view class="project-success"><text class="success-title">已保存到项目</text><text class="success-project">{{savedProjectName}}</text><text class="saved-config-name">{{savedConfigName}}</text><text class="saved-at">{{savedAtText}}</text></view>
+   </scroll-view>
 
       <view wx:if="{{projectStep === 'select'}}" class="project-footer result-footer">
-        <button class="share-action share-action-primary" disabled="{{isSavingProject || projectLoadState !== 'ready'}}" bindtap="beginNewProject">新建项目</button>
-      </view><view wx:elif="{{projectStep === 'create'}}" class="project-footer result-footer">
-        <button class="share-action" disabled="{{isSavingProject}}" bindtap="backToProjectList">返回</button><button class="share-action share-action-primary" disabled="{{isSavingProject}}" bindtap="createProjectFromForm">创建项目</button>
-      </view><view wx:elif="{{projectStep === 'details'}}" class="project-footer result-footer">
-        <button class="share-action" disabled="{{isSavingProject}}" bindtap="backToProjectList">返回项目列表</button><button class="share-action share-action-primary" disabled="{{isSavingProject}}" bindtap="saveProjectConfiguration">{{isSavingProject ? '正在保存…' : '确认保存'}}</button>
-      </view><view wx:else class="project-footer result-footer">
-        <button class="share-action" bindtap="continueAfterProjectSave">继续添加配置</button><button class="share-action share-action-primary" bindtap="closeProjectSheet">返回计算</button>
-      </view>
-    </view>
+    <button class="share-action share-action-primary" disabled="{{isSavingProject || projectLoadState !== 'ready'}}" bindtap="beginNewProject">新建项目</button>
+   </view><view wx:elif="{{projectStep === 'create'}}" class="project-footer result-footer">
+    <button class="share-action" disabled="{{isSavingProject}}" bindtap="backToProjectList">返回</button><button class="share-action share-action-primary" disabled="{{isSavingProject}}" bindtap="createProjectFromForm">创建项目</button>
+   </view><view wx:elif="{{projectStep === 'details'}}" class="project-footer result-footer">
+    <button class="share-action" disabled="{{isSavingProject}}" bindtap="backToProjectList">返回项目列表</button><button class="share-action share-action-primary" disabled="{{isSavingProject}}" bindtap="saveProjectConfiguration">{{isSavingProject ? '正在保存…' : '确认保存'}}</button>
+   </view><view wx:else class="project-footer result-footer">
+    <button class="share-action" bindtap="continueAfterProjectSave">继续添加配置</button><button class="share-action share-action-primary" bindtap="closeProjectSheet">返回计算</button>
+   </view>
   </view>
+ </view>
 
   <include src="../../templates/result-report-canvas.wxml" />
-  <include src="../../templates/editor-navigation-guard.wxml" />
+ <include src="../../templates/editor-navigation-guard.wxml" />
 </view>

@@ -39,11 +39,24 @@ function projectRows(rows, fields) {
 
 function projectProductDetail(detail) {
   if (!detail) return null
+  const mainLightingSpecLabels = ['设备名称', '额定功率', '输入电压', '防护等级']
+  const lightingSpecRows = detail.type === 'lighting' ? detail.specRows : []
+  const mainSpecRows = lightingSpecRows.filter((row) => mainLightingSpecLabels.includes(row.label))
+  const additionalSpecRows = lightingSpecRows.filter((row) => (
+    row.label !== '设备分类' && !mainLightingSpecLabels.includes(row.label)
+  ))
+  const detailTabLabel = detail.bandRows.length
+    ? '分频参数'
+    : detail.viewRows && detail.viewRows.length
+      ? '镜头参数'
+      : additionalSpecRows.length ? '更多规格' : ''
+
   return {
     type: detail.type,
     model: detail.model,
     summary: detail.summary,
     category: detail.category,
+    detailTabLabel,
     statusKey: detail.statusKey,
     statusLabel: detail.statusLabel,
     stereoRows: detail.stereoRows,
@@ -54,6 +67,7 @@ function projectProductDetail(detail) {
     impedance: detail.impedance,
     minimumFrequencyText: detail.minimumFrequencyText,
     sensitivityText: detail.sensitivityText,
+    directivityAdjustmentDeg: detail.directivityAdjustmentDeg,
     hasCoverageData: detail.hasCoverageData,
     maximumSplText: detail.maximumSplText,
     maximumSplLabel: detail.maximumSplLabel,
@@ -61,7 +75,8 @@ function projectProductDetail(detail) {
     sensor: detail.sensor,
     megapixelsText: detail.megapixelsText,
     mountLabel: detail.mountLabel,
-    specRows: detail.specRows,
+    mainSpecRows,
+    additionalSpecRows,
     modeRows: detail.modeRows,
     dmxChannelGuide: detail.dmxChannelGuide
       ? {
@@ -83,7 +98,6 @@ function projectProductDetail(detail) {
       'missingText',
     ]),
     bandRows: detail.bandRows,
-    note: detail.note,
     missingParameters: detail.missingParameters,
     modules: detail.modules,
     source: detail.source,
@@ -97,6 +111,7 @@ function projectProductDetail(detail) {
 Page({
   data: {
     product: null,
+    detailTabIndex: 0,
     dmxImportVisible: false,
     dmxImportClosing: false,
     dmxImportModes: [],
@@ -132,6 +147,13 @@ Page({
     this.setData({ product: projectProductDetail(product) })
     wx.setNavigationBarTitle({ title: product ? product.model : '产品资料' })
     if (product) markProductViewed(type, model)
+  },
+
+  onDetailTabTap(event) {
+    const index = Number(event.currentTarget.dataset.index)
+    if (index === this.data.detailTabIndex) return
+    this.setData({ detailTabIndex: index })
+    vibrate('light')
   },
 
   onShow() {

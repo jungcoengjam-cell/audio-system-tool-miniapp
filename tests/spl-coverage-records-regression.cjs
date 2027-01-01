@@ -11,8 +11,6 @@ global.wx = {
   navigateTo(options) { navigation.push(options) },
 }
 
-let favoritePage
-global.Page = (definition) => { favoritePage = definition }
 
 const { GROUPS, normalizeGroupName, createScene, speakerSpec } = require('../pages/products/coverage/scene')
 const { coveragePreferences, restoreScene, coverageRecord } = require('../pages/products/coverage/record')
@@ -20,7 +18,6 @@ const records = require('../utils/records')
 const { openRecordEditor, getSession } = require('../utils/result-record-context')
 const { checkFavoriteLoad } = require('../pages/projects/favorite-load-check')
 const { buildReportImageTasks } = require('../pages/records/report-snapshot-adapter')
-const favoriteDetail = require('../pages/projects/favorite-detail')
 
 function enrichScene(scene) {
   scene.speakers = scene.speakers.map((speaker) => ({ ...speaker, ...speakerSpec(speaker.model) }))
@@ -196,16 +193,8 @@ const outsideAudienceProjectSessionId = openRecordEditor(outsideAudienceProjectR
 assert.equal(restoreScene(getSession(outsideAudienceFavoriteSessionId).preferences.coverage).seatX, 2)
 assert.equal(restoreScene(getSession(outsideAudienceProjectSessionId).preferences.coverage).seatX, 2)
 
-const displayedRows = favoriteDetail.formatCoveragePreferenceRows(favorite.preferences)
-assert.equal(displayedRows.length, 6)
-assert(displayedRows.some((row) => row.label === '音箱 #1' && row.value.includes('5.4 m')))
-assert(!displayedRows.some((row) => row.label.startsWith('原始字段')))
-favoritePage.favoriteId = favorite.id
-favoritePage.data = {}
-favoritePage.setData = (patch) => { Object.assign(favoritePage.data, patch) }
-assert.equal(favoritePage.refresh({ forceRefresh: true }), true)
-assert.equal(favoritePage.data.favorite.moduleLabel, '声场覆盖')
-assert.equal(favoritePage.data.favorite.trustLabel, '自由场直达声场模拟')
+assert.equal(favorite.preferences.coverage.speakers.length, 2)
+assert.equal(favorite.preferences.coverage.speakers[0].x, 5.37)
 
 const measureContext = { measureText(value) { return { width: [...String(value)].length * 10 } } }
 const report = buildReportImageTasks({ type: 'calculation', record: projectRecord }, project.name, measureContext)

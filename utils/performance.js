@@ -9,7 +9,6 @@ const TOOL_LOAD_PAGES = Object.freeze({
   '/pages/products/library': Object.freeze({ id: 'productLibrary', page: '产品资料库', final: true }),
   '/pages/dmx-layout/dmx-layout': Object.freeze({ id: 'dmxLayout', page: '灯位图', final: true }),
   '/pages/audio-wiring/index': Object.freeze({ id: 'audioWiring', page: '接线助手', final: true }),
-  '/pages/project-wiring/index': Object.freeze({ id: 'projectWiring', page: '通道与线缆', final: true }),
   '/pages/dmx-address/dmx-address': Object.freeze({ id: 'dmxAddress', page: '灯具编址', final: true }),
   '/pages/control-protocol/index': Object.freeze({ id: 'controlProtocol', page: '控制协议中转页', final: false }),
   '/pages/control-protocol/detail': Object.freeze({ id: 'controlProtocol', page: '控制协议资料页', final: true }),

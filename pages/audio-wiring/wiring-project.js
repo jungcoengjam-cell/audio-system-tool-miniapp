@@ -1,4 +1,4 @@
-const { projectChoice, filterProjects } = require('../common/project-save')
+const { projectChoice, filterProjects, findProjectSaveRecord } = require('../common/project-save')
 const {
   addRecordToProject,
   createProject,
@@ -91,13 +91,14 @@ function recordOrder(record, originalIndex) {
   return { originalIndex, updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0, createdAt: Number.isFinite(createdAt) ? createdAt : 0 }
 }
 
-function findCompatibleRecord(payload) {
+function findCompatibleRecord(payload, projectId) {
   if (!payload || payload.module !== 'audioWiring' || !payload.preferences) return null
-  const exact = getRecordByPayload(payload)
+  const exact = getRecordByPayload(payload, projectId ? { projectId } : {})
   if (exact) return exact
   const records = getRecords()
   return records.map((record, originalIndex) => ({ record, order: recordOrder(record, originalIndex) }))
     .filter(({ record }) => record.module === 'audioWiring'
+      && (!projectId || record.projectIds?.includes(projectId))
       && isLegacyCompatiblePreferences(record.preferences, payload.preferences))
     .sort((a, b) => b.order.updatedAt - a.order.updatedAt
       || b.order.createdAt - a.order.createdAt || a.order.originalIndex - b.order.originalIndex)[0]?.record || null
@@ -167,7 +168,8 @@ function currentProjectPayload(page) {
 }
 
 function projectMetadataDefaults(payload, projectId, recordId) {
-  const record = (recordId && getRecordById(recordId)) || findCompatibleRecord(payload)
+  const record = findProjectSaveRecord(projectId, recordId, getRecordById,
+    () => findCompatibleRecord(payload, projectId))
   const view = record ? getProjectRecordView(record, projectId) : null
   return view?.hasProjectMetadata
     ? { projectConfigName: view.title, projectConfigNote: view.projectNote || '' }

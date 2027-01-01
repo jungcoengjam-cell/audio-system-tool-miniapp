@@ -66,7 +66,11 @@ function fresh(modulePath) {
   delete require.cache[require.resolve(filename)]
   require(filename)
   page.setData = (changes, callback) => {
-    page.data = { ...page.data, ...changes }
+    for (const [key, value] of Object.entries(changes)) {
+      const nested = key.match(/^(projects|favorites)\[(\d+)\]\.(\w+)$/)
+      if (nested) page.data[nested[1]][Number(nested[2])][nested[3]] = value
+      else page.data[key] = value
+    }
     if (callback) callback()
   }
   return page
@@ -219,12 +223,20 @@ function checkProjectsFavoriteStates() {
   storage.set('audioTool.records.v1', [projectRecord])
   storage.set('audioTool.favorites.v1', [favorite])
   storage.set('audioTool.recovery.v1', [])
-  const favoriteDetail = fresh('pages/projects/favorite-detail.js')
-  favoriteDetail.onLoad({ id: favorite.id })
-  assert.equal(favoriteDetail.data.favorite.id, favorite.id)
-  assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord], '收藏详情读取不得改写项目记录')
-
-  favoriteDetail.removeCurrentFavorite()
+  const favoritesPage = fresh('pages/projects/projects.js')
+  favoritesPage.data.tabIndex = 1
+  favoritesPage.refresh({ forceRefresh: true })
+  assert.equal(favoritesPage.data.favorites[0].id, favorite.id)
+  assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord], '收藏列表读取不得改写项目记录')
+  const favoriteEvent = { currentTarget: { dataset: { id: favorite.id, index: 0 } } }
+  const revealFavorite = page => {
+    const touch = clientX => ({ currentTarget: { dataset: { list: 'favorites', id: favorite.id, index: 0 } }, touches: [{ clientX, clientY: 50 }] })
+    page.onListSwipeStart(touch(200))
+    page.onListSwipeMove(touch(140))
+    page.onListSwipeEnd()
+  }
+  revealFavorite(favoritesPage)
+  favoritesPage.confirmRemoveFavorite(favoriteEvent)
   assert.equal(modalRequests.length, 1)
   modalRequests.shift().success({ confirm: false })
   assert.deepEqual(storage.get('audioTool.favorites.v1'), [favorite], '取消移入恢复区应保留独立快照')
@@ -232,14 +244,15 @@ function checkProjectsFavoriteStates() {
   assert.equal(storage.get('audioTool.recovery.v1').length, 0)
   assert.equal(navigateBackCount, 0)
 
-  favoriteDetail.removeCurrentFavorite()
+  revealFavorite(favoritesPage)
+  favoritesPage.confirmRemoveFavorite(favoriteEvent)
   modalRequests.shift().success({ confirm: true })
   assert.deepEqual(storage.get('audioTool.favorites.v1'), [])
   assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord], '移除收藏不得删除关联项目记录')
   const recoveryFavorite = storage.get('audioTool.recovery.v1').find((entry) => entry.kind === 'favorite')
   assert.equal(recoveryFavorite.targetId, favorite.id)
   assert.deepEqual(recoveryFavorite.snapshot, favorite, '移入恢复区应保存完整收藏快照')
-  assert.equal(navigateBackCount, 1)
+  assert.equal(navigateBackCount, 0)
 
   resetRuntime()
   installRuntime()
@@ -248,24 +261,58 @@ function checkProjectsFavoriteStates() {
   storage.set('audioTool.records.v1', [projectRecord])
   storage.set('audioTool.favorites.v1', [favorite])
   storage.set('audioTool.recovery.v1', [])
-  const failedFavoriteDetail = fresh('pages/projects/favorite-detail.js')
-  failedFavoriteDetail.onLoad({ id: favorite.id })
+  const failedFavoritesPage = fresh('pages/projects/projects.js')
+  failedFavoritesPage.data.tabIndex = 1
+  failedFavoritesPage.refresh({ forceRefresh: true })
   writeFailure = true
-  failedFavoriteDetail.removeCurrentFavorite()
+  revealFavorite(failedFavoritesPage)
+  failedFavoritesPage.confirmRemoveFavorite(favoriteEvent)
   modalRequests.shift().success({ confirm: true })
   writeFailure = false
   assert.deepEqual(storage.get('audioTool.favorites.v1'), [favorite], '恢复区写入失败时收藏仍保留')
   assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord], '恢复区写入失败不能影响项目记录')
   assert.deepEqual(storage.get('audioTool.recovery.v1'), [])
-  assert.equal(navigateBackCount, 0, '恢复区写入失败不能离开收藏详情')
-  assert.equal(toasts.includes('操作失败，请重试'), true)
+  assert.equal(navigateBackCount, 0, '恢复区写入失败不能离开收藏列表')
+  assert.equal(toasts.includes('移入回收站失败，请重试'), true)
 
-  failedFavoriteDetail.removeCurrentFavorite()
+  revealFavorite(failedFavoritesPage)
+  failedFavoritesPage.confirmRemoveFavorite(favoriteEvent)
   modalRequests.shift().success({ confirm: true })
   assert.deepEqual(storage.get('audioTool.favorites.v1'), [], '存储恢复后允许重试移入恢复区')
   assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord])
   assert.equal(storage.get('audioTool.recovery.v1').length, 1)
-  assert.equal(navigateBackCount, 1)
+  assert.equal(navigateBackCount, 0)
+
+  const projectsPage = fresh('pages/projects/projects.js')
+  projectsPage.refresh({ forceRefresh: true })
+  const projectEvent = { currentTarget: { dataset: { list: 'projects', id: project.id, index: 0 } } }
+  const revealProject = () => {
+    const touch = clientX => ({ ...projectEvent, touches: [{ clientX, clientY: 50 }] })
+    projectsPage.onListSwipeStart(touch(200))
+    projectsPage.onListSwipeMove(touch(140))
+    projectsPage.onListSwipeEnd()
+  }
+  revealProject()
+  projectsPage.confirmRemoveProject(projectEvent)
+  modalRequests.shift().success({ confirm: false })
+  assert.deepEqual(storage.get('audioTool.projects.v1'), [project])
+  revealProject()
+  projectsPage.confirmRemoveProject(projectEvent)
+  writeFailure = true
+  modalRequests.shift().success({ confirm: true })
+  writeFailure = false
+  assert.deepEqual(storage.get('audioTool.projects.v1'), [project], '项目移入失败保留项目')
+  assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord])
+  revealProject()
+  projectsPage.confirmRemoveProject(projectEvent)
+  modalRequests.shift().success({ confirm: true })
+  assert.deepEqual(storage.get('audioTool.projects.v1'), [])
+  assert.deepEqual(storage.get('audioTool.records.v1'), [projectRecord], '项目记录保留关联供恢复')
+  const projectEntry = storage.get('audioTool.recovery.v1').find(entry => entry.kind === 'project')
+  assert.equal(projectEntry.targetId, project.id)
+  assert(require('../utils/records').restoreRecoveryEntry(projectEntry.id))
+  assert.equal(storage.get('audioTool.projects.v1')[0].id, project.id)
+  assert.equal(storage.get('audioTool.projects.v1')[0].name, project.name)
 }
 
 try {

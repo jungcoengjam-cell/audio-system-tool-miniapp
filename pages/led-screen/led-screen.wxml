@@ -1,7 +1,7 @@
 <template name="led-number-field">
   <view class="field {{fieldErrors[field] ? 'field-error' : ''}}">
     <view class="field-label">{{label}}</view>
-    <view class="input-wrap"><input type="digit" value="{{value}}" data-field="{{field}}" bindinput="onFieldInput" bindblur="onFieldBlur" /><text>{{unit}}</text></view>
+    <view class="input-wrap"><input type="digit" value="{{value}}" data-field="{{field}}" bindinput="onFieldInput" bindblur="onFieldBlur" /><text class="{{unit == 'cm' ? 'field-unit-centimeters' : ''}}">{{unit}}</text></view>
     <view wx:if="{{fieldErrors[field]}}" class="field-error-text">{{fieldErrors[field]}}</view>
   </view>
 </template>
@@ -47,6 +47,7 @@
                 <view><text class="legend-swatch legend-wall"></text><text>墙体</text></view>
                 <view><text class="legend-swatch legend-frame"></text><text>包边</text></view>
                 <view><text class="legend-swatch legend-screen"></text><text>净屏</text></view>
+                <text wx:if="{{result.gridSimplified}}">网格已简化</text>
               </view>
             </view>
           </view>
@@ -61,7 +62,7 @@
           <view class="tertiary-grid">
             <view class="tertiary-item"><view class="tertiary-value">{{result.resolutionText}}</view><view class="tertiary-label">估算分辨率</view></view>
             <view class="tertiary-item"><view class="tertiary-value">{{result.pitchText}}</view><view class="tertiary-label">{{result.pitchModeLabel}}</view></view>
-            <view class="tertiary-item"><view class="tertiary-value">{{result.actualRatioText}}</view><view class="tertiary-label">实际比例 · 偏差 {{result.ratioDeviationText}}</view></view>
+            <view class="tertiary-item"><view class="tertiary-value">{{result.actualRatioText}}</view><view class="tertiary-label">实际比例 <text class="tertiary-deviation">偏差 {{result.ratioDeviationText}}</text></view></view>
           </view>
           <view wx:if="{{result.ratioFallback}}" class="ratio-fallback-note">{{result.ratioFallbackText}}</view>
 

@@ -52,15 +52,15 @@
       </block>
 
       <view wx:elif="{{calculationState === 'invalid' || calculationState === 'incomplete'}}" class="result-message result-message-warning">
-        <text class="result-message-title">{{result ? '请核对输入级档位' : '参数尚未齐全'}}</text>
-        <text wx:if="{{!loadReminderActive || calculationState !== 'incomplete'}}" class="result-message-copy">{{outputHint}}</text>
+        <text class="result-message-title">{{result ? '请核对输入级档位' : nextInput ? '待选' + nextInput.label : '参数尚未齐全'}}</text>
+        <view wx:if="{{nextInput && activeGroup !== nextInput.group}}" class="next-input" role="button" data-group="{{nextInput.group}}" catchtap="onGroupTap">
+          去{{nextInput.group === 'amplifier' ? '功放' : nextInput.group === 'load' ? '负载' : '标定'}}组 ›
+        </view>
+        <text wx:if="{{!nextInput}}" class="result-message-copy">{{outputHint}}</text>
       </view>
       <view wx:else class="result-message">
         <text class="result-message-title">{{outputStatus}}</text>
         <text class="result-message-copy">{{outputHint}}</text>
-      </view>
-      <view wx:if="{{loadReminderActive}}" class="load-reminder" role="status">
-        {{calculationState === 'incomplete' ? outputHint : '请确认当前工作模式并选择有效负载阻抗；输入完整后结果会自动更新。'}}
       </view>
     </view>
   </view>
@@ -68,7 +68,7 @@
   <view class="input-pane">
     <view class="editor-heading">
       <text class="editor-title">输入设置</text>
-      <text wx:if="{{selectedAmplifier}}" class="amplifier-summary" aria-label="当前功放型号 {{selectedAmplifier.model}}">{{selectedAmplifier.model}}</text>
+      <text wx:if="{{selectedAmplifier && activeGroup !== 'amplifier'}}" class="amplifier-summary" aria-label="当前功放型号 {{selectedAmplifier.model}}">{{selectedAmplifier.model}}</text>
     </view>
     <view class="group-tabs" role="tablist">
       <button wx:for="{{groupTabs}}" wx:key="key" class="group-tab {{activeGroup === item.key ? 'group-tab-active' : ''}}" role="tab" aria-selected="{{activeGroup === item.key}}" data-group="{{item.key}}" bindtap="onGroupTap">{{item.label}}</button>
@@ -98,14 +98,12 @@
             </view>
           </view>
           <text wx:else class="field-help">选择功放型号后显示说明书确认的输入级档位。</text>
+          <text wx:if="{{nextInput && nextInput.field === 'stage'}}" class="field-help field-prompt" role="status">请核对并选择{{stageTypeLabel}}。</text>
         </view>
       </view>
 
       <view wx:elif="{{activeGroup === 'load'}}" class="editor-group">
         <block wx:if="{{showPowerContext}}">
-          <view wx:if="{{loadReminderActive}}" class="load-reminder load-reminder-editor" role="status">
-            请确认当前工作模式并选择有效负载阻抗；输入完整后结果会自动更新。
-          </view>
           <view class="field-row">
             <text class="field-label">功放模式</text>
             <view class="choice-grid choice-grid-modes">
@@ -125,6 +123,7 @@
               </view>
             </picker>
             <text class="field-help">按当前模式的说明书功率表选择，不对未列出的阻抗插值。</text>
+            <text wx:if="{{nextInput && nextInput.field === 'impedance'}}" class="field-help field-prompt" role="status">请确认工作模式并选择有效负载阻抗。</text>
           </view>
         </block>
       </view>

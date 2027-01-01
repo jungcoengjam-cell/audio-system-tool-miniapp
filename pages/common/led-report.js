@@ -1,3 +1,5 @@
+const { fontString, roundedRect } = require('../../utils/report-drawing')
+const LED_GRID_LIMIT = 200
 const REPORT_CANVAS_ID = 'ledScreenReportCanvas'
 const REPORT_WIDTH = 750
 const REPORT_HEIGHT = 1580
@@ -8,18 +10,14 @@ const CONTENT_WIDTH = CARD_WIDTH - CARD_PADDING * 2
 const COLORS = {
   background: '#f5f7f6', card: '#ffffff', mint: '#eaf7f5', accent: '#087f70',
   blue: '#eef6ff', warning: '#fff5e8', text: '#1d1d1f', secondary: '#5f6869',
-  tertiary: '#778181', line: '#d8e5e2', wall: '#f5f7fa', frame: '#c7c7cc',
-  screen: '#4f46e5', warningText: '#80530f',
+  tertiary: '#778181', line: '#d8e5e2', wall: '#e8e8ed', wallEdge: '#5f5f64', frame: '#c7c7cc',
+  frameEdge: '#8e8e93', screen: '#4f46e5', screenEdge: '#3730a3', warningText: '#80530f',
 }
 const DARK_COLORS = {
   background: '#111214', card: '#1c1d20', mint: '#18332f', accent: '#5bd0b9',
   blue: '#1b2d3e', warning: '#382817', text: '#f2f3f5', secondary: '#c4c7cc',
-  tertiary: '#a9abb0', line: '#3b3e42', wall: '#1b1d20', frame: '#484a50',
-  screen: COLORS.screen, warningText: '#ffd08a',
-}
-
-function fontString(size, weight = 400) {
-  return `${weight} ${size}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`
+  tertiary: '#a9abb0', line: '#3b3e42', wall: '#2c2c2e', wallEdge: '#c7c7cc', frame: '#626268',
+  frameEdge: '#747479', screen: '#5856d6', screenEdge: '#8d89ff', warningText: '#ffd08a',
 }
 
 function setText(context, size, color = COLORS.secondary, weight = 400, align = 'left') {
@@ -58,23 +56,6 @@ function wrapMeasuredText(context, value, maxWidth, size, weight = 400) {
     lines.push(line)
   })
   return lines.length ? lines : ['']
-}
-
-function roundedRect(context, x, y, width, height, radius, fillStyle) {
-  if (typeof context.setFillStyle === 'function') context.setFillStyle(fillStyle)
-  const r = Math.max(0, Math.min(radius, width / 2, height / 2))
-  context.beginPath()
-  context.moveTo(x + r, y)
-  context.lineTo(x + width - r, y)
-  context.quadraticCurveTo(x + width, y, x + width, y + r)
-  context.lineTo(x + width, y + height - r)
-  context.quadraticCurveTo(x + width, y + height, x + width - r, y + height)
-  context.lineTo(x + r, y + height)
-  context.quadraticCurveTo(x, y + height, x, y + height - r)
-  context.lineTo(x, y + r)
-  context.quadraticCurveTo(x, y, x + r, y)
-  context.closePath()
-  context.fill()
 }
 
 function strokeRect(context, x, y, width, height, color, lineWidth = 1) {
@@ -152,11 +133,14 @@ function buildLedScreenReportLayout(context, payload) {
   const diagramTop = wallLabelTop + wallLabelLines.length * 24 + 7
   const outerTop = diagramTop + diagramHeight + 18
   const clearanceTop = outerTop + outerFrameLines.length * 23 + 12
-  const diagramCardHeight = clearanceTop + clearanceLines.length * 23 + CARD_PADDING
+  const legendTop = clearanceTop + clearanceLines.length * 23 + 12
+  const gridNote = result.columns > LED_GRID_LIMIT || result.rows > LED_GRID_LIMIT
+    ? `网格已简化 · ${result.columns} 列 × ${result.rows} 行` : ''
+  const diagramCardHeight = legendTop + 25 + (gridNote ? 25 : 0) + CARD_PADDING
   layout.sections.push({
     type: 'diagram', y, height: diagramCardHeight, titleLines: diagramTitleLines,
     titleHeight, wallLabelTop, wallLabelLines, diagramWall, diagramHeight,
-    outerTop, outerFrameLines, clearanceTop, clearanceLines,
+    outerTop, outerFrameLines, clearanceTop, clearanceLines, legendTop, gridNote,
   })
   y += diagramCardHeight + 18
 
@@ -228,7 +212,7 @@ function drawWallDiagram(context, payload, section, colors) {
 
   if (typeof context.setFillStyle === 'function') context.setFillStyle(colors.wall)
   context.fillRect(wallX, wallY, wallWidth, wallHeight)
-  strokeRect(context, wallX, wallY, wallWidth, wallHeight, '#93a0ad', 2)
+  strokeRect(context, wallX, wallY, wallWidth, wallHeight, colors.wallEdge, 2)
 
   const wallWidthMeters = Number(input.wallWidthMeters)
   const wallHeightMeters = Number(input.wallHeightMeters)
@@ -238,7 +222,7 @@ function drawWallDiagram(context, payload, section, colors) {
   const frameHeight = result.installedHeightMeters / wallHeightMeters * wallHeight
   if (typeof context.setFillStyle === 'function') context.setFillStyle(colors.frame)
   context.fillRect(frameX, frameY, frameWidth, frameHeight)
-  strokeRect(context, frameX, frameY, frameWidth, frameHeight, '#8e8e93', 1)
+  strokeRect(context, frameX, frameY, frameWidth, frameHeight, colors.frameEdge, 1)
 
   const screenX = frameX + result.frameWidthMeters / result.installedWidthMeters * frameWidth
   const screenY = frameY + result.frameWidthMeters / result.installedHeightMeters * frameHeight
@@ -247,12 +231,10 @@ function drawWallDiagram(context, payload, section, colors) {
   if (typeof context.setFillStyle === 'function') context.setFillStyle(colors.screen)
   context.fillRect(screenX, screenY, screenWidth, screenHeight)
 
-  if (typeof context.setStrokeStyle === 'function') context.setStrokeStyle('rgba(255,255,255,.3)')
+  if (typeof context.setStrokeStyle === 'function') context.setStrokeStyle('rgba(255,255,255,.2)')
   if (typeof context.setLineWidth === 'function') context.setLineWidth(1)
-  const cellWidth = screenWidth / Math.max(1, result.columns)
-  const cellHeight = screenHeight / Math.max(1, result.rows)
-  const columnStep = Math.max(1, Math.ceil(3 / Math.max(cellWidth, 0.01)), Math.ceil(result.columns / 100))
-  const rowStep = Math.max(1, Math.ceil(3 / Math.max(cellHeight, 0.01)), Math.ceil(result.rows / 100))
+  const columnStep = Math.max(1, Math.ceil(result.columns / LED_GRID_LIMIT))
+  const rowStep = Math.max(1, Math.ceil(result.rows / LED_GRID_LIMIT))
   for (let column = columnStep; column < result.columns; column += columnStep) {
     const x = screenX + column / result.columns * screenWidth
     context.beginPath(); context.moveTo(x, screenY); context.lineTo(x, screenY + screenHeight); context.stroke()
@@ -261,6 +243,7 @@ function drawWallDiagram(context, payload, section, colors) {
     const y = screenY + row / result.rows * screenHeight
     context.beginPath(); context.moveTo(screenX, y); context.lineTo(screenX + screenWidth, y); context.stroke()
   }
+  strokeRect(context, screenX, screenY, screenWidth, screenHeight, colors.screenEdge)
 
   const badgeMaxWidth = Math.max(0, screenWidth - 12)
   const badgeText = `净屏 ${result.dimensionText}`
@@ -281,6 +264,17 @@ function drawWallDiagram(context, payload, section, colors) {
     section.y + section.outerTop + 17, 23, 18, colors.tertiary, 400, 'center')
   drawLines(context, section.clearanceLines, SIDE_MARGIN + CARD_PADDING,
     section.y + section.clearanceTop + 18, 23, 18, colors.secondary, 500)
+  const legendY = section.y + section.legendTop
+  ;[['墙体', colors.wall, colors.wallEdge], ['包边', colors.frame, colors.frameEdge],
+    ['净屏', colors.screen, colors.screenEdge]].forEach(([label, fill, edge], index) => {
+    const x = SIDE_MARGIN + CARD_PADDING + index * 105
+    context.setFillStyle(fill)
+    context.fillRect(x, legendY + 3, 16, 16)
+    strokeRect(context, x, legendY + 3, 16, 16, edge)
+    drawText(context, label, x + 23, legendY + 18, 18, colors.secondary)
+  })
+  if (section.gridNote) drawText(context, section.gridNote, SIDE_MARGIN + CARD_PADDING,
+    legendY + 42, 18, colors.secondary)
 }
 
 function drawMetricCell(context, cell, colors) {
@@ -361,6 +355,6 @@ function buildLedScreenReportPayload(state) {
 }
 
 module.exports = {
-  REPORT_CANVAS_ID, REPORT_HEIGHT, REPORT_WIDTH,
+  REPORT_CANVAS_ID, REPORT_HEIGHT, REPORT_WIDTH, LED_GRID_LIMIT,
   buildLedScreenReportLayout, buildLedScreenReportPayload, drawLedScreenReport, wrapMeasuredText,
 }

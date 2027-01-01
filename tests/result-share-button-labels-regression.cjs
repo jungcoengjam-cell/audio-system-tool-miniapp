@@ -41,11 +41,6 @@ const CASES = [
     footerClass: ['export-actions', 'result-footer'],
     handlers: ['shareImage', 'saveImage'],
   },
-  {
-    file: 'pages/project-wiring/index.wxml',
-    footerClass: ['wiring-sheet-actions', 'wiring-report-actions', 'result-footer'],
-    handlers: ['shareReportImage', 'saveReportImage'],
-  },
 ]
 const EXPECTED_LABELS = ['分享图片', '保存到相册']
 

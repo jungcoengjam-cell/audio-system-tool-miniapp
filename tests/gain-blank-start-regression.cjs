@@ -110,18 +110,19 @@ function testOrdinaryBlankStartup() {
   }
 }
 
-function testProjectCreatedBlankDraft() {
+function testProjectDraftContextApi() {
   const runtime = createRuntime()
   try {
     const projectPage = runtime.loadPage('../pages/records/project')
-    projectPage.data.workspaceError = false
-    projectPage.projectId = 'synthetic-project'
-    assert.strictEqual(projectPage.launchProjectModule('gainStructure'), true)
+    assert.strictEqual(projectPage.launchProjectModule, undefined,
+      'project detail does not expose the unbound calculator launch menu')
+    const { openProjectDraft } = require('../utils/result-record-context')
+    const sessionId = openProjectDraft('gainStructure', 'synthetic-project')
     assert.strictEqual(runtime.navigations.length, 1)
     const route = new URL(runtime.navigations[0].url, 'https://local.test')
     assert.strictEqual(route.searchParams.get('projectId'), 'synthetic-project')
-    const sessionId = route.searchParams.get('editorSessionId')
-    assert(sessionId, 'the real project entry supplies its editor session to the calculator route')
+    assert.strictEqual(route.searchParams.get('editorSessionId'), sessionId)
+    assert(sessionId, 'the project draft context API supplies its editor session to the calculator route')
 
     const page = runtime.loadPage('../pages/gain-structure/gain-structure')
     page.onLoad({ editorSessionId: sessionId })
@@ -176,6 +177,6 @@ function testExistingValidSessionBaseline() {
 }
 
 testOrdinaryBlankStartup()
-testProjectCreatedBlankDraft()
+testProjectDraftContextApi()
 testExistingValidSessionBaseline()
 process.stdout.write('PASS gain blank startup, project draft entry, and valid editor session baseline\n')

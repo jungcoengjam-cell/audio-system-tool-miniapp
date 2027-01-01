@@ -22,6 +22,7 @@
 .status-chip-warning{border-color:rgba(154,91,0,.2);background:#fff3df;color:#9a5b00}
 .result-label{color:var(--theme-text);font-size:16px;font-weight:600;line-height:1.45}
 .cable-spec{margin-top:8px;color:var(--theme-accent-text);font-size:clamp(24px,8vw,31px);font-weight:600;line-height:1.25;letter-spacing:-.35px;overflow-wrap:anywhere}
+.cable-spec.cable-spec-review{color:var(--theme-text-secondary);font-size:20px}
 .result-subtitle{margin-top:8px;color:var(--theme-text-secondary);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .cable-rvv,.cable-speaker{font-size:clamp(30px,10.5vw,42px);font-weight:700}
 .cable-unit{color:var(--theme-text-secondary);font-size:13px;font-weight:500;white-space:nowrap}
@@ -43,10 +44,14 @@
 .cable-number{margin:0 2px 9px 0;font-size:14px;white-space:nowrap}
 .cable-axis{text-align:right}
 .cable-caption{padding:10px 0 14px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.cable-power-chain{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px;color:var(--theme-text);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.cable-power-chain text{white-space:nowrap}
+.cable-caption-meta{margin-top:4px;color:var(--theme-text-secondary);font-size:13px}
 .notes-toggle{display:flex;align-items:center;justify-content:flex-end;min-height:44px;min-width:52px;margin:-10px 0;color:var(--theme-accent-text);font-size:14px}
 .notes-chevron{border-bottom:1.5px solid currentColor;border-right:1.5px solid currentColor;margin:-4px 3px 0 7px;width:6px;height:6px;transform:rotate(45deg)}
 .notes-chevron-up{transform:rotate(225deg);margin-top:4px}
 .cable-facts{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,.75fr);gap:8px;padding-top:12px;border-top:1px solid var(--theme-divider);color:var(--theme-text-secondary);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.cable-facts-chart{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .result-subtitle + .cable-facts{margin-top:10px}
 .cable-value{margin-top:3px;color:var(--theme-text);font-size:17px;font-weight:600}
 .warning-card{box-sizing:border-box;margin-top:10px;padding:12px 14px;border:1px solid var(--theme-divider);border-radius:16px;background:var(--theme-surface-muted);box-shadow:none}
@@ -181,6 +186,7 @@
   .page-root{background:var(--theme-page-bg);color:var(--theme-text)}
   .mode-tab.mode-tab-active .mode-label{color:var(--theme-accent-text)}
   .cable-spec{color:var(--theme-accent-text)}
+  .cable-spec.cable-spec-review{color:var(--theme-text-secondary)}
   .result-card{border-color:var(--theme-divider);background:var(--theme-surface);color:var(--theme-text);box-shadow:0 5px 18px var(--theme-shadow)}
   .status-chip-warning{border-color:var(--theme-warning);background:var(--theme-warning-soft);color:var(--theme-warning)}
   .warning-card{border-color:var(--theme-warning);background:var(--theme-warning-soft)}

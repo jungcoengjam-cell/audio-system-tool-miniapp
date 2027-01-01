@@ -72,16 +72,11 @@ const originalPageCss = selectedWxss([
       '.home-primary-button,.home-secondary-button',
     ],
   },
-  {
-    file: '../pages/projects/favorite-detail.wxss',
-    selectors: ['.favorite-detail-page', '.favorite-data-panel', '.favorite-section-title', '.favorite-data-actions', '.favorite-raw-toggle', '.favorite-raw-value'],
-  },
 ])
 
 const fixtureCases = [
   ['basis-full-content', '用途、公式、参数与单位、来源、适用边界。包含完整解释文本与多段示例。'],
   ['knowledge-formula-content', '距离估算公式与说明文本。先根据测量条件判断变量，再按公式逐项代入。'],
-  ['favorite-raw-content', '保存时的完整原始字段，逐行呈现，不省略较长参数值。'],
   ['troubleshoot-path-content', '第一步排查路径与答案。确认输入信号，再逐级核查路由和设备状态。'],
   ['led-viewing-details-content', '观看距离校核的完整说明，包含范围、单位和适用条件。'],
 ]
@@ -103,7 +98,6 @@ const basisFields = [
 ]
 const basisMarkup = basisFields.map(([label, copy], index) => `<div class="basis-full-field ${index === basisFields.length - 1 ? 'basis-full-field-last' : ''}"><div class="basis-full-label">${label}</div><div class="basis-full-copy">${copy} ${'在不同条件下请逐项核实输入与单位。'.repeat(index === 1 ? 3 : 1)}</div></div>`).join('')
 
-const longRawText = Array.from({ length: 18 }, (_unused, index) => `  "parameter_${String(index + 1).padStart(2, '0')}": "较长原始字段值 ${'A7B9-'.repeat(9)} ${index + 1}",`).join('\n')
 const html = `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -122,14 +116,6 @@ ${sharedCss}
       <div class="real-sample-heading">Basis: five complete explanation fields</div>
       <button class="home-secondary-button basis-full-toggle">展开完整计算说明</button>
       <div id="real-basis" class="disclosure-motion disclosure-motion-open" aria-hidden="false"><div class="disclosure-motion-inner"><div class="home-panel basis-section basis-full-panel"><div class="home-section-title"><span class="basis-section-index">03</span>完整计算说明</div>${basisMarkup}</div></div></div>
-    </section>
-    <section class="fixture-theme-root home-page favorite-detail-page">
-      <div class="real-sample-heading">Favorite: raw parameters</div>
-      <div class="home-panel favorite-data-panel">
-        <div class="favorite-section-title">保存时的完整参数</div>
-        <div class="favorite-data-actions"><button class="favorite-raw-toggle">收起原始字段</button></div>
-        <div id="real-favorite" class="disclosure-motion disclosure-motion-open" aria-hidden="false"><div class="disclosure-motion-inner"><div class="favorite-raw-value">{\n${longRawText}\n}</div></div></div>
-      </div>
     </section>
   </div>
 </main>
@@ -193,14 +179,13 @@ async function run() {
 
     const actualClassSamples = await browser.evaluate(`(()=>{
       const measure = id => { const wrapper=document.getElementById(id), inner=wrapper.querySelector('.disclosure-motion-inner'), rect=wrapper.getBoundingClientRect(), innerRect=inner.getBoundingClientRect(); const descendants=[...inner.querySelectorAll('*')].map(node=>node.getBoundingClientRect()); return {height:rect.height,naturalHeight:innerRect.height,scrollHeight:inner.scrollHeight,clientHeight:inner.clientHeight,scrollWidth:inner.scrollWidth,clientWidth:inner.clientWidth,firstChildTop:descendants[0]?.top,lastChildBottom:Math.max(...descendants.map(item=>item.bottom)),innerBottom:innerRect.bottom} }
-      return {viewportWidth:document.documentElement.clientWidth,dark:matchMedia('(prefers-color-scheme: dark)').matches,themeSurface:getComputedStyle(document.querySelector('.favorite-data-panel')).backgroundColor,basis:measure('real-basis'),favorite:measure('real-favorite'),basisFields:document.querySelectorAll('#real-basis .basis-full-field').length,favoriteLines:document.querySelector('#real-favorite .favorite-raw-value').textContent.trim().split('\\n').length}
+      return {viewportWidth:document.documentElement.clientWidth,dark:matchMedia('(prefers-color-scheme: dark)').matches,themeSurface:getComputedStyle(document.querySelector('.basis-full-panel')).backgroundColor,basis:measure('real-basis'),basisFields:document.querySelectorAll('#real-basis .basis-full-field').length}
     })()`)
     assert.equal(actualClassSamples.viewportWidth, 320)
     assert.equal(actualClassSamples.dark, true)
     assert.equal(actualClassSamples.themeSurface, 'rgb(28, 28, 30)')
     assert.equal(actualClassSamples.basisFields, 5)
-    assert(actualClassSamples.favoriteLines >= 18)
-    for (const [name, sample] of Object.entries({ basis: actualClassSamples.basis, favorite: actualClassSamples.favorite })) {
+    for (const [name, sample] of Object.entries({ basis: actualClassSamples.basis })) {
       assert(sample.height > 0 && Math.abs(sample.height - sample.naturalHeight) < 1, `${name} original-class wrapper should fit its natural expanded content: ${JSON.stringify(sample)}`)
       assert(sample.scrollHeight <= sample.clientHeight + 1, `${name} inner should not clip vertically: ${JSON.stringify(sample)}`)
       assert(sample.scrollWidth <= sample.clientWidth + 1, `${name} inner should not clip horizontally at 320px: ${JSON.stringify(sample)}`)
@@ -208,7 +193,7 @@ async function run() {
     }
 
     const screenshots = {}
-    for (const [name, selector] of [['basis', '.basis-detail-page'], ['favorite', '.favorite-detail-page']]) {
+    for (const [name, selector] of [['basis', '.basis-detail-page']]) {
       await browser.evaluate(`window.scrollTo(0,document.querySelector('${selector}').getBoundingClientRect().top+window.scrollY)`)
       screenshots[name] = path.join(os.tmpdir(), `audio-miniapp-disclosure-motion-320-dark-${name}.png`)
       await browser.screenshot(screenshots[name])
@@ -221,7 +206,7 @@ async function run() {
       `reduced motion should disable disclosure transitions: ${JSON.stringify(reduced)}`)
 
     console.log(JSON.stringify({
-      scope: 'shared CSS fixture checks for all five disclosure IDs; original-class CSS geometry samples for two selected page excerpts only',
+      scope: 'shared CSS fixture checks for four disclosure IDs; original-class CSS geometry sample for the basis page excerpt',
       environment: 'headless Chromium, not WeChat DevTools or a physical device',
       viewport: '320 CSS px, dark theme for content geometry samples',
       initial,

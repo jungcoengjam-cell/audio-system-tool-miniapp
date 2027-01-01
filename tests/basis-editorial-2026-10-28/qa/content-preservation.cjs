@@ -51,7 +51,12 @@ for (const frozen of baseline.tools) {
     comparisonBaseline.basis.sourceFiles[0] = 'pages/gain-structure/calculation.js · calculateGainStructure'
     assert.equal(typeof require('../../../pages/gain-structure/calculation').calculateGainStructure, 'function')
   }
+  comparisonBaseline.presentation = {
+    figure: comparisonBaseline.presentation.figure,
+    completeExplanation: comparisonBaseline.presentation.completeExplanation,
+  }
   assertBaselineValues(comparisonBaseline, {
+
     id: frozen.id,
     title: current.title,
     category: current.category,

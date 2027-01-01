@@ -4,11 +4,11 @@
     "pages/projects/projects",
     "pages/index/index",
     "pages/settings/settings",
-    "pages/projects/favorite-detail",
     "pages/projects/recovery",
     "pages/limiter/limiter",
     "pages/spl/spl",
-    "pages/cable/cable"
+    "pages/cable/cable",
+    "pages/settings/about"
   ],
   "subPackages": [
     {
@@ -42,13 +42,6 @@
       ]
     },
     {
-      "root": "pages/project-wiring",
-      "pages": [
-        "index",
-        "report-bridge"
-      ]
-    },
-    {
       "root": "pages/control-protocol",
       "pages": [
         "index",
@@ -59,7 +52,8 @@
       "root": "pages/products",
       "pages": [
         "library",
-        "detail"
+        "detail",
+        "comparison"
       ]
     },
     {
@@ -81,7 +75,6 @@
       "network": "wifi",
       "packages": [
         "pages/audio-wiring",
-        "pages/project-wiring",
         "pages/dmx-address",
         "pages/camera",
         "pages/led-screen",

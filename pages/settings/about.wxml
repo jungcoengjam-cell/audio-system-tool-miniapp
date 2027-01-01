@@ -1,0 +1,11 @@
+<scroll-view class="home-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+  <view class="home-page about-page">
+    <view class="about-info-panel">
+      <view class="about-info-row"><text class="about-info-label">小程序版本</text><text class="about-info-value">{{appVersion}}</text></view>
+      <view class="about-info-row"><text class="about-info-label">产品数据复核</text><text class="about-info-value">{{productDataDate}}</text></view>
+      <view class="about-info-row"><text class="about-info-label">本地存储</text><text wx:if="{{storageHealth}}" class="about-info-value">{{storageHealth.currentSize}} / {{storageHealth.limitSize}} KB（{{storageHealth.percent}}%）</text><text wx:else class="about-info-value">暂时无法读取用量</text></view>
+    </view>
+    <view class="about-storage-note">项目和收藏仅保存在本机，不会同步到云端。</view>
+    <view wx:if="{{storageHealth.warning}}" class="about-storage-warning">本地存储空间较少，建议先导出重要项目报告。</view>
+  </view>
+</scroll-view>

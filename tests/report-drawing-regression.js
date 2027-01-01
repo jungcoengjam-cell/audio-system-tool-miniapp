@@ -234,7 +234,7 @@ assert.deepStrictEqual(Object.keys(require('../utils/result-report')).sort(), [
   'drawResultReport', 'getExportDimensions',
 ])
 assert.deepStrictEqual(Object.keys(require('../pages/common/led-report')).sort(), [
-  'REPORT_CANVAS_ID', 'REPORT_HEIGHT', 'REPORT_WIDTH', 'buildLedScreenReportLayout', 'buildLedScreenReportPayload',
+  'LED_GRID_LIMIT', 'REPORT_CANVAS_ID', 'REPORT_HEIGHT', 'REPORT_WIDTH', 'buildLedScreenReportLayout', 'buildLedScreenReportPayload',
   'drawLedScreenReport', 'wrapMeasuredText',
 ])
 console.log('report drawing regression passed')

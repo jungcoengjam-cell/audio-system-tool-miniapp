@@ -286,6 +286,7 @@ const devicePickerSharedWxss = read('styles/device-picker-shared.wxss')
 const projectWxml = read('pages/records/project.wxml')
 const projectWxss = read('pages/records/project.wxss')
 const libraryWxml = read('pages/products/library.wxml')
+const comparisonWxml = read('pages/products/comparison.wxml')
 const productDetailWxml = read('pages/products/detail.wxml')
 const ledWxml = read('pages/led-screen/led-screen.wxml')
 const ledWxss = read('pages/led-screen/led-screen.wxss')
@@ -565,10 +566,12 @@ check('dmx-current-selection-and-theme-state-semantics', () => {
 check('project-comparison-retirement-library-comparison-retained', () => {
   expect(!projectWxml.includes('comparison-') && !projectWxss.includes('.comparison-'),
     'project-level comparison selectors must remain retired per revision-2 acceptance')
-  expect(libraryWxml.includes('product-comparison-table')
-    && libraryWxml.includes('product-comparison-head')
-    && libraryWxml.includes('product-comparison-different'),
-  'product library comparison remains a separate active feature')
+  expect(libraryWxml.includes('bindtap="openComparison"')
+    && !libraryWxml.includes('product-comparison-table')
+    && comparisonWxml.includes('product-comparison-table')
+    && comparisonWxml.includes('product-comparison-head')
+    && comparisonWxml.includes('product-comparison-different'),
+  'comparison selection remains in the library and its table renders on the separate comparison page')
 })
 
 check('speaker-detail-spec-source-after-profile-removal', () => {

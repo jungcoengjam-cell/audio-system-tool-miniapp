@@ -2,7 +2,6 @@
 
 const assert = require('node:assert/strict')
 const { createRuntime } = require('./dmx-ui-refactor-2026-10-18/controller-runtime.cjs')
-const { makePage } = require('./project-wiring-d1-behavior-regression.cjs')
 
 function watchFiles() {
   const pending = []
@@ -71,49 +70,8 @@ async function checkLayout() {
   } finally { runtime.dispose() }
 }
 
-function checkWiring() {
-  const { page, canvas, clock } = makePage(25)
-  const pending = watchFiles()
-  try {
-    assert.equal(canvas.exports, 0)
-    page.generateExport('lines')
-    const images = page.data.reportImages
-    assert(images.length > 1)
-    assert(images.every(item => item.width > 0 && item.height > 0))
-    page.nextReportPage()
-    page.closeReportPreview()
-    assert.equal(page.data.workspaceOverlayPhases.report, 'closing')
-    assert.equal(page.data.reportImagePath, images[1].path)
-    clock.advanceBy(240)
-    assert(!page.data.reportPreviewVisible)
-    page.generateExport('lines')
-    page.generateExport('lines')
-    assert.deepEqual(pending.map(item => item.path), images.map(item => item.path))
-    pending.splice(0).reverse().forEach(item => item.success())
-    assert.equal(canvas.exports, images.length)
-    assert.equal(page.data.reportImagePath, images[0].path)
-    assert(page.data.reportPreviewVisible)
-    page.closeReportPreview()
-    clock.advanceBy(240)
-    page.generateExport('lines')
-    const checks = pending.splice(0)
-    checks[0].success()
-    assert(!page.data.reportPreviewVisible, 'every page must be checked before reuse')
-    checks.slice(1).forEach(item => item.fail())
-    assert.equal(canvas.exports, images.length * 2)
-    assert.notEqual(page.data.reportImagePath, images[0].path)
-    page.closeReportPreview()
-    clock.advanceBy(240)
-    page.generateExport('lines')
-    page.onHide()
-    pending.splice(0).forEach(item => item.success())
-    assert(!page.data.reportPreviewVisible)
-  } finally { page.onUnload() }
-}
-
 checkLayout().then(() => {
-  checkWiring()
-  console.log('Large report previews passed: deferred export, dimensions, cache, regeneration, lifecycle and stage restore')
+  console.log('Large DMX layout preview lifecycle passed: deferred export, dimensions, cache, regeneration, hide and theme')
 }).catch(error => {
   console.error(error)
   process.exitCode = 1

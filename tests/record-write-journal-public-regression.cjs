@@ -12,13 +12,17 @@ const key = {
   records: 'audioTool.records.v1', favorites: 'audioTool.favorites.v1',
   recovery: 'audioTool.recovery.v1', active: 'audioTool.activeProject.v1',
   backups: 'audioTool.storageMigrationBackups.v1', migration: 'audioTool.storageMigrationJournal.v1',
+  wiringRetirement: 'audioTool.projectWiringRetirement.v1',
 }
 const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value))
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const project = { id: 'p-independent', name: '已有项目', createdAt: 100, updatedAt: 200, notes: '  原始备注  ', opaque: { retained: true } }
 const record = { id: 'r-independent', module: 'spl', title: '已有结果', preferences: { distanceText: '8' }, resultText: '原始结果', projectIds: [project.id], favorite: false, archived: false, createdAt: 110, updatedAt: 210, opaque: { retained: true } }
 const favorite = { ...clone(record), id: 'f-independent', projectIds: [], originProjectIds: [project.id], favorite: true }
-const initial = { [key.schema]: 4, [key.projects]: [project], [key.records]: [record], [key.favorites]: [favorite], [key.recovery]: [] }
+const initial = {
+  [key.schema]: 4, [key.projects]: [project], [key.records]: [record],
+  [key.favorites]: [favorite], [key.recovery]: [], [key.wiringRetirement]: 1,
+}
 let journalKey
 const previousWx = global.wx
 const previousNow = Date.now
@@ -104,6 +108,7 @@ function check(name, run) {
 try {
   const normal = fixture()
   assert.equal(normal.warm().ok, true)
+  assert.equal(normal.store.get(key.wiringRetirement), 1, 'The completed project-wiring retirement marker is an ordinary seeded state value')
   assert.equal(normal.run(), true)
   const discovered = [...new Set(normal.trace.filter(e => e.op === 'set' && !Object.values(key).includes(e.key)).map(e => e.key))]
   assert.equal(discovered.length, 1, 'A successful multi-key operation must use exactly one dedicated undo journal')

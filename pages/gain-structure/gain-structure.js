@@ -266,16 +266,16 @@ function getInputReadiness(state) {
   const amplifier = amplifiers[state.amplifierIndex]
   const inputStage = amplifier ? amplifierInputStages[amplifier.model] : null
   if (!amplifier || !inputStage) {
-    return { complete: false, hint: '请选择功放型号和输入级档位；完整后结果会自动更新。' }
+    return { complete: false, group: 'amplifier', label: '功放型号', hint: '请选择功放型号和输入级档位；完整后结果会自动更新。' }
   }
   if (!validIndex(state.stageOptions || [], state.stageIndex)) {
-    return { complete: false, hint: '请先核对并选择输入级档位；完整后结果会自动更新。' }
+    return { complete: false, group: 'amplifier', field: 'stage', label: state.stageTypeLabel, hint: '请先核对并选择输入级档位；完整后结果会自动更新。' }
   }
   if (!validIndex(state.modes || [], state.modeIndex)) {
-    return { complete: false, hint: '请选择有效的功放工作模式。' }
+    return { complete: false, group: 'load', label: '功放工作模式', hint: '请选择有效的功放工作模式。' }
   }
   if (!validIndex(state.targetPeaks || [], state.targetPeakIndex)) {
-    return { complete: false, hint: '请选择有效的 DSP 目标峰值。' }
+    return { complete: false, group: 'calibration', label: 'DSP 目标峰值', hint: '请选择有效的 DSP 目标峰值。' }
   }
   if (inputStage.controlType === 'voltageGain') {
     const loadOption = state.loadOptions?.[state.loadIndex]
@@ -283,6 +283,9 @@ function getInputReadiness(state) {
       || state.loadIndex === 0 || !Number.isFinite(loadOption?.value)) {
       return {
         complete: false,
+        group: 'load',
+        field: 'impedance',
+        label: '通道负载阻抗',
         hint: '请确认当前工作模式并选择有效负载阻抗；完整后结果会自动更新。',
       }
     }
@@ -291,11 +294,13 @@ function getInputReadiness(state) {
 }
 
 function derivePageResult(state, hasInputs) {
-  if (!hasInputs) return { result: null, hint: '' }
+  if (!hasInputs) return { result: null, hint: '', nextInput: null }
   const readiness = getInputReadiness(state)
   return readiness.complete
-    ? { result: calculatePageResult(state), hint: '' }
-    : { result: null, hint: readiness.hint }
+    ? { result: calculatePageResult(state), hint: '', nextInput: null }
+    : { result: null, hint: readiness.hint, nextInput: {
+      group: readiness.group, label: readiness.label, ...(readiness.field ? { field: readiness.field } : {}),
+    } }
 }
 
 function buildCalculationView(result, hasInputs, incompleteHint = '') {
@@ -406,6 +411,7 @@ Page({
     calculationState: 'empty',
     hasValidResult: false,
     hasDraftInputs: false,
+    nextInput: null,
     hasSavedDraft: false,
     canReset: false,
     outputStatus: '等待输入',
@@ -468,7 +474,7 @@ Page({
       targetPeakIndex,
       pageContainerSupported,
     }
-    const { result, hint } = derivePageResult(pageState, hasSavedDraft)
+    const { result, hint, nextInput } = derivePageResult(pageState, hasSavedDraft)
     const inputRevision = this._inputRevision
     const finishViewUpdate = startMeasurement('增益架构/setData视图更新', { source: 'onLoad' })
     this.setData({
@@ -476,6 +482,7 @@ Page({
       targetPeakIndex,
       pageContainerSupported,
       result,
+      nextInput,
       hasSavedDraft,
       hasDraftInputs: hasSavedDraft,
       loadReminderActive: Boolean(amplifierState.showPowerContext && amplifierState.loadIndex === 0),
@@ -926,12 +933,14 @@ Page({
     const hasDraftInputs = Boolean(this.data.hasDraftInputs || hasInputChange)
     let result = this.data.result
     let hint = this.data.outputHint
+    let nextInput = this.data.nextInput
     const shouldDerive = hasInputChange || source === 'calculate'
     if (shouldDerive) {
       const finishCoreCalculation = startMeasurement('增益架构/核心计算', { source })
       const derived = derivePageResult(pageState, hasDraftInputs)
       result = derived.result
       hint = derived.hint
+      nextInput = derived.nextInput
       finishCoreCalculation({ valid: Boolean(result?.valid), complete: Boolean(result) })
     }
     const preferences = Number.isInteger(pageState.amplifierIndex)
@@ -958,6 +967,7 @@ Page({
     this.setData({
       ...changes,
       result,
+      nextInput,
       hasDraftInputs,
       hasSavedDraft: Boolean(preferences),
       loadReminderActive,
@@ -1301,6 +1311,7 @@ Page({
       activeGroup: 'amplifier',
       targetPeakIndex: 1,
       result: null,
+      nextInput: null,
       gainDetailsOpen: false,
       ...buildCalculationView(null, false),
       hasDraftInputs: false,

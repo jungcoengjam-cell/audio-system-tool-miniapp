@@ -77,7 +77,11 @@ const page = {
   ...pageDefinitions[0],
   data: clone(pageDefinitions[0].data),
   setData(value, callback) {
-    Object.entries(value).forEach(([key, item]) => { this.data[key] = item })
+    Object.entries(value).forEach(([key, item]) => {
+      const field = /^(projects|favorites)\[(\d+)\]\.(\w+)$/.exec(key)
+      if (field) this.data[field[1]][Number(field[2])][field[3]] = item
+      else this.data[key] = item
+    })
     if (callback) callback()
   },
 }
@@ -171,15 +175,15 @@ assert(invalidDeviceFavorite, '无法创建失效型号收藏测试夹具')
 page.onShow()
 assert.strictEqual(page.data.workspaceError, '')
 const projectsWxml = fs.readFileSync(path.join(root, 'pages/projects/projects.wxml'), 'utf8')
-const projectsWxss = fs.readFileSync(path.join(root, 'pages/projects/projects.wxss'), 'utf8').replace(/\s+/g, '')
-assert(projectsWxml.includes('data-id="{{item.id}}" bindtap="openFavorite"'),
-  '收藏卡片主体必须仍有直接入口')
-assert(projectsWxml.includes('class="favorite-card-footer" role="button" aria-label="查看保存时的参数和结果" data-id="{{item.id}}" catchtap="openFavoriteDetail">'),
-  '收藏卡片详情入口应有读屏名称、数据 ID 和阻止冒泡的 catchtap')
-assert(/\.favorite-card-footer\{[^}]*min-height:44px/.test(projectsWxss)
-  && /\.favorite-card-footer\{[^}]*box-sizing:border-box/.test(projectsWxss),
-'收藏卡片详情入口触区必须达到 44px 高并纳入盒尺寸计算')
-checkCase('项目页冷加载无新预检/上下文/设备依赖，卡片详情触区可访问且至少 44px', () => {})
+assert(/<view\b(?=[^>]*class="favorite-list-card list-swipe-content")(?=[^>]*data-id="\{\{item.id\}\}")(?=[^>]*catchtap="openFavorite")(?=[^>]*bindtouchstart="onListSwipeStart")(?=[^>]*bindtouchmove="onListSwipeMove")(?=[^>]*bindtouchend="onListSwipeEnd")[^>]*>/.test(projectsWxml)
+  && /class="list-swipe-delete"[^>]*catchtap="confirmRemoveFavorite"/.test(projectsWxml)
+  && !projectsWxml.includes('bindlongpress="confirmRemoveFavorite"'),
+  '收藏整行支持点按和左滑，删除由右侧操作触发')
+assert(!projectsWxml.includes('openFavoriteDetail') && !projectsWxml.includes('favorite-card-footer'),
+  '收藏列表不再提供独立详情入口')
+assert(projectsWxml.includes('favoriteHistory.id === item.id') && projectsWxml.includes('bindtap="openFavorite">收起'),
+  '无法载入的历史结果在原行展开并可收起')
+checkCase('项目页冷加载无新预检/上下文/设备依赖，收藏提供直达和左滑', () => {})
 
 const context = require('../utils/result-record-context')
 function favoriteRouteFor(url) {
@@ -236,15 +240,113 @@ checkCase('点击时加载的收藏预检 helper 不会注册额外页面', () =
   assert.strictEqual(pageDefinitions.length, 1)
 })
 
-checkCase('收藏详情 footer 仍可打开旧详情页且不创建会话', () => {
-  const beforeSessionWrites = storageWriteCounts.get(SESSIONS_KEY) || 0
-  const favoritesBefore = JSON.stringify(storage.get(FAVORITES_KEY))
-  page.openFavoriteDetail({ currentTarget: { dataset: { id: favoritesByModule.limiter.id } } })
-  assert.strictEqual(navigations.at(-1),
-    `/pages/projects/favorite-detail?id=${encodeURIComponent(favoritesByModule.limiter.id)}`)
-  assert.strictEqual(storageWriteCounts.get(SESSIONS_KEY) || 0, beforeSessionWrites)
-  assert.strictEqual(JSON.stringify(storage.get(FAVORITES_KEY)), favoritesBefore,
-    'footer 查看详情不得修改独立收藏')
+checkCase('左滑展开删除，取消保留收藏，确认后移入回收站', () => {
+  const favorite = favoritesByModule.gainStructure
+  const favoritesBefore = clone(storage.get(FAVORITES_KEY))
+  const index = page.data.favorites.findIndex((item) => item.id === favorite.id)
+  assert(index >= 0)
+  const event = { currentTarget: { dataset: { list: 'favorites', id: favorite.id, index } } }
+  const touch = (clientX, clientY) => ({ ...event, touches: [{ clientX, clientY }] })
+  let modal
+  global.wx.showModal = (options) => { modal = options }
+  page.confirmRemoveFavorite(event)
+  assert.equal(modal, undefined, '未展开时不能删除')
+  page.onListSwipeStart(touch(200, 100))
+  page.onListSwipeMove(touch(190, 160))
+  page.onListSwipeEnd()
+  assert(!page.data.favorites[index].swipeOpen, '纵向滚动不展开')
+  page.onListSwipeStart(touch(200, 100))
+  page.onListSwipeMove(touch(170, 102))
+  assert.equal(page.data.favorites[index].swipeOffset, -30, '横向拖动跟手')
+  page.onListSwipeEnd()
+  assert.equal(page.data.favorites[index].swipeOffset, 0, '未过半收回')
+  page.onListSwipeStart(touch(200, 100))
+  page.onListSwipeMove(touch(150, 102))
+  page.onListSwipeEnd()
+  assert.equal(page.data.favorites[index].swipeOffset, -72)
+  assert.equal(page.data.favorites[index].swipeOpen, true)
+  assert.equal(page.data.projectSwipeActive, false, '收藏左滑不隐藏项目新建入口')
+  assert.strictEqual(page.openFavorite(event), false, '滑动结束不误触打开')
+  page.confirmRemoveFavorite(event)
+  assert.equal(modal.confirmText, '移入')
+  modal.success({ confirm: false })
+  assert.deepEqual(storage.get(FAVORITES_KEY), favoritesBefore)
+  assert.equal(page.data.favorites[index].swipeOpen, false)
+  page.onListSwipeStart(touch(200, 100))
+  page.onListSwipeMove(touch(150, 102))
+  page.onListSwipeEnd()
+  page.confirmRemoveFavorite(event)
+  modal.success({ confirm: true })
+  assert(!storage.get(FAVORITES_KEY).some((item) => item.id === favorite.id))
+  assert(storage.get('audioTool.recovery.v1').some((item) => item.kind === 'favorite' && item.targetId === favorite.id))
+})
+
+checkCase('项目筛选后左滑正确项目，跨标签收起并可从回收站恢复', () => {
+  const first = records.createProject('滑动剧场甲')
+  const target = records.createProject('滑动剧场乙')
+  const payload = {
+    module: 'cable', title: '定压广播', summary: '100 m', resultText: '原结果',
+    preferences: { mode: 'constant', environment: 'indoor', constantPowerText: '100', constantDistanceText: '100' },
+  }
+  const record = records.addRecordToProject(payload, first.id, { name: '甲方案', note: '甲备注' })
+  assert.equal(records.addRecordToProject(payload, target.id, { name: '乙方案', note: '乙备注' }).id, record.id)
+  const recordsBefore = clone(storage.get(RECORDS_KEY))
+  const favoritesBefore = clone(storage.get(FAVORITES_KEY))
+  page.onTabTap({ currentTarget: { dataset: { index: 0 } } })
+  page.onProjectFilterTap({ currentTarget: { dataset: { key: 'calculation' } } })
+  page.onSearchInput({ detail: { value: '滑动剧场乙' } })
+  assert.deepEqual(page.data.projects.map((item) => item.id), [target.id])
+  assert.equal(page.data.projects[0].recordCount, 1)
+  const event = { currentTarget: { dataset: { list: 'projects', id: target.id, index: 0 } } }
+  const touch = (clientX, clientY) => ({ ...event, touches: [{ clientX, clientY }] })
+  const swipe = (x, y) => {
+    page.onListSwipeStart(touch(200, 100))
+    page.onListSwipeMove(touch(x, y))
+    page.onListSwipeEnd()
+  }
+  let modal
+  global.wx.showModal = (options) => { modal = options }
+  const routesBefore = navigations.length
+  page.confirmRemoveProject(event)
+  assert.equal(modal, undefined, '未展开时不能删除项目')
+  swipe(250, 101)
+  assert(!page.data.projects[0].swipeOpen, '右滑不展开')
+  assert.equal(page.data.projectSwipeActive, false)
+  page.openProject(event)
+  swipe(195, 160)
+  assert(!page.data.projects[0].swipeOpen, '纵向滚动不展开')
+  page.openProject(event)
+  swipe(150, 102)
+  assert.equal(page.data.projects[0].swipeOffset, -72)
+  assert.equal(page.data.projects[0].swipeOpen, true)
+  assert.equal(page.data.projectSwipeActive, true, '项目左滑时隐藏浮动新建按钮')
+  page.openProject(event)
+  assert.equal(navigations.length, routesBefore, '滑动不误开项目')
+  page.onTabTap({ currentTarget: { dataset: { index: 1 } } })
+  assert(!page.data.projects.find((item) => item.id === target.id).swipeOpen, '切换标签收起项目')
+  assert.equal(page.data.projectSwipeActive, false, '收起后恢复浮动新建按钮')
+  page.onTabTap({ currentTarget: { dataset: { index: 0 } } })
+  page.onProjectFilterTap({ currentTarget: { dataset: { key: 'calculation' } } })
+  page.onSearchInput({ detail: { value: '滑动剧场乙' } })
+  swipe(150, 102)
+  page.confirmRemoveProject(event)
+  assert(modal.content.includes('滑动剧场乙') && modal.content.includes('1 条计算记录'))
+  modal.success({ confirm: false })
+  assert(records.getProjects().some((item) => item.id === target.id), '取消保留项目')
+  assert.equal(page.data.projectSwipeActive, false, '取消后恢复浮动新建按钮')
+  swipe(150, 102)
+  page.confirmRemoveProject(event)
+  modal.success({ confirm: true })
+  assert(!records.getProjects().some((item) => item.id === target.id))
+  assert(records.getProjects().some((item) => item.id === first.id))
+  assert.deepEqual(storage.get(RECORDS_KEY), recordsBefore, '移入项目不改计算记录')
+  assert.deepEqual(storage.get(FAVORITES_KEY), favoritesBefore, '移入项目不改独立收藏')
+  const recovery = records.getRecoveryEntries().find((item) => item.kind === 'project' && item.targetId === target.id)
+  assert(recovery && records.restoreRecoveryEntry(recovery.id), '项目可从回收站恢复')
+  page.onShow()
+  assert(records.getProjects().some((item) => item.id === target.id))
+  assert.deepEqual(storage.get(RECORDS_KEY), recordsBefore)
+  assert.deepEqual(storage.get(FAVORITES_KEY), favoritesBefore)
 })
 
 for (const [label, favorite] of [
@@ -253,14 +355,20 @@ for (const [label, favorite] of [
   ['unknown module', { id: 'favorite-test-unknown' }],
   ['invalid device reference', invalidDeviceFavorite],
 ]) {
-  checkCase(`${label} 安全回退到收藏详情，不创建会话`, () => {
+  checkCase(`${label} 原地展开历史结果，不导航或创建会话`, () => {
     const beforeSessionWrites = storageWriteCounts.get(SESSIONS_KEY) || 0
     const beforeNavigations = navigations.length
+    const favoritesBefore = clone(storage.get(FAVORITES_KEY))
     const result = page.openFavorite({ currentTarget: { dataset: { id: favorite.id } } })
     assert.strictEqual(result, false)
-    assert.strictEqual(navigations.length, beforeNavigations + 1, `${label} 应回退到详情页`)
-    assert.strictEqual(navigations.at(-1),
-      `/pages/projects/favorite-detail?id=${encodeURIComponent(favorite.id)}`)
+    assert.strictEqual(navigations.length, beforeNavigations, `${label} 不应打开独立页面`)
+    const saved = favoritesBefore.find((item) => item.id === favorite.id)
+    assert.equal(page.data.favoriteHistory.id, favorite.id)
+    assert(page.data.favoriteHistory.reason)
+    assert.equal(page.data.favoriteHistory.resultText, saved.resultText)
+    page.openFavorite({ currentTarget: { dataset: { id: favorite.id } } })
+    assert.equal(page.data.favoriteHistory, null, '再次点按收起历史结果')
+    assert.deepEqual(storage.get(FAVORITES_KEY), favoritesBefore)
     assert.strictEqual(storageWriteCounts.get(SESSIONS_KEY) || 0, beforeSessionWrites)
   })
 }
@@ -317,11 +425,13 @@ checkCase('导航失败清理会话后允许再次尝试', () => {
   const preferenceKey = records.MODULES.limiter.preferenceKey
   const originalPreferences = { existingTemporaryWork: 'navigation-retry' }
   storage.set(preferenceKey, originalPreferences)
+  const toastStart = toastTitles.length
   failNextNavigation = true
   const failedSessionId = page.openFavorite({ currentTarget: { dataset: { id: favoritesByModule.limiter.id } } })
   assert.strictEqual(typeof failedSessionId, 'string')
   assert.strictEqual(context.getSession(failedSessionId), null, '导航失败回调应清理新会话')
   assert.deepStrictEqual(storage.get(preferenceKey), originalPreferences, '导航失败后应恢复进入前偏好')
+  assert(toastTitles.slice(toastStart).some(title => /打开失败.*重试/.test(title)), '导航失败应提示用户重试')
   const retrySessionId = page.openFavorite({ currentTarget: { dataset: { id: favoritesByModule.limiter.id } } })
   assert.strictEqual(typeof retrySessionId, 'string', '导航失败后同一收藏应可重试')
   assert.notStrictEqual(retrySessionId, failedSessionId)
@@ -329,6 +439,25 @@ checkCase('导航失败清理会话后允许再次尝试', () => {
   assert(context.attachResultEditor(editorPage, 'limiter', { editorSessionId: retrySessionId }))
   assert(context.finalizeResultEditor(editorPage))
   page.onShow()
+})
+
+checkCase('项目记录导航失败提示并恢复原参数，允许重试', () => {
+  const preferenceKey = records.MODULES.limiter.preferenceKey
+  const originalPreferences = { existingTemporaryWork: 'project-navigation-retry' }
+  const record = { id: 'project-record-test', module: 'limiter', preferences: favoritesByModule.limiter.preferences }
+  storage.set(preferenceKey, originalPreferences)
+  const toastStart = toastTitles.length
+  failNextNavigation = true
+  const failedSessionId = context.openRecordEditor(record, 'project-record', 'project-test')
+  assert.equal(context.getSession(failedSessionId), null)
+  assert.deepEqual(storage.get(preferenceKey), originalPreferences)
+  assert(toastTitles.slice(toastStart).some(title => /打开失败.*重试/.test(title)))
+  const retrySessionId = context.openRecordEditor(record, 'project-record', 'project-test')
+  assert.equal(context.getSession(retrySessionId).recordId, record.id)
+  const editor = { data: {}, setData(value) { Object.assign(this.data, value) } }
+  assert(context.attachResultEditor(editor, 'limiter', { editorSessionId: retrySessionId }))
+  assert(context.finalizeResultEditor(editor))
+  assert.deepEqual(storage.get(preferenceKey), originalPreferences)
 })
 
 checkCase('同卡连点只创建一个活动收藏会话', () => {

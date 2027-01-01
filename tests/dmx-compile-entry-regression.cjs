@@ -134,7 +134,9 @@ const FIXED_NOW = '2026-10-25T12:34:56.000Z'
 // The address-page WXSS and quick-panel WXML changes affect only their source hashes.
 // Replacing those hashes with HEAD values reproduced all 16 traces and the previous digest.
 // Previous frozen digest: 0196552caedda17af279d4e86d3f280c0a2265501697943cd960147b18b8de16
-const FROZEN_TRACE_SHA256 = '4e162722f40b115a2f85c78f1a82f728b5050c4297e609bf6b963a9d80b28fa2'
+// 2026-12-30 DMX card layout and accessible controls change only the address WXML/WXSS hashes.
+// Replacing those two hashes with HEAD content restores 4e162722f40b115a2f85c78f1a82f728b5050c4297e609bf6b963a9d80b28fa2 across all 16 traces.
+const FROZEN_TRACE_SHA256 = '72b969e908d5a4230fcdfeb01a31cc5babe07d5649bbdcd3956c9c8b0b17a0cd'
 // Hash of the approved result-subwindow CSS block in app.wxss. Any further
 // changes in that block require review before this narrowly scoped removal.
 const RESULT_PANEL_CSS_SHA256 = '7b8246563970fd68ac61a2ae4401b4810f564c936bc93d1df66b19ab89d63589'
@@ -372,11 +374,33 @@ function normalizeAuthorizedAnimationSource(relativePath, source) {
   // Validate the package moves before comparing the unchanged DMX compiler trace.
   if (relativePath === 'app.json') {
     const app = JSON.parse(source)
+    assert.equal(app.pages.at(-1), 'pages/settings/about', '关于页应为新增的末项主包路由')
+    app.pages.pop()
+    assert(!app.pages.includes('pages/settings/about'), '关于页路由应只注册一次')
+    assert(!app.pages.includes('pages/projects/favorite-detail'), '收藏详情路由已移除')
+    const recoveryPageIndex = app.pages.indexOf('pages/projects/recovery')
+    assert.equal(recoveryPageIndex, 4, '历史收藏详情应位于回收站之前')
+    app.pages.splice(recoveryPageIndex, 0, 'pages/projects/favorite-detail')
     const moved = ['camera', 'led-screen', 'dmx-layout', 'gain-structure']
     assert.deepEqual(app.subPackages.splice(0, moved.length),
       moved.map(name => ({ root: `pages/${name}`, pages: [name] })))
-    assert.deepEqual(app.preloadRule['pages/tools/tools'].packages.splice(-3),
+    assert(!app.subPackages.some((item) => item.root === 'pages/project-wiring'),
+      'current app.json intentionally removes the project wiring package')
+    const toolPreloadPackages = app.preloadRule['pages/tools/tools'].packages
+    assert.deepEqual(toolPreloadPackages,
+      ['pages/audio-wiring', 'pages/dmx-address', 'pages/camera', 'pages/led-screen', 'pages/gain-structure'],
+      '工具页有意取消项目布线分包的 Wi-Fi 预加载')
+    toolPreloadPackages.splice(1, 0, 'pages/project-wiring')
+    assert.deepEqual(toolPreloadPackages.splice(-3),
       ['pages/camera', 'pages/led-screen', 'pages/gain-structure'])
+    const productsPackage = app.subPackages.find((item) => item.root === 'pages/products')
+    assert(productsPackage, 'historical app.json reconstruction keeps the products package')
+    assert.deepEqual(productsPackage.pages, ['library', 'detail', 'comparison'],
+      'the native comparison route is the only current products-page addition')
+    productsPackage.pages.pop()
+    const controlProtocolIndex = app.subPackages.findIndex((item) => item.root === 'pages/control-protocol')
+    assert(controlProtocolIndex > 0, 'historical app.json reconstruction keeps the control protocol package')
+    app.subPackages.splice(controlProtocolIndex, 0, { root: 'pages/project-wiring', pages: ['index', 'report-bridge'] })
     for (const page of ['pages/dmx-address/dmx-address', 'pages/records/project']) {
       assert.deepEqual(app.preloadRule[page], { network: 'wifi', packages: ['pages/dmx-layout'] })
       delete app.preloadRule[page]

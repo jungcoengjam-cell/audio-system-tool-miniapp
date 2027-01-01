@@ -3,7 +3,7 @@
     <view class="home-header home-main-header">
       <view class="home-title home-main-title">工具</view>
       <view class="home-header-action" hover-class="home-pressed" bindtap="openSettings" role="button" aria-label="打开设置">
-        <text class="tools-settings-glyph" aria-hidden="true">⚙</text>
+        <view class="tools-settings-glyph" aria-hidden="true"></view>
       </view>
     </view>
 
@@ -23,10 +23,7 @@
       <button wx:for="{{tools}}" wx:key="id" class="home-tool-card" data-load-route="{{item.path}}" bindtap="onToolNavigationTap" hover-class="home-pressed" aria-label="打开{{item.title}}，{{item.subtitle}}">
         <view class="home-tool-icon-wrap"><image class="home-tool-icon" src="{{item.icon}}" mode="aspectFit" lazy-load aria-hidden="true" /></view>
         <view class="home-tool-title">
-          <block wx:if="{{item.id === 'projectWiring'}}">
-            <view class="home-tool-title-line">通道与</view><view class="home-tool-title-line">线缆</view>
-          </block>
-          <block wx:elif="{{item.id === 'camera'}}">
+          <block wx:if="{{item.id === 'camera'}}">
             <view class="home-tool-title-line">摄像机</view><view class="home-tool-title-line">视场角</view>
           </block>
           <block wx:elif="{{item.id === 'productLibrary'}}">

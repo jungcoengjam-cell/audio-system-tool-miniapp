@@ -9,6 +9,7 @@ const {
   roundedRect,
   setText,
   getExportDimensions,
+  fontString,
   strokeRoundedRect,
 } = require('../../utils/report-drawing')
 const { adaptCanvas2dContext, drawPreviewAtSize } = require('./preview-renderer')
@@ -25,12 +26,14 @@ const PREVIEW_GAP = 18
 
 function adaptLegacyReportPreviewContext(context) {
   const adapted = adaptCanvas2dContext(context)
+  let size = 12
   return {
     ...adapted,
     setFillStyle: (value) => context.setFillStyle(value),
     setStrokeStyle: (value) => context.setStrokeStyle(value),
     setLineWidth: (value) => context.setLineWidth(value),
-    setFontSize: (value) => context.setFontSize(value),
+    setFontSize: (value) => { size = value; context.setFontSize(value); context.font = fontString(size) },
+    setFontWeight: (value) => { context.font = fontString(size, value) },
     setTextAlign: (value) => context.setTextAlign(value),
   }
 }

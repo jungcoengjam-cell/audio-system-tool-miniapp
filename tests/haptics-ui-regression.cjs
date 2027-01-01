@@ -11,7 +11,6 @@ const storage = new Map()
 const vibrations = []
 const toasts = []
 let modalRequest = null
-let clipboardRequest = null
 let failStorageWrite = false
 
 function clone(value) {
@@ -23,7 +22,6 @@ function resetRuntime() {
   vibrations.length = 0
   toasts.length = 0
   modalRequest = null
-  clipboardRequest = null
   failStorageWrite = false
   global.getApp = () => ({ globalData: { primaryNavigation: { restoreChecked: true } } })
   global.wx = {
@@ -36,7 +34,6 @@ function resetRuntime() {
     showToast(options) { toasts.push(options) },
     showModal(options) { modalRequest = options },
     showActionSheet(options) { modalRequest = options },
-    setClipboardData(options) { clipboardRequest = options },
     navigateTo() {},
     navigateBack() {},
     setNavigationBarTitle() {},
@@ -93,7 +90,8 @@ function testChangedChoicesAndSettingsPersistence() {
   assert.deepEqual(vibrations, ['light'], '工具筛选只对有效变化反馈一次')
 
   const settings = loadPage('pages/settings/settings.js')
-  settings.data.toolRows = [{ id: 'camera', visible: true }]
+  settings.onShow()
+  assert(settings.data.toolGroups[0].rows.some(tool => tool.id === 'camera'))
   settings.onToolVisibilityChange(event({ id: 'camera' }, { value: false }))
   assert.deepEqual(vibrations, ['light', 'light'], '设置开关持久化成功且值变化后反馈')
   settings.onToolVisibilityChange(event({ id: 'camera' }, { value: false }))
@@ -103,11 +101,15 @@ function testChangedChoicesAndSettingsPersistence() {
 
   const basis = loadPage('pages/basis/detail.js')
   basis.onLoad({ tool: 'cable' })
-  basis.selectReadingTab(event({ readingTab: 'full' }))
-  basis.selectReadingTab(event({ readingTab: 'full' }))
-  basis.selectReadingTab(event({ readingTab: 'unknown' }))
-  assert.equal(basis.data.activeTab, 'full', '依据页切换到完整说明阅读面板')
-  assert.deepEqual(vibrations.slice(-1), ['light'], '依据阅读标签仅在有效状态变化时触发一次震动')
+  const vibrationsBeforeArticle = vibrations.slice()
+  basis.openFigureZoom()
+  assert.equal(basis.data.figureZoomOpen, true, '依据图示可直接放大查看')
+  basis.closeFigureZoom()
+  assert.equal(basis.data.figureZoomOpen, false, '依据图示可关闭并返回文章')
+  basis.openFigureZoom()
+  basis.onHide()
+  assert.equal(basis.data.figureZoomOpen, false, '离开文章时会收起图示查看器')
+  assert.deepEqual(vibrations, vibrationsBeforeArticle, '依据文章阅读和图示查看不会触发多余震动')
 }
 
 function testProductSelectionsAndImport() {
@@ -143,18 +145,20 @@ function testProductSelectionsAndImport() {
   assert.deepEqual(library.data.compareSelectedModels, [])
   assert.equal(library.data.productComparison, null)
   assert.deepEqual(vibrations, ['light', 'light'], '真正切换产品类型时保留触感')
-  library.onCategoryTap(event({ index: 1 }))
-  library.onCategoryTap(event({ index: 1 }))
-  library.onCapabilityTap(event({ index: 1 }))
+  library.onCategoryTap(event({}, { value: '1' }))
+  library.onCategoryTap(event({}, { value: '1' }))
+  library.onCapabilityTap(event({}, { value: '1' }))
   assert.deepEqual(vibrations, ['light', 'light', 'light', 'light'], '类型、类别和能力只在变化时反馈')
   library.toggleProductCompare(event({ model: 'A' }))
   library.toggleProductCompare(event({ model: 'A' }))
   assert.equal(vibrations.length, 6, '比较勾选和取消各反馈一次')
-  library.clearProductComparison()
-  assert.equal(vibrations.length, 6, '空比较列表清除不反馈')
+  library.openComparison()
+  assert.equal(vibrations.length, 6, '空比较列表不能打开对比且不反馈')
   library.data.compareSelectedModels = ['A']
-  library.clearProductComparison()
-  assert.equal(vibrations.length, 7, '清空有效比较选择反馈一次')
+  library.data.products[0].compareSelected = true
+  library.toggleProductCompare(event({ model: 'A' }))
+  assert.deepEqual(library.data.compareSelectedModels, [])
+  assert.equal(vibrations.length, 7, '移除有效比较选择反馈一次')
 
   let importResult = { ok: true }
   const detail = loadPage('pages/products/detail.js', {
@@ -186,15 +190,18 @@ function testProductSelectionsAndImport() {
   assert.equal(vibrations.length, failedAt, '导入失败不反馈')
 }
 
-function testProjectsRecoveryAndClipboard() {
+function testProjectsAndRecovery() {
   resetRuntime()
   let createResult = { id: 'p' }
   let restoreResult = true
+  let removeResult = true
   const recordsMock = {
     createProject: () => createResult,
     getModuleMetadata: () => null,
     getWorkspaceSnapshot: () => ({ ok: true, projects: [], records: [], favorites: [], recoveryEntries: [] }),
     toggleFavoriteById: () => false,
+    removeFavorite: () => removeResult,
+    deleteProject: () => removeResult,
     getProjects: () => [{ id: 'p', name: 'P' }],
     getRecoveryEntries: () => [{ id: 'r', kind: 'project', snapshot: { name: 'P' } }],
     getStorageMigrationBackups: () => ({ ok: true, backups: [] }),
@@ -217,15 +224,18 @@ function testProjectsRecoveryAndClipboard() {
   projects.onFavoriteFilterTap(event({ key: 'camera' }))
   assert.deepEqual(vibrations, ['light', 'light', 'light'], '项目页签与筛选只对变化反馈')
   projects.createProject()
-  modalRequest.success({ confirm: false })
+  projects.cancelCreateProject()
   assert.equal(vibrations.length, 3, '取消创建不反馈')
   projects.createProject()
-  modalRequest.success({ confirm: true, content: 'P' })
+  projects.onProjectNameInput({ detail: { value: 'P' } })
+  projects.submitCreateProject()
   assert.deepEqual(vibrations.slice(-1), ['medium'], '项目创建成功后反馈')
   createResult = null
   projects.createProject()
-  modalRequest.success({ confirm: true, content: 'P' })
-  assert.equal(vibrations.at(-1), 'medium', '项目创建失败不增加反馈')
+  projects.onProjectNameInput({ detail: { value: 'P' } })
+  const beforeCreateFailure = vibrations.length
+  projects.submitCreateProject()
+  assert.equal(vibrations.length, beforeCreateFailure, '项目创建失败不增加反馈')
 
   const recovery = loadPage('pages/projects/recovery.js', {
     'utils/records.js': recordsMock,
@@ -248,27 +258,59 @@ function testProjectsRecoveryAndClipboard() {
   recovery.restoreEntry(event({ id: 'r' }))
   assert.equal(vibrations.length, beforeFail, '页面隐藏后的恢复回调不反馈')
 
-  const favorite = loadPage('pages/projects/favorite-detail.js', {
-    'utils/records.js': recordsMock,
-  })
-  favorite.data.favorite = { id: 'f', parametersText: '{"mode":"test"}' }
-  favorite._pageVisible = true
-  favorite.copyParameters()
-  clipboardRequest.success()
-  assert.equal(vibrations.at(-1), 'medium', '复制成功后反馈')
-  const beforeClipboardFailure = vibrations.length
-  favorite.copyParameters()
-  clipboardRequest.fail()
-  assert.equal(vibrations.length, beforeClipboardFailure, '复制失败不反馈')
-  const beforeHide = vibrations.length
-  favorite.copyParameters()
-  const staleClipboard = clipboardRequest
-  favorite.onHide()
-  staleClipboard.success()
-  assert.equal(vibrations.length, beforeHide, '隐藏页的迟到复制回调不反馈')
-  favorite.toggleRawParameters()
-  assert.equal(vibrations.at(-1), 'light', '显示参数明细状态切换反馈')
+  const favoriteEvent = event({ id: 'f' })
+  const revealFavorite = () => {
+    const touch = clientX => ({ ...event({ list: 'favorites', id: 'f', index: 0 }), touches: [{ clientX, clientY: 50 }] })
+    projects.onListSwipeStart(touch(200))
+    projects.onListSwipeMove(touch(140))
+    projects.onListSwipeEnd()
+  }
+  const beforeRemove = vibrations.length
+  revealFavorite()
+  projects.confirmRemoveFavorite(favoriteEvent)
+  modalRequest.success({ confirm: false })
+  assert.equal(vibrations.length, beforeRemove, '取消移除收藏不反馈')
+  removeResult = false
+  revealFavorite()
+  projects.confirmRemoveFavorite(favoriteEvent)
+  modalRequest.success({ confirm: true })
+  assert.equal(vibrations.length, beforeRemove, '移除失败不反馈')
+  removeResult = true
+  revealFavorite()
+  projects.confirmRemoveFavorite(favoriteEvent)
+  modalRequest.success({ confirm: true })
+  assert.equal(vibrations.at(-1), 'medium', '移除成功后反馈')
+  const afterRemove = vibrations.length
+  revealFavorite()
+  projects.confirmRemoveFavorite(favoriteEvent)
+  projects.onHide()
+  modalRequest.success({ confirm: true })
+  assert.equal(vibrations.length, afterRemove, '隐藏页的迟到移除回调不反馈')
 
+  projects.onShow()
+  projects.data.tabIndex = 0
+  projects.data.projects = [{ id: 'p', name: 'P', recordCount: 0, lightingCount: 0 }]
+  const projectEvent = event({ id: 'p', index: 0 })
+  const revealProject = () => {
+    const touch = clientX => ({ ...event({ list: 'projects', id: 'p', index: 0 }), touches: [{ clientX, clientY: 50 }] })
+    projects.onListSwipeStart(touch(200))
+    projects.onListSwipeMove(touch(140))
+    projects.onListSwipeEnd()
+  }
+  revealProject()
+  projects.confirmRemoveProject(projectEvent)
+  modalRequest.success({ confirm: false })
+  assert.equal(vibrations.length, afterRemove, '取消移入项目不反馈')
+  removeResult = false
+  revealProject()
+  projects.confirmRemoveProject(projectEvent)
+  modalRequest.success({ confirm: true })
+  assert.equal(vibrations.length, afterRemove, '移入项目失败不反馈')
+  removeResult = true
+  revealProject()
+  projects.confirmRemoveProject(projectEvent)
+  modalRequest.success({ confirm: true })
+  assert.deepEqual(vibrations.slice(afterRemove), ['medium'], '项目移入成功后反馈一次')
 }
 
 async function testReportCompletionAndSharedHelpers() {
@@ -338,10 +380,10 @@ async function testReportCompletionAndSharedHelpers() {
   await failedPromise
   assert.equal(vibrations.length, beforeFailure, 'PDF 失败不反馈')
 
-  const favoriteSource = fs.readFileSync(path.join(ROOT, 'pages/projects/favorite-detail.js'), 'utf8')
+  const favoriteSource = fs.readFileSync(path.join(ROOT, 'pages/projects/projects.js'), 'utf8')
   const actionSource = fs.readFileSync(path.join(ROOT, 'utils/result-record-actions.js'), 'utf8')
   assert.match(actionSource, /function togglePageFavorite[\s\S]*?vibrate\('medium'\)/, '收藏 helper 负责自身成功反馈')
-  assert.doesNotMatch(favoriteSource.match(/openWorkingCopy\(\) \{[\s\S]*?\n  \},/)?.[0] || '', /vibrate\(/, '打开收藏副本不重复触感')
+  assert.doesNotMatch(favoriteSource.match(/openFavorite\(event\) \{[\s\S]*?\n  \},/)?.[0] || '', /vibrate\(/, '打开收藏副本不重复触感')
   for (const [file, method] of [
     ['pages/tools/tools.js', 'openSettings'],
     ['pages/products/library.js', 'onSearchInput'],
@@ -358,7 +400,7 @@ async function testReportCompletionAndSharedHelpers() {
 async function main() {
   testChangedChoicesAndSettingsPersistence()
   testProductSelectionsAndImport()
-  testProjectsRecoveryAndClipboard()
+  testProjectsAndRecovery()
   await testReportCompletionAndSharedHelpers()
   console.log('haptics-ui-regression PASS: effective selections, persistence failures, successful callbacks, cancellation/stale guards, and shared-helper de-duplication')
 }

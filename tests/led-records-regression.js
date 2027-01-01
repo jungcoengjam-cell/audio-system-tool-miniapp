@@ -303,13 +303,11 @@ function checkProjectReportPayloadAndWxml() {
     note: '报告保留项目备注',
   })
   const detail = makePage('../pages/records/project', { id: project.id })
-  const expectedModuleKeys = [
-    'limiter', 'spl', 'cable', 'camera', 'gainStructure', 'dmxAddress', 'ledScreen', 'audioWiring',
-  ]
-  assert.deepEqual(detail.data.moduleProgress.map((item) => item.key), expectedModuleKeys,
-    '项目进度应包含七个计算模块和接线助手')
-  assert.equal(detail.data.moduleProgress.length, expectedModuleKeys.length)
   assert.equal(detail.data.recordGroups.find((group) => group.module === 'ledScreen').records.length, 1)
+  assert.equal(detail.data.recordGroups.reduce((total, group) => total + group.records.length, 0), 1,
+    'the saved LED result is represented by the real project record group')
+  assert.equal(Object.hasOwn(detail.data, 'moduleProgress'), false,
+    'project detail does not populate an unrendered calculator progress grid')
   const reportModel = require('../pages/records/report-model')
   const source = reportModel.loadProjectReportSource(project.id)
   assert.equal(source.ok, true, source.error)

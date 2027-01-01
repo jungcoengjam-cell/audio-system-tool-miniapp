@@ -10,7 +10,7 @@ const {
 
 const { buildSplChart } = require('./spl-chart')
 const { plotColors, resultCard, strokePlot, circle } = require('../common/report-plot')
-const SPL_REPORT_DESIGN_VERSION = 'spl-report-v5'
+const SPL_REPORT_DESIGN_VERSION = 'spl-report-v6'
 const REPORT_CANVAS_ID = 'resultReportCanvas'
 const REPORT_WIDTH = 750
 const SIDE_MARGIN = 44
@@ -62,11 +62,11 @@ function buildSplReportLayout(context, payload) {
   context.font = fontString(30)
   const available = 684 - unitX - context.measureText('dB SPL').width - 52
   context.font = fontString(34, 'bold')
-  const distance = result.distanceMeters + ' m'
+  const distance = '测量距离 ' + result.distanceMeters + ' m'
   const width = context.measureText(distance).width
   const lines = wrapMeasuredText(context, distance, 586, 34, 'bold')
   const distanceY = y + 178 + (width > available ? 44 : 0)
-  const top = distanceY + 88 + (lines.length - 1) * 44 + (result.distanceMeters > 20 ? 46 : 0)
+  const top = distanceY + 110 + (lines.length - 1) * 44 + (result.distanceMeters > 20 ? 44 : 0)
   const height = top - y + 836 + (result.speakerCount > 1 ? 52 : 0)
   sections.push({ type: 'curve', y, height, top, unitX, lines, width, distanceY })
   y += height + 26
@@ -150,8 +150,9 @@ function drawSplReport(context, payload, height, theme = 'light', preparedLayout
       drawText(context, r.selectedSpl, 66, section.y + 171, 82, colors.accent, 'bold')
       drawText(context, 'dB SPL', unitX, section.y + 171, 30, colors.secondary, 400)
       drawLines(context, lines, 684, distanceY, 44, 34, colors.accent, 'bold', 'right')
+      drawText(context, '距离曲线 · 1–20 m', 66, top - (r.distanceMeters > 20 ? 102 : 60), 28, colors.secondary, 400)
       if (r.distanceMeters > 20) {
-        drawText(context, '当前距离超出图示范围（1–20 m）', 66, top - 62, 26, colors.secondary, 400)
+        drawText(context, '当前测量距离超出曲线范围', 66, top - 62, 26, colors.secondary, 400)
       } else {
         const dot = 659 - Math.min(width, 586)
         circle(context, dot, distanceY - 12, 13, 'rgba(0,122,255,.12)')

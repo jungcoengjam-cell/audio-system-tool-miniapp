@@ -58,9 +58,10 @@ function buildCableReportPayload(state = {}) {
   if (!chart && isConstant) parameters.push(['采用档位', `${result.distanceBracket} / ${result.powerBracket || '表外'}`])
   const outdoor = isConstant && state.environmentIndex === 1
   const speaker = buildSpeakerSpec(result)
-  const caption = chart && (chart.marker.length > 10 ? chart.marker + ' · ' : '')
-    + '按 ' + (isConstant ? result.distanceBracket + ' / ' + result.powerBracket : chart.bracket + ' W')
-    + ' 档选型' + (outdoor ? '，室外加粗' : '')
+  const caption = chart && `总功率 ${powerText} W → 设计带载 ${result.designPowerW} W → 查表 ${isConstant ? result.powerBracket : chart.bracket + ' W'} 档\n`
+    + (chart.marker.length > 10 ? chart.marker + ' · ' : '')
+    + (isConstant ? '距离档 ' + result.distanceBracket : '专业音箱线')
+    + (outdoor ? ' · 室外加粗' : '')
 
   return {
     title: '线材选型',
@@ -69,7 +70,7 @@ function buildCableReportPayload(state = {}) {
     unit: chart && isConstant ? 'mm²' : speaker ? speaker.name : '',
     facts: [
       isConstant ? ['公式校核下限', result.formulaMinimumArea, 'mm²'] : ['线材载流量', result.currentA || '—', 'A'],
-      ['设计带载', result.designPowerW, 'W'],
+      ...(chart ? [] : [['设计带载', result.designPowerW, 'W']]),
       isConstant ? ['环境', environment, ''] : ['单程距离', result.distanceMeters, 'm'],
     ],
     area: result.selectedArea,
@@ -99,7 +100,15 @@ function buildCableReportLayout(context, payload) {
   context.font = fontString(unitSize, 500)
   const wrapUnit = unit && unitX + context.measureText(unit).width > 684
   const plotTop = y + 302 + (wrapUnit ? 46 : 0)
-  const caption = chart ? wrapMeasuredText(context, payload.caption, 618, 28, 400) : []
+  let caption = [], captionMainCount = 0
+  if (chart) {
+    const [chain, meta] = payload.caption.split('\n')
+    context.font = fontString(24, 600)
+    const main = wrapMeasuredText(context,
+      context.measureText(chain).width > 618 ? chain.replace(' → 查表 ', ' \n→ 查表 ') : chain, 618, 24, 600)
+    captionMainCount = main.length
+    caption = [...main, ...wrapMeasuredText(context, meta, 618, 24, 400)]
+  }
   const description = chart ? [] : wrapMeasuredText(context, payload.description, 618, 26, 400)
   if (!chart && payload.distanceBracket) {
     description.push(...wrapMeasuredText(context,
@@ -109,11 +118,11 @@ function buildCableReportLayout(context, payload) {
     ? plotTop + 336 + (chart.truncated ? 44 : 0) + caption.length * 40
     : y + (unit ? 112 : 98) + (wrapUnit ? 46 : 0) + specLines.length * 76 + description.length * 38 + 34
   const columns = facts.map(([label, value, suffix], i) => {
-    const width = [234, 188, 140][i]
+    const width = chart ? 294 : [234, 188, 140][i]
     context.font = fontString(26, 500)
     const gap = suffix ? context.measureText(suffix).width + 8 : 0
     const lines = wrapMeasuredText(context, value, width - gap, 34, 'bold')
-    return { label, lines, suffix, x: [66, 328, 538][i], offset: context.measureText(lines[lines.length - 1]).width + 4 }
+    return { label, lines, suffix, x: (chart ? [66, 390] : [66, 328, 538])[i], offset: context.measureText(lines[lines.length - 1]).width + 4 }
   })
   const factsBottom = factsY + 100 + Math.max(...columns.map(col => col.lines.length)) * 48
     + (!chart && payload.area ? 48 : 0)
@@ -122,7 +131,7 @@ function buildCableReportLayout(context, payload) {
     ? 86 + warningLines.reduce((sum, lines) => sum + 14 + lines.length * 36, 0) : 0
   const height = factsBottom - y + warningHeight + (warningHeight ? 20 : 0)
   layout.sections.push({
-    type: 'chart', y, height, factsBottom, warningLines, warningHeight, size, specLines, unitX, unitSize, wrapUnit, plotTop, caption, description, factsY, columns,
+    type: 'chart', y, height, factsBottom, warningLines, warningHeight, size, specLines, unitX, unitSize, wrapUnit, plotTop, caption, captionMainCount, description, factsY, columns,
   })
   y += height + 28
   if (chart) {
@@ -210,7 +219,10 @@ function drawCableReport(context, payload, layout, theme = 'light') {
         drawText(context, payload.axisLabel, 684, bottom + 72, 24, colors.secondary, 400, 'right')
         if (chart.truncated) drawText(context, '超过 ' + chart.steps[chart.steps.length - 1].limit + ' m 的室外规格需工程复核。',
           66, bottom + 120, 26, colors.secondary, 400)
-        drawLines(context, caption, 66, bottom + 128 + (chart.truncated ? 44 : 0), 40, 28, colors.text, 400)
+        const captionY = bottom + 128 + (chart.truncated ? 44 : 0)
+        drawLines(context, caption.slice(0, section.captionMainCount), 66, captionY, 34, 24, colors.text, 600)
+        drawLines(context, caption.slice(section.captionMainCount), 66, captionY + section.captionMainCount * 34,
+          34, 24, colors.secondary, 400)
       } else {
         context.font = fontString(26, 'bold')
         const chipWidth = context.measureText(payload.status).width + 34

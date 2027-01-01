@@ -292,7 +292,7 @@ function buildReportModel(payload, measureContext) {
 
   if (payload.power) {
     const { amplifierRatedPower: amp, totalRatedPower: speaker, timingReady } = payload.power
-    const height = 756 + (amp <= speaker ? 50 : 0) + (timingReady ? 0 : 104) + (reminderItems.length ? 60 : 0)
+    const height = 756 + (amp <= speaker ? 50 : 0) - (timingReady ? 0 : 50) + (reminderItems.length ? 60 : 0)
     commands.push({ type: 'power', y, height, result: payload.power, reminder: reminderItems.length > 0 })
     y += height + 24
     secondaryItems.push(
@@ -543,18 +543,18 @@ function drawPower(context, { y, height, result, reminder }, theme) {
 
   const divider = legend + 76
   strokePlot(context, [[66, divider], [684, divider]], c.divider, 2)
+  if (!timingReady) {
+    drawText(context, '阈值已可用，选择 HPF 查看建议时间。', 66, divider + 56, 28, c.secondary)
+    return
+  }
   const params = [['建立', result.attackTimeMs, 'ms'], ['释放', result.releaseTimeMs, 'ms'], ['高通', result.highPassFrequency, 'Hz']]
   params.forEach(([label, value, unit], i) => {
     const x = 66 + i * 211
     drawText(context, label, x, divider + 56, 28, c.secondary)
-    const text = timingReady ? String(value) : i === 2 ? '未选择' : '—'
+    const text = String(value)
     drawText(context, text, x, divider + 106, 34, c.text, 'bold')
-    if (timingReady || i !== 2) drawText(context, unit, x + context.measureText(text).width + 8, divider + 106, 26, c.secondary, 500)
+    drawText(context, unit, x + context.measureText(text).width + 8, divider + 106, 26, c.secondary, 500)
   })
-  if (!timingReady) {
-    const lines = wrapText(context, '选择通道 HPF 后可查看建议时间，限幅阈值已可用。', 618, 28)
-    lines.forEach((line, i) => drawText(context, line, 66, divider + 174 + i * 42, 28, c.secondary))
-  }
 }
 
 function calculateResultReportHeight(payload, measureContext) {

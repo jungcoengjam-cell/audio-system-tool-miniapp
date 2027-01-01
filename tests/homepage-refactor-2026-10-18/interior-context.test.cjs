@@ -18,8 +18,12 @@ global.wx = {
   showModal(options) { lastModal = options },
   navigateTo(options) { routes.push(options.url) },
   navigateBack(options) { routes.push(`back:${options.delta}`) },
+  getStorageSync(key) { return storage.get(key) },
+  setStorageSync(key, value) { storage.set(key, value) },
+  removeStorageSync(key) { storage.delete(key) },
   showToast() {},
 }
+const storage = new Map()
 
 const fakeModules = {
   limiter: { label: '限幅器', path: '/pages/limiter/limiter' },
@@ -28,7 +32,6 @@ const fakeModules = {
 const mockRecords = {
   MODULES: fakeModules,
   getModuleMetadata: () => null,
-  getStorageHealth: () => null,
   getProjectRecordView: (record) => record,
   getWorkspaceSnapshot: () => ({ ok: true, projects: [], records: [], favorites: [], recoveryEntries: [] }),
   deleteProject(id) { calls.deletes.push(id); return true },
@@ -37,7 +40,6 @@ const mockRecords = {
   updateProject(id, changes) { calls.updates.push({ id, changes }); return { id, ...changes } },
 }
 const mockContext = {
-  openProjectDraft(moduleKey, projectId) { calls.drafts.push({ moduleKey, projectId }); return 'session-id' },
   openRecordEditor(record, sourceKind, projectId) { calls.editors.push({ record, sourceKind, projectId }); return 'editor-session' },
 }
 
@@ -69,7 +71,7 @@ const project = {
 }
 const instance = {
   ...pageDefinition,
-  data: { ...pageDefinition.data, project, workspaceError: '', projectSearchText: '', projectViewFilter: 'all', moduleOptions: [{ key: 'limiter', label: '限幅器' }] },
+  data: { ...pageDefinition.data, project, workspaceError: '', projectSearchText: '', projectViewFilter: 'all' },
   projectId,
   rawRecords: [{ id: 'record-stable-9', module: 'limiter', preferences: {}, projectIds: [projectId] }],
   setData(changes, callback) { this.data = { ...this.data, ...changes }; if (callback) callback() },
@@ -79,14 +81,16 @@ const instance = {
 instance.openProjectReport()
 assert.equal(routes.at(-1), `/pages/records/report?id=${encodeURIComponent(projectId)}`)
 
-assert.equal(instance.launchProjectModule('limiter'), true)
-assert.deepEqual(calls.drafts.at(-1), { moduleKey: 'limiter', projectId }, 'calculator draft receives the visible stable project ID')
-assert.equal(routes.length, 1, 'calculator opening delegates to the isolated result editor session')
-
-assert.equal(instance.launchProjectModule('dmxAddress'), true)
-assert.equal(routes.at(-1), `/pages/dmx-address/dmx-address?lightingProjectId=${encodeURIComponent(projectId)}`)
-instance.openProjectWiring()
-assert.equal(routes.at(-1), `/pages/project-wiring/index?id=${encodeURIComponent(projectId)}`)
+assert.equal(instance.launchProjectModule, undefined, 'project detail has no unbound calculator menu')
+assert.equal(instance.openProjectCalculatorPicker, undefined, 'project detail has no unbound calculator picker')
+const { openProjectDraft } = require('../../utils/result-record-context')
+const draftSessionId = openProjectDraft('limiter', projectId)
+assert(draftSessionId, 'the original project-draft API remains available to callers')
+const draftRoute = new URL(routes.at(-1), 'https://tunebuddy.local')
+assert.equal(draftRoute.pathname, '/pages/limiter/limiter')
+assert.equal(draftRoute.searchParams.get('projectId'), projectId,
+  'the project-draft API keeps the stable project ID')
+assert.equal(draftRoute.searchParams.get('editorSessionId'), draftSessionId)
 instance.openProjectLighting()
 assert.equal(routes.at(-1), `/pages/dmx-layout/dmx-layout?lightingContextId=${encodeURIComponent(projectId)}`, 'lighting overview opens the project lighting map')
 instance.openProjectLightingAddress()
@@ -114,21 +118,13 @@ assert.deepEqual(calls.updates.at(-1), { id: projectId, changes: { name: '新项
 
 instance.confirmDeleteProject()
 assert.match(lastModal.content, /移入回收站/)
+assert.match(lastModal.content, /项目 > 回收站/)
 assert.match(lastModal.content, /独立收藏不会删除/)
 lastModal.success({ confirm: true })
 assert.equal(calls.deletes.at(-1), projectId, 'recoverable delete targets the stable project ID')
 assert.equal(routes.at(-1), 'back:1')
 
-instance.openAddProjectModule()
-assert.deepEqual(lastActionSheet.itemList, ['计算记录', '通道与线缆', '灯位方案'])
-lastActionSheet.success({ tapIndex: 0 })
-assert.deepEqual(lastActionSheet.itemList, ['限幅器'])
-lastActionSheet.success({ tapIndex: 0 })
-assert.deepEqual(calls.drafts.at(-1), { moduleKey: 'limiter', projectId }, 'calculator menu keeps the explicit project context')
-instance.openAddProjectModule()
-lastActionSheet.success({ tapIndex: 1 })
-assert.equal(routes.at(-1), `/pages/project-wiring/index?id=${encodeURIComponent(projectId)}`, 'wiring entry carries the project ID')
-lastActionSheet.success({ tapIndex: 2 })
-assert.equal(routes.at(-1), `/pages/dmx-address/dmx-address?lightingProjectId=${encodeURIComponent(projectId)}`, 'lighting entry carries its project context')
+assert.doesNotMatch(projectTemplate, /openAddProjectModule|openProjectCalculatorPicker|openProjectModule/,
+  'the project template has no unbound calculator menu')
 
-console.log('project interior context passed (report, record edit, calculator draft, wiring, lighting, rename, recoverable delete by stable ID)')
+console.log('project interior context passed (report, record edit, draft API, lighting, rename, recoverable delete by stable ID)')

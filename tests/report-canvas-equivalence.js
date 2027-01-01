@@ -322,8 +322,8 @@ const EXPECTED_CURRENT_LED_RESULT = {
   integerLayoutNote: '完整单元拼装会产生比例偏差，内容按实际比例适配。',
   diagramHeightRpx: 315, diagramStageStyle: 'padding-top:50.000000%',
   diagramFitStyle: 'width:100.000000%', wallDiagramStyle: 'padding-top:50.000000%',
-  diagramLabelsBelow: false, frameStyle: 'left:11.833%;top:8.333%;width:76.333%;height:83.333%',
-  screenStyle: 'left:1.092%;top:2.000%;width:97.817%;height:96.000%;background-size:7.143% 6.667%',
+  diagramLabelsBelow: false, gridSimplified: false, frameStyle: 'left:11.833%;top:8.333%;width:76.333%;height:83.333%',
+  screenStyle: 'left:1.092%;top:2.000%;width:97.817%;height:96.000%;background-size:7.142857% 6.666667%',
 }
 const EXPECTED_CURRENT_LED_DATA = {
   wallWidthText: '6', wallHeightText: '3', topReserveText: '0.2', bottomReserveText: '0.2',
@@ -346,7 +346,7 @@ const EXPECTED_CURRENT_LED_DATA = {
   pitchIndex: 0,
   result: EXPECTED_CURRENT_LED_RESULT,
   currentFavorite: false, inputError: '', inputSuggestion: '', fieldErrors: {}, inputPending: false,
-  reportCanvasWidth: 750, reportCanvasHeight: 1304,
+  reportCanvasWidth: 750, reportCanvasHeight: 1341,
   reportImagePath: '', reportPreviewVisible: false, reportPreviewClosing: false, reportPreviewError: false,
   resetPersistenceError: false, isGeneratingReport: false,
   operationSnapshot: null, operationActive: false, viewingDetailsExpanded: false,
@@ -376,33 +376,34 @@ const EXPECTED_CURRENT_LED_LAYOUT = {
       outerLines: ['安装外尺寸（含包边）  4.58 × 2.5 m'],
     },
     {
-      type: 'diagram', y: 372, height: 502,
+      type: 'diagram', y: 372, height: 539,
       titleLines: ['墙面安装示意'], titleHeight: 34, wallLabelTop: 72,
       wallLabelLines: ['墙体 6 × 3 m'], diagramWall: { width: 544, height: 272 },
       diagramHeight: 272, outerTop: 393,
       outerFrameLines: ['包边外框 4.58 × 2.5 m · 单边包边 5 cm / 边'],
       clearanceTop: 428,
       clearanceLines: ['左右实际余量  0.71 m / 0.71 m', '上 / 下实际余量  0.25 m / 0.25 m'],
+      legendTop: 486, gridNote: '',
     },
     {
-      type: 'specs', y: 892, height: 370, titleLines: ['方案参数'], titleHeight: 40,
+      type: 'specs', y: 929, height: 370, titleLines: ['方案参数'], titleHeight: 40,
       cells: [
-        { label: '拼装规格', value: '模组 · 320×160 mm', x: 72, y: 960, width: 296,
+        { label: '拼装规格', value: '模组 · 320×160 mm', x: 72, y: 997, width: 296,
           labelLines: ['拼装规格'], valueLines: ['模组 · 320×160 mm'], valueFontSize: 21, valueLineHeight: 27, height: 82 },
-        { label: '估算分辨率', value: '约 2928 × 1569', x: 382, y: 960, width: 296,
+        { label: '估算分辨率', value: '约 2928 × 1569', x: 382, y: 997, width: 296,
           labelLines: ['估算分辨率'], valueLines: ['约 2928 × 1569'], valueFontSize: 21, valueLineHeight: 27, height: 82 },
-        { label: '点间距', value: '系统推荐 P1.53', x: 72, y: 1056, width: 296,
+        { label: '点间距', value: '系统推荐 P1.53', x: 72, y: 1093, width: 296,
           labelLines: ['点间距'], valueLines: ['系统推荐 P1.53'], valueFontSize: 21, valueLineHeight: 27, height: 82 },
-        { label: '目标 / 实际比例（偏差）', value: '16:9 / 1.87:1（5.0%）', x: 382, y: 1056, width: 296,
+        { label: '目标 / 实际比例（偏差）', value: '16:9 / 1.87:1（5.0%）', x: 382, y: 1093, width: 296,
           labelLines: ['目标 / 实际比例（偏差）'], valueLines: ['16:9 / 1.87:1（5.0%）'], valueFontSize: 21, valueLineHeight: 27, height: 82 },
-        { label: '最近观看距离', value: '3 m', x: 72, y: 1152, width: 296,
+        { label: '最近观看距离', value: '3 m', x: 72, y: 1189, width: 296,
           labelLines: ['最近观看距离'], valueLines: ['3 m'], valueFontSize: 21, valueLineHeight: 27, height: 82 },
-        { label: '舒适观看距离', value: '2.6～4.59 m', x: 382, y: 1152, width: 296,
+        { label: '舒适观看距离', value: '2.6～4.59 m', x: 382, y: 1189, width: 296,
           labelLines: ['舒适观看距离'], valueLines: ['2.6～4.59 m'], valueFontSize: 21, valueLineHeight: 27, height: 82 },
       ],
     },
   ],
-  height: 1304,
+  height: 1341,
 }
 const EXPECTED_CURRENT_LED_TEXT = [
   ['LED 大屏尺寸方案', 44, 73], ['净屏尺寸', 375, 138], ['4.48 × 2.4 m', 375, 196],
@@ -411,12 +412,13 @@ const EXPECTED_CURRENT_LED_TEXT = [
   ['净屏 4.48 × 2.4 m', 375, 614.5], ['墙体 6 × 3 m', 375, 462],
   ['包边外框 4.58 × 2.5 m · 单边包边 5 cm / 边', 375, 782],
   ['左右实际余量  0.71 m / 0.71 m', 72, 818], ['上 / 下实际余量  0.25 m / 0.25 m', 72, 841],
-  ['方案参数', 72, 943], ['拼装规格', 88, 982], ['模组 · 320×160 mm', 88, 1013],
-  ['估算分辨率', 398, 982], ['约 2928 × 1569', 398, 1013],
-  ['点间距', 88, 1078], ['系统推荐 P1.53', 88, 1109],
-  ['目标 / 实际比例（偏差）', 398, 1078], ['16:9 / 1.87:1（5.0%）', 398, 1109],
-  ['最近观看距离', 88, 1174], ['3 m', 88, 1205],
-  ['舒适观看距离', 398, 1174], ['2.6～4.59 m', 398, 1205],
+  ['墙体', 95, 876], ['包边', 200, 876], ['净屏', 305, 876],
+  ['方案参数', 72, 980], ['拼装规格', 88, 1019], ['模组 · 320×160 mm', 88, 1050],
+  ['估算分辨率', 398, 1019], ['约 2928 × 1569', 398, 1050],
+  ['点间距', 88, 1115], ['系统推荐 P1.53', 88, 1146],
+  ['目标 / 实际比例（偏差）', 398, 1115], ['16:9 / 1.87:1（5.0%）', 398, 1146],
+  ['最近观看距离', 88, 1211], ['3 m', 88, 1242],
+  ['舒适观看距离', 398, 1211], ['2.6～4.59 m', 398, 1242],
 ]
 const LED_EXPECTED_FONT_STACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
 function expectedLedTextStyle(size, weight, fillStyle, textAlign = 'left') {
@@ -439,77 +441,82 @@ const EXPECTED_CURRENT_LED_TEXT_STYLES = [
   expectedLedTextStyle(18, 400, '#778181', 'center'),
   expectedLedTextStyle(18, 500, '#5f6869'),
   expectedLedTextStyle(18, 500, '#5f6869'),
+  ...Array.from({ length: 3 }, () => expectedLedTextStyle(18, 400, '#5f6869')),
   expectedLedTextStyle(26, 650, '#1d1d1f'),
   ...Array.from({ length: 6 }, () => [
     expectedLedTextStyle(18, 600, '#778181'),
     expectedLedTextStyle(21, 650, '#1d1d1f'),
   ]).flat(),
 ]
-const EXPECTED_CURRENT_LED_FILL_RECT_STYLES = ['#f5f7f6', '#f5f7fa', '#c7c7cc', '#4f46e5']
+const EXPECTED_CURRENT_LED_FILL_RECT_STYLES = ['#f5f7f6', '#e8e8ed', '#c7c7cc', '#4f46e5', '#e8e8ed', '#c7c7cc', '#4f46e5']
 const EXPECTED_CURRENT_LED_FILL_STYLES = [
   '#eaf7f5', '#ffffff', 'rgba(19,22,58,.76)', '#ffffff',
   '#eef6ff', '#eef6ff', '#eef6ff', '#eef6ff', '#eef6ff', '#eef6ff',
 ]
 const EXPECTED_CURRENT_LED_STROKE_RECT_STYLES = [
-  { strokeStyle: '#93a0ad', lineWidth: 2 },
+  { strokeStyle: '#5f5f64', lineWidth: 2 },
   { strokeStyle: '#8e8e93', lineWidth: 1 },
+  { strokeStyle: '#3730a3', lineWidth: 1 },
+  { strokeStyle: '#5f5f64', lineWidth: 1 },
+  { strokeStyle: '#8e8e93', lineWidth: 1 },
+  { strokeStyle: '#3730a3', lineWidth: 1 },
 ]
-const EXPECTED_CURRENT_LED_GRID_STROKE_STYLE = { strokeStyle: 'rgba(255,255,255,.3)', lineWidth: 1 }
+const EXPECTED_CURRENT_LED_GRID_STROKE_STYLE = { strokeStyle: 'rgba(255,255,255,.2)', lineWidth: 1 }
 const LED_LIFECYCLE_EXPECTATIONS = {
   'success|': {
     revision: 1, pending: '', signature: '6|3|0.2|0.2|5|3|16:9|module|1.53|14|15',
-    path: 'temp://report.png', preview: true, height: 1304, thrown: '', draws: 1,
+    path: 'temp://report.png', preview: true, height: 1341, thrown: '', draws: 1,
     measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 2,
     eventCounts: { createCanvas: 2, vibrate: 1, setData: 3, setDataCallback: 3, loading: 1,
       measureStart: 2, measureFinish: 2, draw: 1, export: 1, hideLoading: 1 },
   },
   'empty|': {
-    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1304, thrown: '', draws: 1,
+    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1341, thrown: '', draws: 1,
     measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 2,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 2, measureFinish: 2, draw: 1, export: 1, hideLoading: 1, toast: 1 },
   },
   'fail|': {
-    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1304, thrown: '', draws: 1,
+    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1341, thrown: '', draws: 1,
     measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 2,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 2, measureFinish: 2, draw: 1, export: 1, hideLoading: 1, toast: 1 },
   },
   'stale-draw|': {
     revision: 2, pending: 'changed-source', signature: null, path: '', preview: false,
-    height: 1304, thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制'], measureFinishes: 1,
+    height: 1341, thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制'], measureFinishes: 1,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 1, measureFinish: 1, draw: 1 },
   },
   'stale-success|': {
     revision: 2, pending: 'changed-source', signature: null, path: '', preview: false,
-    height: 1304, thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 1,
+    height: 1341, thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 1,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 2, measureFinish: 1, draw: 1, export: 1 },
   },
   'stale-fail|': {
     revision: 2, pending: 'changed-source', signature: null, path: '', preview: false,
-    height: 1304, thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 1,
+    height: 1341, thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 1,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 2, measureFinish: 1, draw: 1, export: 1 },
   },
   'interleave-draw|': {
     revision: 3, pending: '', signature: '6|3|0.2|0.2|5|3|16:9|module|1.53|14|15',
-    path: 'temp://new.png', preview: true, height: 1304, thrown: '', draws: 2,
+    path: 'temp://new.png', preview: true, height: 1341, thrown: '', draws: 2,
     measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 3,
     eventCounts: { createCanvas: 4, vibrate: 1, setData: 5, setDataCallback: 6, loading: 2,
       measureStart: 3, measureFinish: 3, draw: 2, export: 1, hideLoading: 1 },
   },
   'interleave-success|': {
     revision: 3, pending: '', signature: '6|3|0.2|0.2|5|3|16:9|module|1.53|14|15',
-    path: 'temp://new.png', preview: true, height: 1304, thrown: '', draws: 2,
+    path: 'temp://new.png', preview: true, height: 1341, thrown: '', draws: 2,
     measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出', 'LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 3,
     eventCounts: { createCanvas: 4, vibrate: 1, setData: 5, setDataCallback: 6, loading: 2,
       measureStart: 4, measureFinish: 3, draw: 2, export: 2, hideLoading: 1 },
   },
   'interleave-fail|': {
     revision: 3, pending: '', signature: '6|3|0.2|0.2|5|3|16:9|module|1.53|14|15',
-    path: 'temp://new.png', preview: true, height: 1304, thrown: '', draws: 2,
+    path: 'temp://new.png', preview: true, height: 1341, thrown: '', draws: 2,
     measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出', 'LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 3,
     eventCounts: { createCanvas: 4, vibrate: 1, setData: 5, setDataCallback: 6, loading: 2,
       measureStart: 4, measureFinish: 3, draw: 2, export: 2, hideLoading: 1 },
@@ -520,23 +527,23 @@ const LED_LIFECYCLE_EXPECTATIONS = {
     eventCounts: { toast: 1 },
   },
   'success|draw-throws': {
-    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1304,
+    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1341,
     thrown: '', draws: 0, measureStarts: ['LED大屏/长图绘制'], measureFinishes: 1,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 1, measureFinish: 1, hideLoading: 1, toast: 1 },
   },
   'success|export-throws': {
-    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1304,
+    revision: 1, pending: '', signature: null, path: '', preview: false, height: 1341,
     thrown: '', draws: 1, measureStarts: ['LED大屏/长图绘制', 'LED大屏/长图导出'], measureFinishes: 2,
     eventCounts: { createCanvas: 2, setData: 2, setDataCallback: 3, loading: 1,
       measureStart: 2, measureFinish: 2, draw: 1, hideLoading: 1, toast: 1 },
   },
 }
 const LED_CANVAS_OPERATION_COUNTS = {
-  beginPath: 37, closePath: 10, fill: 10, fillRect: 4, fillText: 24, lineTo: 67,
-  measureText: 280, moveTo: 37, quadraticCurveTo: 40, setFillStyle: 318, setFontSize: 304,
-  setLineWidth: 3, setStrokeStyle: 3, setTextAlign: 304, stroke: 27, strokeRect: 2,
-  'property:font': 304,
+  beginPath: 37, closePath: 10, fill: 10, fillRect: 7, fillText: 27, lineTo: 67,
+  measureText: 280, moveTo: 37, quadraticCurveTo: 40, setFillStyle: 324, setFontSize: 307,
+  setLineWidth: 7, setStrokeStyle: 7, setTextAlign: 307, stroke: 27, strokeRect: 6,
+  'property:font': 307,
 }
 const LED_DRAW_THROW_OPERATION_COUNTS = {
   measureText: 265, setFillStyle: 265, setFontSize: 265, setTextAlign: 265, 'property:font': 265,
@@ -592,7 +599,13 @@ function expectedCurrentLedGeometryTrace() {
     const y = screenY + row / result.rows * screenHeight
     trace.push(['beginPath', []], ['moveTo', [screenX, y]], ['lineTo', [screenX + screenWidth, y]], ['stroke', []])
   }
+  trace.push(['strokeRect', [screenX, screenY, screenWidth, screenHeight]])
   trace.push(...roundedRectGeometryTrace(290, 595.5, 170, 31, 8))
+  const legendY = diagram.y + diagram.legendTop + 3
+  for (let index = 0; index < 3; index += 1) {
+    const swatch = [72 + index * 105, legendY, 16, 16]
+    trace.push(['fillRect', swatch], ['strokeRect', swatch])
+  }
   trace.push(...roundedRectGeometryTrace(44, specs.y, 662, specs.height, 22))
   specs.cells.forEach((cell) => trace.push(...roundedRectGeometryTrace(cell.x, cell.y, cell.width, cell.height, 16)))
   return trace

@@ -1,3 +1,5 @@
+'use strict'
+
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { MAX_JPEG_BYTES, MAX_PAGES } = require('../pages/records/report-pdf')
@@ -19,13 +21,13 @@ global.wx = {
 }
 require('../pages/records/report')
 
-function preview(body, wiring = 0, dmx = 0, tools = 0) {
-  const selectedIds = ['wire', 'light']
+function preview(body, lightingDetails = 0, dmx = 0, tools = 0) {
+  const selectedIds = ['record:one', 'lighting:one']
   const page = {
     ...controller,
     data: {
       ...controller.data, hasSelection: true, selectedItemIds: selectedIds,
-      canIncludeWiringDetails: true, includeWiringDetails: !!wiring,
+      canIncludeLightingDetails: true, includeLightingDetails: !!lightingDetails,
       canIncludeDmxDetails: true, includeDmxDetails: !!dmx,
     },
     setData(update, callback) { Object.assign(this.data, update); callback?.() },
@@ -33,16 +35,16 @@ function preview(body, wiring = 0, dmx = 0, tools = 0) {
     _reportRevision: 1, _sourceFingerprint: 'source',
     _buildingSignature: JSON.stringify({
       source: 'source', selectedIds: [...selectedIds].sort(),
-      includeWiringDetails: !!wiring, includeLightingDetails: false, includeDmxDetails: !!dmx,
+      includeLightingDetails: !!lightingDetails, includeDmxDetails: !!dmx,
     }),
     _buildingPayload: {
       pages: Array(body),
       attachments: [
-        { title: '逐线明细', pages: Array(wiring) },
+        { title: '灯位局部图', pages: Array(lightingDetails) },
         { title: '逐灯 DMX 地址表', pages: Array(dmx) },
       ].filter((item) => item.pages.length),
     },
-    _renderedPages: Array.from({ length: body + wiring + dmx + tools }, (_, i) => ({
+    _renderedPages: Array.from({ length: body + lightingDetails + dmx + tools }, (_, i) => ({
       path: '/page-' + i, pageNumber: i + 1, width: 2, height: 2,
     })),
   }
@@ -54,7 +56,7 @@ function verifyNavigation() {
   const page = preview(16, 22, 3, 2)
   const { data } = page
   assert.deepEqual(data.reportChapters, [
-    { title: '正文', index: 0 }, { title: '逐线明细', index: 16 },
+    { title: '正文', index: 0 }, { title: '灯位局部图', index: 16 },
     { title: '逐灯 DMX 地址表', index: 38 }, { title: '工具图', index: 41 },
   ])
   assert.deepEqual(preview(1, 0, 2).data.reportChapters, [
@@ -97,7 +99,7 @@ function verifyNavigation() {
   page.cancelReportGeneration()
   page.finishReportGeneration(1)
   assert.equal(data.mode, 'select')
-  assert.deepEqual(data.selectedItemIds, ['wire', 'light'])
+  assert.deepEqual(data.selectedItemIds, ['record:one', 'lighting:one'])
   const template = fs.readFileSync(require.resolve('../pages/records/report.wxml'), 'utf8')
   assert.match(template, /scroll-into-view="{{previewAnchor}}"/)
   for (const anchor of ['reportTopA', 'reportTopB']) assert.ok(template.includes('id="' + anchor + '"'))
@@ -112,7 +114,7 @@ async function verifyExport() {
   large.generateReportPdf()
   assert.equal(large._pdfPromise, undefined)
   large.backToSelection()
-  assert.equal(large.data.includeWiringDetails && large.data.includeDmxDetails, true)
+  assert.equal(large.data.includeLightingDetails && large.data.includeDmxDetails, true)
   large.generateReport()
   assert.match(large.data.pdfLimitText, /121.*120/)
 
@@ -130,7 +132,7 @@ async function verifyExport() {
   await page._pdfPromise
   assert.match(page.data.pdfStatusText, /大小无效/)
   assert.equal(page.data.pdfLimitText, '')
-  assert.deepEqual(page.data.selectedItemIds, ['wire', 'light'])
+  assert.deepEqual(page.data.selectedItemIds, ['record:one', 'lighting:one'])
   page.getReportFileInfo = (path) => path === '/page-0.jpg' ? 5 : MAX_JPEG_BYTES - 4
   page.generateReportPdf()
   await page._pdfPromise
@@ -138,7 +140,7 @@ async function verifyExport() {
   assert.ok(removed.includes('/page-0.jpg') && removed.includes('/page-1.jpg'))
   assert.ok(removed.some((path) => path.endsWith('.pdf')), 'over-limit generation removes its partial PDF')
   page.backToSelection()
-  assert.equal(page.data.includeWiringDetails, true)
+  assert.equal(page.data.includeLightingDetails, true)
   page.generateReport()
   assert.match(page.data.pdfLimitText, /32 MiB/)
 
@@ -169,4 +171,4 @@ async function verifyExport() {
 }
 
 verifyNavigation()
-verifyExport().then(() => console.log('Report navigation and PDF limits passed.'))
+verifyExport().then(() => console.log('Report navigation and PDF limits passed (body, lighting and DMX chapters).'))

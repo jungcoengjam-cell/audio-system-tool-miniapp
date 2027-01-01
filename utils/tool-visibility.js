@@ -9,7 +9,11 @@ function readToolVisibility() {
     if (stored === undefined || stored === null || stored === '') return { ok: true, hiddenIds: [] }
     if (stored.version !== 1 || !Array.isArray(stored.hiddenToolIds)
       || stored.hiddenToolIds.some(id => typeof id !== 'string')) {
-      return { ok: false, hiddenIds: [], error: '工具显示设置暂不可用，请在设置中重试或恢复默认。' }
+      const repairable = typeof stored === 'object' && !Array.isArray(stored) && stored.version === 1
+      return {
+        ok: false, hiddenIds: [], repairable,
+        error: repairable ? '功能显示设置已损坏，请在设置中修复。' : '工具显示设置暂不可用，请在设置中重试。',
+      }
     }
     return { ok: true, hiddenIds: [...new Set(stored.hiddenToolIds)] }
   } catch (error) {
@@ -37,13 +41,14 @@ function setToolVisible(id, visible) {
   }
 }
 
-function resetToolVisibility() {
+function repairToolVisibility() {
+  if (!readToolVisibility().repairable) return false
   try {
-    wx.removeStorageSync(TOOL_VISIBILITY_KEY)
+    wx.setStorageSync(TOOL_VISIBILITY_KEY, { version: 1, hiddenToolIds: [] })
     return true
   } catch (error) {
     return false
   }
 }
 
-module.exports = { TOOL_VISIBILITY_KEY, readToolVisibility, getVisibleTools, setToolVisible, resetToolVisibility }
+module.exports = { TOOL_VISIBILITY_KEY, readToolVisibility, getVisibleTools, setToolVisible, repairToolVisibility }

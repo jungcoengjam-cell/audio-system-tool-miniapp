@@ -7,12 +7,6 @@ const path = require('node:path')
 const root = path.resolve(__dirname, '..')
 const disclosureCases = [
   {
-    file: 'pages/projects/favorite-detail.wxml',
-    id: 'favorite-raw-content',
-    state: 'rawParametersVisible',
-    content: ['favorite-raw-value', 'favorite.parametersText'],
-  },
-  {
     file: 'pages/led-screen/led-screen.wxml',
     id: 'led-viewing-details-content',
     state: 'viewingDetailsExpanded',
@@ -40,14 +34,22 @@ for (const item of disclosureCases) {
 }
 
 const basisTemplate = fs.readFileSync(path.join(root, 'pages/basis/detail.wxml'), 'utf8')
-for (const tab of ['quick', 'figure', 'full']) {
-  assert(basisTemplate.includes(`data-reading-tab="${tab}"`), `basis detail keeps the ${tab} reading tab`)
-  assert(basisTemplate.includes(`data-reading-panel="${tab}"`), `basis detail keeps the ${tab} reading panel`)
+assert(!/data-reading-tab|data-reading-panel|activeTab|selectReadingTab/.test(basisTemplate),
+  'basis detail opens the complete article directly without reading-mode tabs')
+for (const field of ['what', 'inputs', 'method', 'limits', 'sourceSummary']) {
+  assert(basisTemplate.includes(`data-basis-field="${field}"`), `basis article keeps the ${field} content marker`)
 }
+const basisFieldOrder = ['what', 'inputs', 'method', 'limits', 'sourceSummary']
+  .map((field) => basisTemplate.indexOf(`data-basis-field="${field}"`))
+assert(basisFieldOrder.every((position, index) => position >= 0 && (index === 0 || position > basisFieldOrder[index - 1])),
+  'basis article keeps the requested field order')
 assert(!basisTemplate.includes('disclosure-motion') && !basisTemplate.includes('toggleFullExplanation'),
-  'basis reading modes use tabs instead of the boolean disclosure wrapper')
-assert(basisTemplate.includes('presentation.article.completeExplanation.limitRows'),
-  'the full reading panel retains the complete explanation fields')
+  'basis article does not add a boolean disclosure wrapper')
+for (const field of ['figure', 'inputRows', 'methodSections', 'limitRows', 'sourceRows']) {
+  assert(basisTemplate.includes(`article.${field}`), `basis article renders article.${field}`)
+}
+assert(basisTemplate.includes('data-basis-formula-id="{{segment.id}}"'),
+  'basis formulas retain their stable content identifiers')
 
 const appStyles = fs.readFileSync(path.join(root, 'app.wxss'), 'utf8')
 assert.ok(appStyles.startsWith('@import "styles/disclosure-motion.wxss";'), 'the shared motion style loads globally')
@@ -59,4 +61,4 @@ assert.match(motionStyles, /\.disclosure-motion-inner\{min-height:0;overflow:hid
 assert.match(motionStyles, /\.disclosure-motion:not\(\.disclosure-motion-open\)\{pointer-events:none\}/)
 assert.match(motionStyles, /prefers-reduced-motion:reduce\)\{\.disclosure-motion\{transition:none!important\}\}/)
 
-console.log('Disclosure motion regression checks passed (two boolean sections, basis reading tabs, accessibility state, and reduced motion).')
+console.log('Disclosure motion regression checks passed (LED section, direct basis article, accessibility state, and reduced motion).')

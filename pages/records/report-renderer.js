@@ -22,25 +22,6 @@ function drawDivider(context, x, y, width) {
   context.stroke()
 }
 
-const WIRING_STATUS_COLORS = { checked: COLORS.muted, connected: COLORS.blue, pending: '#955600' }
-
-function drawWiringGroup(context, line, x, y, width) {
-  const top = y + (line.details ? 32 : 40)
-  line.titleLines.forEach((title, index) => {
-    drawText(context, title, x, top + index * 28, 20, COLORS.text, 600)
-  })
-  drawText(context, line.count, x + width, top, 16, COLORS.muted, 400, 'right')
-  const infoY = top + line.titleLines.length * 28
-  line.material.forEach((text, index) => {
-    drawText(context, text, x, infoY + index * 22, 15, COLORS.muted, 400)
-  })
-  line.connectorLines.forEach((text, index) => {
-    drawText(context, text, line.material.length ? x + width : x, infoY + index * 22, 15, COLORS.muted, 400,
-      line.material.length ? 'right' : 'left')
-  })
-  if (line.details) drawDivider(context, x, y + line.lineHeight - 1, width)
-}
-
 function drawSummary(context, line, x, y) {
   drawBadgeRows(context, line.badgeRows, x + 2, y + 2)
   const textY = y + 20 + ((line.badgeRows?.length || 0) * 30)
@@ -65,30 +46,6 @@ function drawBadgeRows(context, rows = [], x, y) {
       nextX += badge.width + 8
     })
   })
-}
-
-function drawWiringTableHead(context, line, x, y, width) {
-  context.setFillStyle(COLORS.tableHead)
-  context.fillRect(x, y, width, line.lineHeight)
-  line.cells.forEach((cell) => {
-    drawText(context, cell.label, x + cell.x, y + 24, 15, COLORS.muted, 600, cell.right ? 'right' : 'left')
-  })
-}
-
-function drawWiringTableRow(context, line, x, y, width) {
-  const top = y + (line.hasNote ? 25 : 30)
-  line.cells.forEach((cell) => {
-    const color = cell.key === 'status' ? WIRING_STATUS_COLORS[line.status] : COLORS.text
-    cell.lines.forEach((text, index) => {
-      drawText(context, text, x + cell.x, top + index * 22, 16, color, cell.bold ? 600 : 400,
-        cell.right ? 'right' : 'left')
-    })
-    if (cell.key === 'fromPort') drawText(context, '→', x + 292, top, 17, COLORS.muted, 400, 'center')
-  })
-  line.extraLines.forEach((text, index) => {
-    drawText(context, text, x + 10, top + (line.rows + index) * 22, 15, COLORS.secondary, 400)
-  })
-  if (!line.hasNote) drawDivider(context, x, y + line.lineHeight - 1, width)
 }
 
 function drawLightingAddressTableHead(context, line, x, y, width) {
@@ -185,30 +142,8 @@ function drawReportPage(context, page, project) {
     }
 
     const baseline = y + Math.max(1, Math.round(line.lineHeight * 0.72))
-    if (line.style === 'wiring-group') {
-      drawWiringGroup(context, line, left, y, contentWidth)
-    } else if (line.style === 'wiring-summary') {
-      drawText(context, line.text, left, y + 30, 20, COLORS.text, 600)
-      line.statusCounts.forEach(({ text, status }, index) => {
-        drawText(context, text, right - (2 - index) * 112, y + 30, 17, WIRING_STATUS_COLORS[status], 600, 'right')
-      })
-      drawDivider(context, left, y + line.lineHeight - 1, contentWidth)
-    } else if (line.style === 'lighting-overview-text' && Array.isArray(line.badgeRows)) {
+    if (line.style === 'lighting-overview-text' && Array.isArray(line.badgeRows)) {
       drawSummary(context, line, left, y)
-    } else if (line.style === 'wiring-table-head') {
-      drawWiringTableHead(context, line, left, y, contentWidth)
-    } else if (line.style === 'wiring-table-row') {
-      drawWiringTableRow(context, line, left, y, contentWidth)
-    } else if (line.style === 'wiring-table-note') {
-      if (line.continued) drawText(context, line.code, left + 10, y + 16, 15, COLORS.text, 600)
-      drawText(context, line.continued ? '续注' : '备注', left + 92, y + 16, 15, COLORS.muted, 400)
-      line.wrappedLines.forEach((text, index) => {
-        drawText(context, text, left + 140, y + 16 + (index * 22), 16, COLORS.secondary, 400)
-      })
-      drawDivider(context, left, y + line.lineHeight - 1, contentWidth)
-    } else if (line.style === 'wiring-materials') {
-      if (line.first) drawText(context, '线材与接头', left, y + 38, 18, COLORS.text, 600)
-      drawText(context, line.text, left, y + line.lineHeight - 10, 16, COLORS.muted, 400)
     } else if (line.style === 'section') {
       drawText(context, line.text, left, baseline, line.size, COLORS.blue, line.weight)
     } else if (line.style === 'fixture-legend') {

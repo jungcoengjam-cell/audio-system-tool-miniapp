@@ -492,7 +492,17 @@ check('deleted journal with failed raw readback stays ambiguous and does not tri
 
 check('migration backup restoration cannot bypass a pending write journal', () => {
   const migrationKeys = [keys.schema, keys.projects, keys.records, keys.favorites, keys.recovery, keys.active]
-  const backupValues = { [keys.schema]: 4, ...oldData }
+  const restoreTargetData = {
+    [keys.projects]: [{ id: 'project-old', name: '旧项目', createdAt: 10, updatedAt: 11, rawField: 'keep' }],
+    [keys.records]: [{ id: 'record-old', module: 'spl', projectIds: ['project-old'], preferences: { distanceText: '8' },
+      resultText: '旧结果', rawField: 'keep' }],
+    [keys.favorites]: [{ id: 'favorite-old', module: 'spl', projectIds: [], originProjectIds: ['project-old'],
+      preferences: { distanceText: '4' }, resultText: '收藏结果', rawField: 'keep' }],
+    [keys.recovery]: [{ id: 'recovery-old', kind: 'record', targetId: 'record-old', deletedAt: 20,
+      snapshot: { id: 'recovered-record', module: 'spl', projectIds: ['project-old'], preferences: { distanceText: '6' },
+        resultText: '回收站结果', rawField: 'keep' } }],
+  }
+  const backupValues = { [keys.schema]: 4, [keys.active]: 'project-old', ...restoreTargetData }
   const backupStorage = Object.fromEntries(migrationKeys.map((key) => (
     Object.prototype.hasOwnProperty.call(backupValues, key)
       ? [key, { present: true, value: clone(backupValues[key]) }]
@@ -524,7 +534,11 @@ check('migration backup restoration cannot bypass a pending write journal', () =
 
     platform.setFailures([])
     assert.equal(loaded.api.restoreStorageMigrationBackup(backup.id), true)
-    assertBusinessData(platform.storage, oldData)
+    assertBusinessData(platform.storage, restoreTargetData)
+    assert.equal(platform.storage.get(keys.records)[0].rawField, 'keep')
+    assert.equal(platform.storage.get(keys.projects)[0].rawField, 'keep')
+    assert.equal(platform.storage.get(keys.favorites)[0].rawField, 'keep')
+    assert.equal(platform.storage.get(keys.recovery)[0].snapshot.rawField, 'keep')
     assert.equal(platform.storage.has(keys.journal), false)
   } finally {
     delete require.cache[loaded.recordsPath]
@@ -533,7 +547,7 @@ check('migration backup restoration cannot bypass a pending write journal', () =
   }
 })
 
-check('readProjectWiringStorage and active-project reads recover before accessing cached state', () => {
+check('project and active-project reads recover before accessing cached state', () => {
   const project = { id: 'project-old', name: '原始项目', createdAt: 100, updatedAt: 100 }
   const otherProject = { id: 'project-new', name: '临时项目', createdAt: 200, updatedAt: 200 }
   const platform = createPlatform({
@@ -552,7 +566,6 @@ check('readProjectWiringStorage and active-project reads recover before accessin
     platform.storage.set(keys.journal, makeJournal([
       { key: keys.projects, present: true, value: [project] },
     ], 'wiring-read'))
-    assert.equal(loaded.api.getProjectWiring(project.id).project.id, project.id)
     assert.equal(loaded.api.getProjects()[0].id, project.id)
 
     platform.storage.set(keys.projects, [otherProject])
@@ -563,6 +576,223 @@ check('readProjectWiringStorage and active-project reads recover before accessin
     assert.equal(platform.storage.has(keys.journal), false)
   } finally {
     delete require.cache[loaded.recordsPath]
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+})
+
+check('shared record link recovery restores only the selected project and keeps permanent deletion local', () => {
+  const platform = createPlatform({
+    [keys.schema]: 4,
+    [keys.projects]: [],
+    [keys.records]: [],
+    [keys.favorites]: [],
+    [keys.recovery]: [],
+  })
+  const previousWx = global.wx
+  const loaded = createRecordsApi(platform)
+  try {
+    const a = loaded.api.createProject('Project A')
+    const b = loaded.api.createProject('Project B')
+    const payload = { module: 'limiter', preferences: { amount: 100 }, resultText: '100 result' }
+    const saved = loaded.api.addRecordToProject(payload, a.id, { name: 'A config', note: 'A note' })
+    loaded.api.addRecordToProject(payload, b.id, { name: 'B config', note: 'B note' })
+
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, a.id), true)
+    assert.deepEqual(platform.storage.get(keys.recovery)[0].snapshot.projectIds, [a.id])
+    assert.deepEqual(Object.keys(platform.storage.get(keys.recovery)[0].snapshot.projectMetadata), [a.id])
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, b.id), true)
+    const entries = loaded.api.getRecoveryEntries()
+    const entryA = entries.find((entry) => entry.projectId === a.id)
+    const entryB = entries.find((entry) => entry.projectId === b.id)
+
+    assert.equal(loaded.api.restoreRecoveryEntry(entryA.id), true)
+    assert.deepEqual(loaded.api.getRecordById(saved.id).projectIds, [a.id])
+    assert.equal(loaded.api.getProjectRecords(b.id).some((record) => record.id === saved.id), false)
+    assert.equal(loaded.api.getProjectRecordView(loaded.api.getRecordById(saved.id), a.id).title, 'A config')
+    assert.equal(loaded.api.permanentlyDeleteRecoveryEntry(entryB.id), true)
+    assert.equal(loaded.api.getProjectRecords(b.id).some((record) => record.id === saved.id), false)
+  } finally {
+    delete require.cache[loaded.recordsPath]
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+})
+
+check('shared record link recovery works in either order and keeps later edits in the other project', () => {
+  const platform = createPlatform({
+    [keys.schema]: 4,
+    [keys.projects]: [],
+    [keys.records]: [],
+    [keys.favorites]: [],
+    [keys.recovery]: [],
+  })
+  const previousWx = global.wx
+  const loaded = createRecordsApi(platform)
+  try {
+    const a = loaded.api.createProject('Project A')
+    const b = loaded.api.createProject('Project B')
+    const payload = { module: 'limiter', preferences: { amount: 100 }, resultText: '100 result' }
+    const saved = loaded.api.addRecordToProject(payload, a.id, { name: 'A config', note: 'A note' })
+    loaded.api.addRecordToProject(payload, b.id, { name: 'B config', note: 'B note' })
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, a.id), true)
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, b.id), true)
+    const entries = loaded.api.getRecoveryEntries()
+    const entryA = entries.find((entry) => entry.projectId === a.id)
+    const entryB = entries.find((entry) => entry.projectId === b.id)
+
+    assert.equal(loaded.api.restoreRecoveryEntry(entryB.id), true)
+    assert.deepEqual(loaded.api.getRecordById(saved.id).projectIds, [b.id])
+    assert.equal(loaded.api.restoreRecoveryEntry(entryA.id), true)
+    const restored = loaded.api.getRecordById(saved.id)
+    assert.equal(loaded.api.getRecords().length, 1)
+    assert.equal(restored.id, saved.id)
+    assert.deepEqual(new Set(restored.projectIds), new Set([a.id, b.id]))
+    assert.equal(loaded.api.getProjectRecordView(restored, a.id).title, 'A config')
+    assert.equal(loaded.api.getProjectRecordView(restored, b.id).title, 'B config')
+
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, a.id), true)
+    const currentEntry = loaded.api.getRecoveryEntries().find((entry) => entry.projectId === a.id)
+    const bEdit = { module: 'limiter', preferences: { amount: 150 }, resultText: '150 result' }
+    assert.equal(loaded.api.saveRecord(bEdit, { projectId: b.id, recordId: saved.id }).id, saved.id)
+    assert.equal(loaded.api.restoreRecoveryEntry(currentEntry.id), true)
+    const aRecord = loaded.api.getProjectRecords(a.id)[0]
+    const bRecord = loaded.api.getProjectRecords(b.id)[0]
+    assert.notEqual(aRecord.id, bRecord.id)
+    assert.equal(aRecord.preferences.amount, 100)
+    assert.equal(aRecord.resultText, '100 result')
+    assert.equal(loaded.api.getProjectRecordView(aRecord, a.id).title, 'A config')
+    assert.equal(bRecord.preferences.amount, 150)
+    assert.equal(bRecord.resultText, '150 result')
+    assert.equal(loaded.api.getProjectRecordView(bRecord, b.id).title, 'B config')
+  } finally {
+    delete require.cache[loaded.recordsPath]
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+})
+
+check('re-removing a project link refreshes its snapshot and 30-day retention timestamp', () => {
+  const platform = createPlatform({
+    [keys.schema]: 4,
+    [keys.projects]: [],
+    [keys.records]: [],
+    [keys.favorites]: [],
+    [keys.recovery]: [],
+  })
+  const previousWx = global.wx
+  const previousNow = Date.now
+  const loaded = createRecordsApi(platform)
+  const today = Date.UTC(2026, 11, 31)
+  let now = today - 31 * 24 * 60 * 60 * 1000
+  Date.now = () => now
+  try {
+    const a = loaded.api.createProject('Project A')
+    const b = loaded.api.createProject('Project B')
+    const payload = { module: 'limiter', preferences: { amount: 100 }, resultText: '100 result' }
+    const saved = loaded.api.addRecordToProject(payload, a.id, { name: 'A1', note: 'old note' })
+    loaded.api.addRecordToProject(payload, b.id, { name: 'B config', note: 'B note' })
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, a.id), true)
+    const firstEntry = loaded.api.getRecoveryEntries().find((entry) => entry.projectId === a.id)
+
+    now = today
+    assert.ok(loaded.api.addRecordToProject(payload, a.id, { name: 'A2', note: 'new note' }))
+    assert.equal(loaded.api.removeRecordFromProject(saved.id, a.id), true)
+    const refreshedEntry = loaded.api.getRecoveryEntries().find((entry) => entry.projectId === a.id)
+    assert.equal(refreshedEntry.id, firstEntry.id)
+    assert.equal(refreshedEntry.deletedAt, today)
+    assert.equal(refreshedEntry.snapshot.projectMetadata[a.id].name, 'A2')
+    assert.equal(refreshedEntry.snapshot.projectMetadata[a.id].note, 'new note')
+    assert.deepEqual(refreshedEntry.snapshot.projectIds, [a.id])
+    assert.equal(loaded.api.processRecoveryRetention(today).removedCount, 0)
+    assert.equal(loaded.api.restoreRecoveryEntry(refreshedEntry.id), true)
+    const restoredView = loaded.api.getProjectRecordView(loaded.api.getRecordById(saved.id), a.id)
+    assert.equal(restoredView.title, 'A2')
+    assert.equal(restoredView.projectNote, 'new note')
+  } finally {
+    Date.now = previousNow
+    delete require.cache[loaded.recordsPath]
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+})
+
+check('project link restore with an old multi-project snapshot creates only the target link', () => {
+  const a = { id: 'project-a', name: 'Project A', createdAt: 10, updatedAt: 10 }
+  const b = { id: 'project-b', name: 'Project B', createdAt: 10, updatedAt: 10 }
+  const legacyEntry = {
+    id: 'recovery-link-a',
+    kind: 'record-project-link',
+    targetId: 'record-shared:project-a',
+    projectId: 'project-a',
+    deletedAt: 20,
+    snapshot: {
+      id: 'record-shared', module: 'limiter', preferences: { amount: 100 }, resultText: '100 result',
+      projectIds: ['project-a', 'project-b'],
+      projectMetadata: { 'project-a': { name: 'A config', note: 'A note' }, 'project-b': { name: 'B config' } },
+    },
+  }
+  const platform = createPlatform({
+    [keys.schema]: 4,
+    [keys.projects]: [a, b],
+    [keys.records]: [],
+    [keys.favorites]: [],
+    [keys.recovery]: [legacyEntry],
+  })
+  const previousWx = global.wx
+  const loaded = createRecordsApi(platform)
+  try {
+    assert.equal(loaded.api.restoreRecoveryEntry(legacyEntry.id), true)
+    const restored = loaded.api.getRecordById('record-shared')
+    assert.deepEqual(restored.projectIds, ['project-a'])
+    assert.deepEqual(Object.keys(restored.projectMetadata), ['project-a'])
+    assert.deepEqual(restored.preferences, { amount: 100 })
+    assert.equal(restored.resultText, '100 result')
+  } finally {
+    delete require.cache[loaded.recordsPath]
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+})
+
+check('failed project-link removal and restoration leave records and recovery entries unchanged', () => {
+  const project = { id: 'project-a', name: 'Project A', createdAt: 10, updatedAt: 10 }
+  const record = {
+    id: 'record-a', module: 'limiter', preferences: { amount: 100 }, resultText: '100 result',
+    signature: '["limiter",{"amount":100}]', projectIds: ['project-a'],
+    projectMetadata: { 'project-a': { name: 'A config', note: 'A note', savedAt: 10 } },
+    createdAt: 10, updatedAt: 10,
+  }
+  const removePlatform = createPlatform({
+    [keys.schema]: 4, [keys.projects]: [project], [keys.records]: [record], [keys.favorites]: [], [keys.recovery]: [],
+  }, [{ operation: 'set', key: keys.recovery, attempt: 1 }])
+  const previousWx = global.wx
+  const removeLoaded = createRecordsApi(removePlatform)
+  try {
+    assert.equal(removeLoaded.api.removeRecordFromProject(record.id, project.id), false)
+    assert.deepEqual(removePlatform.storage.get(keys.records), [record])
+    assert.deepEqual(removePlatform.storage.get(keys.recovery), [])
+  } finally {
+    delete require.cache[removeLoaded.recordsPath]
+    if (previousWx === undefined) delete global.wx
+    else global.wx = previousWx
+  }
+
+  const recoveryEntry = {
+    id: 'recovery-a', kind: 'record-project-link', targetId: 'record-a:project-a', projectId: 'project-a',
+    deletedAt: 20, snapshot: record,
+  }
+  const restorePlatform = createPlatform({
+    [keys.schema]: 4, [keys.projects]: [project], [keys.records]: [], [keys.favorites]: [],
+    [keys.recovery]: [recoveryEntry],
+  }, [{ operation: 'set', key: keys.records, attempt: 1 }])
+  const restoreLoaded = createRecordsApi(restorePlatform)
+  try {
+    assert.equal(restoreLoaded.api.restoreRecoveryEntry(recoveryEntry.id), false)
+    assert.deepEqual(restorePlatform.storage.get(keys.records), [])
+    assert.deepEqual(restorePlatform.storage.get(keys.recovery), [recoveryEntry])
+  } finally {
+    delete require.cache[restoreLoaded.recordsPath]
     if (previousWx === undefined) delete global.wx
     else global.wx = previousWx
   }

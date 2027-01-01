@@ -1,54 +1,36 @@
 <scroll-view class="home-scroll" scroll-y enhanced show-scrollbar="{{false}}">
   <view class="home-page settings-page">
-    <view class="home-header home-header-stacked">
-      <view class="home-title">设置</view>
-      <view class="home-subtitle">应用信息与本机工具偏好</view>
-    </view>
-
-    <view class="home-section-label">应用信息</view>
-    <view class="home-panel settings-info-panel">
-      <view class="settings-info-row"><text class="settings-info-label">小程序版本</text><text class="settings-info-value">{{appVersion}}</text></view>
-      <view class="home-divider"></view>
-      <view class="settings-info-row"><text class="settings-info-label">产品数据复核</text><text class="settings-info-value">{{productDataDate}}</text></view>
-      <view class="home-divider"></view>
-      <view class="settings-info-row">
-        <text class="settings-info-label">本地存储</text>
-        <text wx:if="{{storageHealth}}" class="settings-info-value">{{storageHealth.currentSize}} / {{storageHealth.limitSize}} KB（{{storageHealth.percent}}%）</text>
-        <text wx:else class="settings-info-value">暂时无法读取用量</text>
-      </view>
-      <view class="settings-row-subtitle">项目和收藏仅保存在本机，不会同步到云端。</view>
-      <view wx:if="{{storageHealth.warning}}" class="settings-row-subtitle settings-storage-warning">剩余空间较少，建议先导出重要项目报告。</view>
-    </view>
-
-    <view class="home-section-label">帮助与反馈</view>
-    <button class="home-row-button" open-type="feedback" hover-class="home-pressed" aria-label="提交问题反馈">
-      <view class="settings-row-copy"><view class="settings-row-title">问题反馈</view><view class="settings-row-subtitle">告诉我们使用中遇到的问题</view></view>
-      <view class="home-chevron" aria-hidden="true">›</view>
-    </button>
-
-    <view class="home-section-label">本机偏好</view>
-    <view class="settings-section-copy">工具显示</view>
-    <view class="settings-description">关闭开关即可隐藏工具页入口，已保存的数据保留。</view>
+    <view wx:if="{{storageWarning}}" class="settings-storage-warning">本地存储空间较少，建议先导出重要项目报告。</view>
     <view wx:if="{{visibilityError}}" class="settings-visibility-error">
       <view>{{visibilityError}}</view>
-      <button size="mini" bindtap="refreshToolVisibility">重试</button>
+      <button wx:if="{{visibilityRepairable}}" class="settings-retry" hover-class="settings-retry-pressed" bindtap="repairToolVisibility">修复功能设置</button>
+      <button wx:else class="settings-retry" hover-class="settings-retry-pressed" bindtap="refreshToolVisibility">重试</button>
     </view>
-    <view class="home-panel settings-tools-panel">
-      <label wx:for="{{toolRows}}" wx:key="id" class="settings-tool-row">
-        <image class="settings-tool-icon" src="{{item.icon}}" mode="aspectFit" aria-hidden="true" />
-        <view class="settings-tool-copy">
-          <view class="settings-row-title">{{item.title}}</view>
-          <view class="settings-tool-state">{{item.visible ? '已显示' : '已隐藏'}}</view>
+
+    <block wx:for="{{toolGroups}}" wx:key="title" wx:for-item="group">
+      <view wx:if="{{group.rows.length}}" class="settings-tool-group {{!group.enabled ? 'settings-tool-group-disabled' : ''}}">
+        <view class="settings-group-heading"><view class="settings-group-dot"></view><text>{{group.title}}</text></view>
+        <view class="settings-tools-panel">
+          <view wx:for="{{group.rows}}" wx:key="id" class="settings-tool-row">
+            <image class="settings-tool-icon" src="{{item.icon}}" mode="aspectFit" aria-hidden="true" />
+            <text class="settings-tool-title">{{item.title}}</text>
+            <switch checked="{{group.enabled}}" disabled="{{!!visibilityError}}" color="#249a53" data-id="{{item.id}}" bindchange="onToolVisibilityChange" aria-label="{{item.title}}显示在工具页" />
+          </view>
         </view>
-        <switch checked="{{item.visible}}" disabled="{{!!visibilityError}}" color="#0066cc" data-id="{{item.id}}" bindchange="onToolVisibilityChange" aria-label="{{item.title}}显示在工具页" />
-      </label>
+      </view>
+    </block>
+
+    <view class="settings-links">
+      <view class="settings-group-heading"><text>反馈与关于</text></view>
+      <view class="settings-links-panel">
+        <button class="settings-link-row" open-type="feedback" hover-class="settings-link-pressed" aria-label="提交问题反馈">
+          <text>问题反馈</text><view class="settings-chevron" aria-hidden="true"></view>
+        </button>
+        <view class="settings-link-row" role="button" hover-class="settings-link-pressed" bindtap="openAbout">
+          <text>关于</text><view class="settings-link-end"><text class="settings-version">{{appVersion}}</text><view class="settings-chevron" aria-hidden="true"></view></view>
+        </view>
+      </view>
     </view>
-    <view class="home-panel settings-reset-panel">
-      <view class="settings-row-title">恢复默认设置</view>
-      <view class="settings-row-subtitle">清除七个计算工具的上次输入，重新显示全部工具。</view>
-      <button class="home-secondary-button settings-reset-button" bindtap="resetPreferences" hover-class="home-pressed">恢复默认设置</button>
-    </view>
-    <view class="settings-footnote">项目、收藏、计算记录和产品资料保留。</view>
     <view class="home-bottom-space"></view>
   </view>
 </scroll-view>

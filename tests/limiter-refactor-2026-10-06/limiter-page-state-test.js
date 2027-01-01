@@ -565,19 +565,16 @@ function testProjectSnapshotAndContinuation() {
 
     const projectRows = storage.get('audioTool.projects.v1')
     const fixtureProject = projectRows.find((project) => project.id === projectA.id)
-    fixtureProject.wiringSchedule = {
-      revision: 1,
-      lines: Array.from({ length: 80 }, (_, index) => ({ id: String(index), notes: '现场布线备注'.repeat(8) })),
-    }
+    fixtureProject.notes = '项目备注'.repeat(80)
     storage.set('audioTool.projects.v1', projectRows)
     const workspace = records.getWorkspaceSnapshot({ forceRefresh: true })
-    assert.equal(workspace.projects.find((project) => project.id === projectA.id).wiringSchedule.lines.length, 80,
-      'the private project snapshot retains its full wiring schedule')
+    assert.equal(workspace.projects.find((project) => project.id === projectA.id).notes.length, 300,
+      'the private project snapshot retains the bounded project note')
 
     page.openProjectSheet()
     const listedProject = page.data.projectItems.find((project) => project.id === projectA.id)
     assert.deepEqual(Object.keys(listedProject), ['id', 'name'], 'the render list projects only fields used by the WXML')
-    assert.equal(Object.hasOwn(listedProject, 'wiringSchedule'), false, 'large project wiring details stay out of Page.data')
+    assert.equal(Object.hasOwn(listedProject, 'notes'), false, 'large project notes stay out of Page.data')
     page.chooseProject({ currentTarget: { dataset: { id: projectA.id } } })
     assert.equal(page.data.projectConfigName, '甲配置')
     assert.equal(page.data.projectConfigNote, '甲备注')

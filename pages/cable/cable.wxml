@@ -1,9 +1,9 @@
 <view class="page-root {{resultReportPreviewClosing ? 'result-report-preview-closing' : ''}}" style="{{resultReportPreviewStyle}}">
-  <view wx:if="{{preferenceSaveError}}" class="preference-save-retry" bindtap="retryPreferenceWrite">{{preferenceSaveErrorAction == 'reset' ? '默认值未写入，点此重试重置' : '本页偏好保存失败，点此重试'}}</view>
+ <view wx:if="{{preferenceSaveError}}" class="preference-save-retry" bindtap="retryPreferenceWrite">{{preferenceSaveErrorAction == 'reset' ? '默认值未写入，点此重试重置' : '本页偏好保存失败，点此重试'}}</view>
 
   <scroll-view class="page-scroll" scroll-y enhanced show-scrollbar="{{false}}" aria-label="线材选型页面">
-  <view class="workspace">
-    <view class="result-pane">
+ <view class="workspace">
+  <view class="result-pane">
       <view class="result-card result-card-{{calculationState}}" style="{{canUseResultActions ? '' : resultAreaStyle}}" bindtap="toggleResultActions" aria-label="轻点显示或收起结果操作">
         <view class="result-scrim {{resultActionsVisible ? 'result-scrim-visible' : ''}}" aria-hidden="true"></view>
         <view class="action-rail result-actions {{resultActionsVisible ? 'result-actions-visible' : ''}} {{canUseResultActions ? '' : 'result-actions-compact'}}" aria-label="结果操作" aria-hidden="{{!resultActionsVisible}}" catchtap="hideResultActions">
@@ -12,147 +12,152 @@
           <button class="action-button" aria-label="收藏当前选型" aria-pressed="{{currentFavorite}}" disabled="{{!canUseResultActions}}" bindtap="toggleCurrentFavorite"><view class="action-icon icon-bookmark {{currentFavorite ? 'icon-bookmark-active' : ''}}"></view></button>
           <button class="action-button" aria-label="选择项目保存" disabled="{{!canUseResultActions}}" bindtap="saveToActiveProject"><view class="action-icon icon-folder"></view></button>
         </view>
-          <view class="result-content">
-            <view class="result-heading">
-              <view class="result-label">{{canUseResultActions && !result.isWithinStandard ? '工程复核用选型参考' : '推荐线材'}}</view>
-              <view wx:if="{{canUseResultActions && chart}}" class="notes-toggle" role="button" aria-expanded="{{detailsOpen}}" aria-controls="cableNotes" catchtap="toggleCableDetails">
+     <view class="result-content">
+      <view class="result-heading">
+       <view class="result-label">{{canUseResultActions && !result.isWithinStandard ? '工程复核用选型参考' : '推荐线材'}}</view>
+       <view wx:if="{{canUseResultActions && chart}}" class="notes-toggle" role="button" aria-expanded="{{detailsOpen}}" aria-controls="cableNotes" catchtap="toggleCableDetails">
                 {{detailsOpen ? '收起' : '说明'}}<view class="notes-chevron {{detailsOpen ? 'notes-chevron-up' : ''}}" aria-hidden="true"></view>
-              </view>
-              <view wx:elif="{{canUseResultActions && !result.isWithinStandard}}" class="status-chip status-chip-warning">{{result.status}}</view>
-              <view wx:elif="{{!canUseResultActions}}" class="output-status">{{inputPending ? '等待计算' : inputError ? '请核对输入' : '等待输入'}}</view>
-            </view>
-
-            <block wx:if="{{canUseResultActions}}">
-              <view wx:if="{{chart && result.hasFormula}}" class="cable-spec cable-rvv">RVV 2×{{result.selectedArea}} <text class="cable-unit">mm²</text></view>
-              <view wx:elif="{{speakerSpec}}" class="cable-spec cable-speaker">
-                <text>{{speakerSpec.conductor}}</text><text class="cable-unit">{{speakerSpec.name}}</text>
-              </view>
-              <view wx:else class="cable-spec">{{result.spec}}</view>
-              <view wx:if="{{chart}}" class="cable-chart" aria-label="{{chart.marker}}，单芯截面积 {{result.selectedArea}} mm²">
-                <view>单芯截面积 (mm²)</view>
-                <view class="cable-plot">
-                  <view wx:for="{{chart.ticks}}" wx:key="area" class="cable-grid" style="bottom:{{item.position}}%">
-                    <text class="cable-y {{item.active ? 'cable-active' : ''}}">{{item.area}}</text>
-                  </view>
-                  <block wx:for="{{chart.steps}}" wx:key="limit">
-                    <view class="cable-step" style="left:{{item.left}}%;width:{{item.width}}%;height:{{item.height}}%"></view>
-                    <view wx:if="{{item.rise}}" class="cable-rise" style="left:{{item.left}}%;bottom:{{item.height - item.rise}}%;height:{{item.rise}}%"></view>
-                  </block>
-                  <view class="cable-guide" style="left:{{chart.x}}%;height:{{chart.y}}%"></view>
-                  <view class="cable-marker cable-active" style="left:{{chart.x}}%;bottom:{{chart.y}}%"></view>
-                  <text wx:if="{{chart.marker.length <= 10}}" class="cable-number cable-active" style="bottom:{{chart.labelY}}%;{{chart.labelAtStart ? 'left:0' : 'right:' + (100 - chart.x) + '%'}}">{{chart.marker}}</text>
-                  <text wx:for="{{chart.axis}}" wx:key="limit" class="cable-x" style="left:{{item.position}}%">{{item.limit}}</text>
-                </view>
-                <view class="cable-axis">{{result.hasFormula ? '单程距离 (m)' : '设计带载功率 (W)'}}</view>
-                <view wx:if="{{chart.truncated}}" class="result-subtitle">超过 {{chart.steps[chart.steps.length - 1].limit}} m 的室外规格需工程复核。</view>
-              </view>
-              <view wx:if="{{chart}}" class="cable-caption">
-                <view><text wx:if="{{chart.marker.length > 10}}">{{chart.marker}} · </text>按 {{result.hasFormula ? result.distanceBracket + ' / ' + result.powerBracket : chart.bracket + ' W'}} 档选型{{result.hasFormula && environmentIndex == 1 ? '，室外加粗' : ''}}</view>
-              </view>
-              <view wx:if="{{!chart || detailsOpen}}" id="cableNotes" class="result-subtitle">
-                <view wx:if="{{chart}}">{{result.status}} · 单芯截面积 {{result.selectedArea}} mm²</view>
-                <view wx:if="{{!chart && result.indoorArea}}">按 {{result.distanceBracket}} / {{result.powerBracket}} 档查表，所示为室内规格，室外加粗后超出常用规格范围。</view>
-                <view wx:else>{{result.description}}</view>
-                <view wx:if="{{result.hasFormula}}">最远单程距离 {{result.distanceMeters}} m · 距离档 {{result.distanceBracket}}</view>
-              </view>
-              <view class="cable-facts">
-                <view>
-                  <view>{{result.hasFormula ? '公式校核下限' : '线材载流量'}}</view>
-                  <view class="cable-value">{{result.hasFormula ? result.formulaMinimumArea : result.currentA || '—'}} <text class="cable-unit">{{result.hasFormula ? 'mm²' : 'A'}}</text></view>
-                </view>
-                <view>
-                  <view>设计带载</view>
-                  <view class="cable-value">{{result.designPowerW}} <text class="cable-unit">W</text></view>
-                </view>
-                <view wx:if="{{result.hasFormula}}">
-                  <view>环境</view>
-                  <view class="cable-value">{{environments[environmentIndex].label}}</view>
-                </view>
-                <view wx:else>
-                  <view>单程距离</view>
-                  <view class="cable-value">{{result.distanceMeters}} <text class="cable-unit">m</text></view>
-                </view>
-              </view>
-              <view wx:if="{{!chart && result.selectedArea}}" class="result-subtitle">单芯截面积 {{result.selectedArea}} mm²</view>
-            </block>
-            <view wx:else class="result-primary result-primary-empty">
-              <view class="cable-spec">—</view>
-              <view wx:if="{{inputPending}}" class="result-subtitle">正在更新选型结果</view>
-              <view wx:elif="{{inputError}}" class="result-subtitle">输入完整并符合距离范围后显示结果</view>
-              <view wx:else class="result-subtitle">输入完整后自动计算</view>
-            </view>
+       </view>
+       <view wx:elif="{{canUseResultActions && !result.isWithinStandard}}" class="status-chip status-chip-warning">{{result.status}}</view>
+       <view wx:elif="{{!canUseResultActions}}" class="output-status">{{inputPending ? '等待计算' : inputError ? '请核对输入' : '等待输入'}}</view>
+      </view>
 
             <view wx:if="{{canUseResultActions && result.warnings.length}}" class="warning-card">
-              <view class="warning-title">工程复核条件</view>
-              <view wx:for="{{result.warnings}}" wx:key="*this" class="warning-text warning-row">{{item}}</view>
-            </view>
-          </view>
-        </view>
-    </view>
-
-    <view class="input-pane">
-      <view class="editor-title">线路条件</view>
-      <view class="input-card">
-        <view class="mode-tabs" role="tablist">
-          <view wx:for="{{modes}}" wx:key="key" class="mode-tab {{index == modeIndex ? 'mode-tab-active' : ''}}" role="tab" aria-selected="{{index == modeIndex}}" data-index="{{index}}" bindtap="onModeTap">
-            <view class="mode-label">{{item.label}}</view>
-            <view class="mode-subtitle">{{item.subtitle}}</view>
-          </view>
-        </view>
-
-        <view class="editor-fields">
-          <view wx:if="{{modeIndex == 0}}" class="card settings-card">
-            <view class="field-grid compact-grid parameter-grid">
-              <view class="field">
-                <view class="field-label">总功率</view>
-                <view class="input-wrap">
-                  <input class="number-input" type="digit" value="{{constantPowerText}}" placeholder="例如 100" placeholder-class="number-input-placeholder" data-field="constantPowerText" bindinput="onInput" bindblur="onInputBlur" />
-                  <view class="input-unit">W</view>
-                </view>
-              </view>
-              <view class="field">
-                <view class="field-label">单程距离</view>
-                <view class="input-wrap">
-                  <input class="number-input" type="digit" value="{{constantDistanceText}}" placeholder="≤1000" placeholder-class="number-input-placeholder" data-field="constantDistanceText" bindinput="onInput" bindblur="onInputBlur" />
-                  <view class="input-unit">m</view>
-                </view>
-              </view>
-            </view>
-            <view class="environment-field">
-              <view class="field-label">敷设环境</view>
-              <picker range="{{environments}}" range-key="label" value="{{environmentIndex}}" bindchange="onEnvironmentChange">
-                <view class="picker-value">{{environments[environmentIndex].label}}<text class="picker-arrow">⌄</text></view>
-              </picker>
-            </view>
-            <view wx:if="{{inputError}}" class="field-error-group">{{inputError}}</view>
-          </view>
-
-          <view wx:else class="card settings-card">
-            <view class="field-grid compact-grid">
-              <view class="field">
-                <view class="field-label">总功率</view>
-                <view class="input-wrap">
-                  <input class="number-input" type="digit" value="{{professionalPowerText}}" placeholder="例如 300" placeholder-class="number-input-placeholder" data-field="professionalPowerText" bindinput="onInput" bindblur="onInputBlur" />
-                  <view class="input-unit">W</view>
-                </view>
-              </view>
-              <view class="field">
-                <view class="field-label">单程距离</view>
-                <view class="input-wrap">
-                  <input class="number-input" type="digit" value="{{professionalDistanceText}}" placeholder="≤100" placeholder-class="number-input-placeholder" data-field="professionalDistanceText" bindinput="onInput" bindblur="onInputBlur" />
-                  <view class="input-unit">m</view>
-                </view>
-              </view>
-            </view>
-            <view wx:if="{{inputError}}" class="field-error-group">{{inputError}}</view>
-          </view>
-        </view>
+       <view class="warning-title">工程复核条件</view>
+       <view wx:for="{{result.warnings}}" wx:key="*this" class="warning-text warning-row">{{item}}</view>
       </view>
+      <block wx:if="{{canUseResultActions}}">
+       <view wx:if="{{chart && result.hasFormula}}" class="cable-spec cable-rvv">RVV 2×{{result.selectedArea}} <text class="cable-unit">mm²</text></view>
+       <view wx:elif="{{speakerSpec}}" class="cable-spec cable-speaker {{!result.isWithinStandard ? 'cable-spec-review' : ''}}">
+        <text>{{speakerSpec.conductor}}</text><text class="cable-unit">{{speakerSpec.name}}</text>
+       </view>
+       <view wx:else class="cable-spec {{!result.isWithinStandard ? 'cable-spec-review' : ''}}">{{result.spec}}</view>
+       <view wx:if="{{chart}}" class="cable-chart" aria-label="{{chart.marker}}，单芯截面积 {{result.selectedArea}} mm²">
+        <view>单芯截面积 (mm²)</view>
+        <view class="cable-plot">
+         <view wx:for="{{chart.ticks}}" wx:key="area" class="cable-grid" style="bottom:{{item.position}}%">
+          <text class="cable-y {{item.active ? 'cable-active' : ''}}">{{item.area}}</text>
+         </view>
+         <block wx:for="{{chart.steps}}" wx:key="limit">
+          <view class="cable-step" style="left:{{item.left}}%;width:{{item.width}}%;height:{{item.height}}%"></view>
+          <view wx:if="{{item.rise}}" class="cable-rise" style="left:{{item.left}}%;bottom:{{item.height - item.rise}}%;height:{{item.rise}}%"></view>
+         </block>
+         <view class="cable-guide" style="left:{{chart.x}}%;height:{{chart.y}}%"></view>
+         <view class="cable-marker cable-active" style="left:{{chart.x}}%;bottom:{{chart.y}}%"></view>
+         <text wx:if="{{chart.marker.length <= 10}}" class="cable-number cable-active" style="bottom:{{chart.labelY}}%;{{chart.labelAtStart ? 'left:0' : 'right:' + (100 - chart.x) + '%'}}">{{chart.marker}}</text>
+         <text wx:for="{{chart.axis}}" wx:key="limit" class="cable-x" style="left:{{item.position}}%">{{item.limit}}</text>
+        </view>
+        <view class="cable-axis">{{result.hasFormula ? '单程距离 (m)' : '设计带载功率 (W)'}}</view>
+        <view wx:if="{{chart.truncated}}" class="result-subtitle">超过 {{chart.steps[chart.steps.length - 1].limit}} m 的室外规格需工程复核。</view>
+       </view>
+       <view wx:if="{{chart}}" class="cable-caption">
+        <view class="cable-power-chain">
+         <text>总功率 {{result.hasFormula ? constantPowerText : professionalPowerText}} W</text>
+         <text>→ 设计带载 {{result.designPowerW}} W</text>
+         <text>→ 查表 {{result.hasFormula ? result.powerBracket : chart.bracket + ' W'}} 档</text>
+        </view>
+        <view class="cable-caption-meta"><text wx:if="{{chart.marker.length > 10}}">{{chart.marker}} · </text>{{result.hasFormula ? '距离档 ' + result.distanceBracket : '专业音箱线'}}{{result.hasFormula && environmentIndex == 1 ? ' · 室外加粗' : ''}}</view>
+       </view>
+       <view wx:if="{{!chart || detailsOpen}}" id="cableNotes" class="result-subtitle">
+        <view wx:if="{{chart}}">{{result.status}} · 单芯截面积 {{result.selectedArea}} mm²</view>
+        <view wx:if="{{!chart && result.indoorArea}}">按 {{result.distanceBracket}} / {{result.powerBracket}} 档查表，所示为室内规格，室外加粗后超出常用规格范围。</view>
+        <view wx:else>{{result.description}}</view>
+        <view wx:if="{{result.hasFormula}}">最远单程距离 {{result.distanceMeters}} m · 距离档 {{result.distanceBracket}}</view>
+       </view>
+       <view class="cable-facts {{chart ? 'cable-facts-chart' : ''}}">
+        <view>
+         <view>{{result.hasFormula ? '公式校核下限' : '线材载流量'}}</view>
+         <view class="cable-value">{{result.hasFormula ? result.formulaMinimumArea : result.currentA || '—'}} <text class="cable-unit">{{result.hasFormula ? 'mm²' : 'A'}}</text></view>
+        </view>
+        <view wx:if="{{!chart}}">
+         <view>设计带载</view>
+         <view class="cable-value">{{result.designPowerW}} <text class="cable-unit">W</text></view>
+        </view>
+        <view wx:if="{{result.hasFormula}}">
+         <view>环境</view>
+         <view class="cable-value">{{environments[environmentIndex].label}}</view>
+        </view>
+        <view wx:else>
+         <view>单程距离</view>
+         <view class="cable-value">{{result.distanceMeters}} <text class="cable-unit">m</text></view>
+        </view>
+       </view>
+       <view wx:if="{{!chart && result.selectedArea}}" class="result-subtitle">单芯截面积 {{result.selectedArea}} mm²</view>
+      </block>
+      <view wx:else class="result-primary result-primary-empty">
+       <view class="cable-spec">—</view>
+       <view wx:if="{{inputPending}}" class="result-subtitle">正在更新选型结果</view>
+       <view wx:elif="{{inputError}}" class="result-subtitle">输入完整并符合距离范围后显示结果</view>
+       <view wx:else class="result-subtitle">输入完整后自动计算</view>
+      </view>
+
+          </view>
     </view>
   </view>
-  </scroll-view>
+
+    <view class="input-pane">
+   <view class="editor-title">线路条件</view>
+   <view class="input-card">
+    <view class="mode-tabs" role="tablist">
+     <view wx:for="{{modes}}" wx:key="key" class="mode-tab {{index == modeIndex ? 'mode-tab-active' : ''}}" role="tab" aria-selected="{{index == modeIndex}}" data-index="{{index}}" bindtap="onModeTap">
+      <view class="mode-label">{{item.label}}</view>
+      <view class="mode-subtitle">{{item.subtitle}}</view>
+     </view>
+    </view>
+
+        <view class="editor-fields">
+     <view wx:if="{{modeIndex == 0}}" class="card settings-card">
+      <view class="field-grid compact-grid parameter-grid">
+       <view class="field">
+        <view class="field-label">总功率</view>
+        <view class="input-wrap">
+         <input class="number-input" type="digit" value="{{constantPowerText}}" placeholder="例如 100" placeholder-class="number-input-placeholder" data-field="constantPowerText" bindinput="onInput" bindblur="onInputBlur" />
+         <view class="input-unit">W</view>
+        </view>
+       </view>
+       <view class="field">
+        <view class="field-label">单程距离</view>
+        <view class="input-wrap">
+         <input class="number-input" type="digit" value="{{constantDistanceText}}" placeholder="≤1000" placeholder-class="number-input-placeholder" data-field="constantDistanceText" bindinput="onInput" bindblur="onInputBlur" />
+         <view class="input-unit">m</view>
+        </view>
+       </view>
+      </view>
+      <view class="environment-field">
+       <view class="field-label">敷设环境</view>
+       <picker range="{{environments}}" range-key="label" value="{{environmentIndex}}" bindchange="onEnvironmentChange">
+        <view class="picker-value">{{environments[environmentIndex].label}}<text class="picker-arrow">⌄</text></view>
+       </picker>
+      </view>
+      <view wx:if="{{inputError}}" class="field-error-group">{{inputError}}</view>
+     </view>
+
+          <view wx:else class="card settings-card">
+      <view class="field-grid compact-grid">
+       <view class="field">
+        <view class="field-label">总功率</view>
+        <view class="input-wrap">
+         <input class="number-input" type="digit" value="{{professionalPowerText}}" placeholder="例如 300" placeholder-class="number-input-placeholder" data-field="professionalPowerText" bindinput="onInput" bindblur="onInputBlur" />
+         <view class="input-unit">W</view>
+        </view>
+       </view>
+       <view class="field">
+        <view class="field-label">单程距离</view>
+        <view class="input-wrap">
+         <input class="number-input" type="digit" value="{{professionalDistanceText}}" placeholder="≤100" placeholder-class="number-input-placeholder" data-field="professionalDistanceText" bindinput="onInput" bindblur="onInputBlur" />
+         <view class="input-unit">m</view>
+        </view>
+       </view>
+      </view>
+      <view wx:if="{{inputError}}" class="field-error-group">{{inputError}}</view>
+     </view>
+    </view>
+   </view>
+  </view>
+ </view>
+ </scroll-view>
 
   <include src="./cable-overlays.wxml" />
-  <include src="../../templates/result-report-preview.wxml" />
-  <include src="../../templates/editor-navigation-guard.wxml" />
+ <include src="../../templates/result-report-preview.wxml" />
+ <include src="../../templates/editor-navigation-guard.wxml" />
 </view>

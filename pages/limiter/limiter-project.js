@@ -1,4 +1,4 @@
-const { filterProjects } = require('../common/project-save')
+const { filterProjects, findProjectSaveRecord } = require('../common/project-save')
 // Project save flow for the limiter calculator page.
 
 function createLimiterProjectData() {
@@ -259,8 +259,8 @@ function createLimiterProjectMethods(runtime = {}) {
         this._projectPrefillKey = prefillKey
         if (!this._projectNameTouched) changes.projectConfigName = `${this.data.selectedAmplifier.model} + ${this.data.selectedSpeaker.model}`
         if (!this._projectNoteTouched) changes.projectConfigNote = ''
-        const record = (this._resultEditorSession?.recordId && getRecordById(this._resultEditorSession.recordId))
-          || getRecordByPayload(payload)
+        const record = findProjectSaveRecord(project.id, this._resultEditorSession?.recordId, getRecordById,
+          () => getRecordByPayload(payload, { projectId: project.id }))
         const canonicalRecord = record ? { ...record, title: payload?.title || '' } : null
         const projected = getProjectRecordView(canonicalRecord, project.id)
         if (projected) {
@@ -382,8 +382,8 @@ function createLimiterProjectMethods(runtime = {}) {
         const target = snapshot.projects.find((project) => project.id === targetId)
         if (!target) return finish('所选项目已不存在，请重新选择。')
         if (target.name !== targetName) return finish('项目名称已变化，请重新选择。')
-        const existing = (this._resultEditorSession?.recordId && getRecordById(this._resultEditorSession.recordId))
-          || getRecordByPayload(payload)
+        const existing = findProjectSaveRecord(target.id, this._resultEditorSession?.recordId, getRecordById,
+          () => getRecordByPayload(payload, { projectId: target.id }))
         const previousView = getProjectRecordView(existing ? { ...existing, title: payload.title } : null, target.id)
         const associated = Boolean(previousView?.projectIds?.includes(target.id))
         const previous = previousView && { name: previousView.title, note: previousView.projectNote }

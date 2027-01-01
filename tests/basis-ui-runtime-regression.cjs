@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = path.resolve(__dirname, '..')
-const { getBasisTools } = require('../utils/tool-registry')
+const { getBasisTool, getBasisTools } = require('../utils/tool-registry')
 const { TOOL_VISIBILITY_KEY } = require('../utils/tool-visibility')
 const previousPage = global.Page
 const previousWx = global.wx
@@ -28,13 +28,17 @@ function loadPage(relativePath) {
 }
 
 let storedVisibility
+let visibilityReadThrows = false
 let legacyImageApiCalls = 0
 const selectorQuerySelections = []
 const deferredSelectorQueries = []
 let selectorRect = { width: 390, height: 844 }
 let deferSelectorQueries = false
 global.wx = {
-  getStorageSync: (key) => key === TOOL_VISIBILITY_KEY ? storedVisibility : undefined,
+  getStorageSync: (key) => {
+    if (key === TOOL_VISIBILITY_KEY && visibilityReadThrows) throw new Error('storage unavailable')
+    return key === TOOL_VISIBILITY_KEY ? storedVisibility : undefined
+  },
   getWindowInfo: () => ({ windowWidth: selectorRect.width, windowHeight: selectorRect.height }),
   vibrateShort: () => {},
   getFileSystemManager: () => { legacyImageApiCalls += 1; return {} },
@@ -62,35 +66,109 @@ global.wx = {
 
 try {
   const indexPage = loadPage('pages/index/index.js')
+  let indexSetDataCalls = 0
+  const setIndexData = indexPage.setData
+  indexPage.setData = function (value, callback) {
+    indexSetDataCalls += 1
+    return setIndexData.call(this, value, callback)
+  }
   assert.deepEqual(indexPage.data.basisTools, [])
   assert.deepEqual(indexPage.data.basisGroups, [])
-  indexPage.refreshBasisTools()
+  storedVisibility = { version: 1, hiddenToolIds: getBasisTools().map(({ id }) => id) }
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 1, 'the first page show applies an all-hidden state even when both lists start empty')
+  assert.deepEqual(indexPage.data.basisTools, [])
+  assert.deepEqual(indexPage.data.basisGroups, [])
+  assert.equal(indexPage.data.visibilityReady, true)
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 1, 'an unchanged all-hidden state skips equivalent setData')
+
+  storedVisibility = undefined
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 2, 'showing tools after settings updates the directory')
   assert.deepEqual(indexPage.data.basisTools, getBasisTools(), 'the flat visible entries remain unchanged')
   assert.deepEqual(indexPage.data.basisGroups.map(({ category }) => category), ['布线', '音频', '视频'],
     'the directory groups entries in source category order')
   assert.deepEqual(indexPage.data.basisGroups.flatMap(({ tools }) => tools), indexPage.data.basisTools,
     'grouping preserves every visible entry and its order')
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 2, 'an unchanged visible state skips equivalent setData')
 
   storedVisibility = { version: 1, hiddenToolIds: ['camera', 'ledScreen'] }
-  indexPage.refreshBasisTools()
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 3, 'a changed visibility selection updates the directory')
   assert.deepEqual(indexPage.data.basisGroups.map(({ category }) => category), ['布线', '音频'],
     'an entirely hidden category leaves no empty group')
   assert(indexPage.data.basisGroups.every(({ tools }) => tools.length > 0))
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 3, 'an unchanged partial visibility state skips equivalent setData')
+
+  visibilityReadThrows = true
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 4, 'a storage read failure updates the visible fallback and error state')
+  assert.notEqual(indexPage.data.visibilityError, '')
+  assert.deepEqual(indexPage.data.basisTools, getBasisTools(), 'a read failure retains the existing show-all fallback')
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 4, 'an unchanged storage error skips equivalent setData')
+  visibilityReadThrows = false
+  storedVisibility = { version: 1, hiddenToolIds: ['camera'] }
+  indexPage.onShow()
+  assert.equal(indexSetDataCalls, 5, 'recovered storage clears the error and applies the latest setting')
+  assert.equal(indexPage.data.visibilityError, '')
+  assert.equal(indexPage.data.basisTools.some(({ id }) => id === 'camera'), false)
+
+  storedVisibility = undefined
+  indexPage.onShow()
+  const defaultStateSetDataCalls = indexSetDataCalls
+  for (let show = 0; show < 10; show += 1) indexPage.onShow()
+  assert.equal(indexSetDataCalls - defaultStateSetDataCalls, 0,
+    'ten consecutive onShow calls with default settings submit no equivalent setData updates')
+
+  visibilityReadThrows = true
+  const firstErrorPage = loadPage('pages/index/index.js')
+  let firstErrorSetDataCalls = 0
+  const setFirstErrorData = firstErrorPage.setData
+  firstErrorPage.setData = function (value, callback) {
+    firstErrorSetDataCalls += 1
+    return setFirstErrorData.call(this, value, callback)
+  }
+  firstErrorPage.onShow()
+  assert.equal(firstErrorSetDataCalls, 1, 'the first page show applies a storage error state')
+  assert.notEqual(firstErrorPage.data.visibilityError, '')
+  firstErrorPage.onShow()
+  assert.equal(firstErrorSetDataCalls, 1, 'an unchanged first-show error state skips equivalent setData')
+  visibilityReadThrows = false
 
   const detailPage = loadPage('pages/basis/detail.js')
   detailPage.onLoad({ tool: 'cable' })
-  assert.equal(detailPage.data.activeTab, 'quick', 'the quick reference is the default panel')
-  assert.equal(detailPage.data.presentation.figure.src, '/pages/basis/assets/cable.svg')
-  assert.equal(detailPage.data.presentation.figure.fallbackSrc, '/pages/basis/assets/cable.png')
+  assert.equal(Object.hasOwn(detailPage.data, 'activeTab'), false, 'an article opens directly without a reading-mode state')
+  assert.equal(detailPage.data.article.what, getBasisTool('cable').basis.what)
+  assert.equal(detailPage.data.basisTool.path, getBasisTool('cable').path)
+  assert.equal(detailPage.data.article.figure.src, '/pages/basis/assets/cable.svg')
+  assert.equal(detailPage.data.article.figure.fallbackSrc, '/pages/basis/assets/cable.png')
   assert.equal(detailPage.data.figureSrc, '/pages/basis/assets/cable.svg', 'SVG loads before the PNG fallback')
   assert.equal(detailPage.data.figureUsingFallback, false)
 
   const detailWxml = fs.readFileSync(path.join(root, 'pages/basis/detail.wxml'), 'utf8')
   const detailJs = fs.readFileSync(path.join(root, 'pages/basis/detail.js'), 'utf8')
-  for (const tab of ['quick', 'figure', 'full']) {
-    assert(detailWxml.includes(`data-reading-tab="${tab}"`), `${tab} tab remains addressable`)
-    assert(detailWxml.includes(`data-reading-panel="${tab}"`), `${tab} panel remains addressable`)
-  }
+  assert.doesNotMatch(detailWxml, /data-reading-tab|data-reading-panel|activeTab|selectReadingTab/,
+    'the complete article renders directly without quick, figure, or full reading tabs')
+  assert.doesNotMatch(detailJs, /activeTab|selectReadingTab|\bvibrate\(/,
+    'article reading and figure zoom do not use the removed tab state or haptic action')
+  const articleFields = ['what', 'inputs', 'method', 'limits', 'sourceSummary']
+  const articleFieldPositions = articleFields.map((field) => detailWxml.indexOf(`data-basis-field="${field}"`))
+  const figurePosition = detailWxml.indexOf('src="{{figureSrc}}"')
+  assert(articleFieldPositions.every((position) => position >= 0), 'all complete article fields remain addressable')
+  assert(articleFieldPositions.every((position, index) => index === 0 || position > articleFieldPositions[index - 1]),
+    'article fields retain the requested purpose, parameters, method, limits, and sources order')
+  assert(figurePosition > articleFieldPositions[0] && figurePosition < articleFieldPositions[1],
+    'the article figure follows its introduction and precedes parameters')
+  assert.match(detailWxml, /article\.figure/)
+  assert.match(detailWxml, /article\.inputRows/)
+  assert.match(detailWxml, /article\.methodSections/)
+  assert.match(detailWxml, /article\.limitRows/)
+  assert.match(detailWxml, /article\.sourceRows/)
+  assert.match(detailWxml, /data-basis-formula-id="\{\{segment\.id\}\}"/)
   assert(detailWxml.includes('binderror="onFigureImageError"') && detailWxml.includes('src="{{figureSrc}}"'),
     'figure decode errors switch the image source through the page controller')
   assert(detailWxml.includes('bindtap="openFigureZoom"')
@@ -121,8 +199,6 @@ try {
   assert(!detailWxml.includes('bindscale=') && !detailJs.includes('onFigureZoomScale'),
     'pinch zoom does not write high-frequency scale events into page state')
 
-  detailPage.selectReadingTab({ currentTarget: { dataset: { readingTab: 'figure' } } })
-  assert.equal(detailPage.data.activeTab, 'figure')
   detailPage.onFigureImageError({ currentTarget: { dataset: { imageSrc: '/pages/basis/assets/cable.svg' } }, detail: { errMsg: 'SVG decode failed' } })
   assert.equal(detailPage.data.figureSrc, '/pages/basis/assets/cable.png', 'SVG failure switches to its PNG fallback')
   assert.equal(detailPage.data.figureUsingFallback, true)
@@ -220,10 +296,15 @@ try {
   assert.equal(detailPage.data.figureZoomOpen, false, 'native viewer dismissal returns to the figure panel')
   assert.equal(detailPage.data.figureZoomFrame, null, 'native dismissal clears the measured image frame')
   detailPage.openFigureZoom()
+  detailPage.onFigureViewerAfterEnter()
+  detailPage.onHide()
+  assert.equal(detailPage.data.figureZoomOpen, false, 'leaving the article closes an open figure viewer')
+  assert.equal(detailPage.data.figureZoomFrame, null, 'hiding the article clears the measured figure frame')
+  detailPage.openFigureZoom()
   detailPage.closeFigureZoom()
   assert.equal(detailPage.data.figureZoomOpen, false, 'closing the viewer clears its measured frame')
   assert.equal(detailPage.data.figureZoomFrame, null)
-  assert.equal(detailPage.data.activeTab, 'figure', 'closing zoom returns to the current figure panel')
+  assert.equal(detailPage.data.basisTool.path, getBasisTool('cable').path, 'closing zoom returns to the same complete article')
   assert.equal(legacyImageApiCalls, 0, 'the page never uses file-copy or previewImage APIs')
 } finally {
   delete require.cache[require.resolve(path.join(root, 'pages/index/index.js'))]

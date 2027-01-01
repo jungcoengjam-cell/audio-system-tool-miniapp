@@ -254,11 +254,12 @@ toolsPage.setData = (changes, callback) => {
   if (callback) callback()
 }
 toolsPage.refreshTools()
-assert.equal(toolsPage.data.tools.length, 11,
-  'eleven active menu entries remain, including both wiring entries and the product library')
+assert.equal(toolsPage.data.tools.length, 10,
+  'ten active menu entries remain after venue and project wiring retirement')
 assert(toolsPage.data.tools.some((item) => item.id === 'audioWiring')
-  && toolsPage.data.tools.some((item) => item.id === 'projectWiring'),
-'the tools menu retains both wiring entries')
+  && !toolsPage.data.tools.some((item) => item.id === 'projectWiring')
+  && toolsPage.data.tools.at(-1).id === 'productLibrary',
+'the tools menu keeps the connection helper and product library last without retired project wiring')
 assert.equal(toolsPage.data.tools.some((item) => item.id === 'venue'), false,
   'the tools menu has no venue entry')
 
@@ -272,9 +273,13 @@ projectPage.setData = (changes, callback) => {
 }
 projectPage.onLoad({ id: projectA.id })
 assert.equal(projectPage.data.workspaceError, undefined)
-assert.equal(projectPage.data.moduleProgress.length, 8, 'retired records do not add an active progress slot')
-assert.equal(projectPage.data.moduleProgress.filter((item) => item.complete).length, 8,
-  'eight active module results complete eight progress slots')
+const projectDetailRecords = projectPage.data.recordGroups.flatMap((group) => group.records)
+assert.equal(projectDetailRecords.length, activeRecords.length + 1,
+  'all active results and the historical venue result remain in project detail')
+assert.equal(Object.hasOwn(projectPage.data, 'moduleProgress'), false,
+  'project detail does not send the unrendered module progress grid')
+assert.equal(projectPage.openProjectModule, undefined,
+  'project detail does not keep the unbound calculator menu')
 projectPage.onProjectItemTap({ currentTarget: { dataset: { id: activeRecords[0].id } } })
 const activeRoute = new URL(navigations.at(-1), 'https://tunebuddy.local')
 assert.equal(activeRoute.pathname, '/pages/limiter/limiter', 'an active project record navigates to its calculator')
@@ -323,7 +328,6 @@ assert([...modalOptions.confirmText].length <= 4, 'the legacy confirmation label
 assert.equal(modalOptions.content, retainedLegacy.resultText, 'the dialog shows the stored result text')
 modalOptions.success({ confirm: true })
 assert.equal(clipboardText, retainedLegacy.resultText, 'the dialog copies the full stored result')
-projectPage.openProjectModule({ currentTarget: { dataset: { module: 'venue' } } })
 assert.deepEqual(navigations, navigationsBeforeLegacyUi, 'legacy UI actions do not navigate to a removed page')
 assert.equal(writes.length, writesBeforeLegacyUi, 'legacy UI actions do not write preferences or project state')
 
@@ -338,23 +342,17 @@ favoritesPage.refresh({ forceRefresh: true })
 const favoriteLegacy = favoritesPage.data.favorites.find((record) => record.module === 'venue')
 assert(favoriteLegacy, 'the historical record remains visible in the favorites list')
 assert.equal(favoriteLegacy.archived, true)
+const favoriteNavigationCount = navigations.length
+const favoriteWriteCount = writes.length
 favoritesPage.openFavorite({ currentTarget: { dataset: { id: favoriteLegacy.id } } })
-const favoriteRoute = new URL(navigations.at(-1), 'https://tunebuddy.local')
-assert.equal(favoriteRoute.pathname, '/pages/projects/favorite-detail',
-  'opening a historical favorite reaches its detail page')
-loadFresh('pages/projects/favorite-detail.js')
-const favoriteDetailPage = capturedPage
-favoriteDetailPage.data = { ...favoriteDetailPage.data }
-favoriteDetailPage.setData = (changes, callback) => {
-  favoriteDetailPage.data = { ...favoriteDetailPage.data, ...changes }
-  if (callback) callback()
-}
-favoriteDetailPage.onLoad(Object.fromEntries(favoriteRoute.searchParams.entries()))
-assert(favoriteDetailPage.data.favorite, 'the historical favorite detail loads')
-assert.equal(favoriteDetailPage.data.favorite.resultText, retainedLegacy.resultText,
-  'the historical favorite detail retains its full saved result')
-assert.equal(favoriteDetailPage.data.favorite.canLoad, false,
-  'a retired favorite does not offer an unsafe calculator reload')
+assert.equal(navigations.length, favoriteNavigationCount, 'retired favorites stay on the list')
+assert.equal(writes.length, favoriteWriteCount, 'viewing historical results does not write data')
+assert.equal(favoritesPage.data.favoriteHistory.id, favoriteLegacy.id)
+assert.equal(favoritesPage.data.favoriteHistory.resultText, retainedLegacy.resultText,
+  'the inline historical result remains complete')
+assert.ok(favoritesPage.data.favoriteHistory.reason, 'retired favorites explain why reload is unavailable')
+favoritesPage.openFavorite({ currentTarget: { dataset: { id: favoriteLegacy.id } } })
+assert.equal(favoritesPage.data.favoriteHistory, null, 'tapping again closes the historical result')
 
 projectPage.startEditProject()
 projectPage.setData({

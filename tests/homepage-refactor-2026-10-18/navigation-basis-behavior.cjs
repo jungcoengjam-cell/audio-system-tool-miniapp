@@ -21,17 +21,23 @@ assert.equal(app.pages[0], 'pages/tools/tools', 'ordinary app launch opens the t
 assert.equal(app.tabBar.list[2].pagePath, 'pages/index/index', 'the established index route remains the basis tab')
 assert.ok(app.pages.includes('pages/settings/settings'))
 assert.ok(pageAvailable('/pages/basis/detail'))
-assert.ok(app.pages.includes('pages/projects/favorite-detail'))
+assert.ok(!pageAvailable('/pages/projects/favorite-detail'), '收藏仅在列表直达工具或展开历史结果')
 assert.ok(app.pages.includes('pages/projects/recovery'))
 assert.ok(pageAvailable('/pages/records/project'))
+assert.ok(!app.subPackages.some(({ root }) => root === 'pages/project-wiring'), 'retired project wiring package is not registered')
 assert.ok(pageAvailable('/pages/records/report'))
 assert.deepEqual(app.subPackages.find(({ root }) => root === 'pages/records').pages, ['project', 'report'],
   'project and report routes keep their paths while loading from the records subpackage')
 
 assert.deepEqual(registry.CATEGORY_FILTERS, ['全部', '布线', '音频', '视频', '灯光', '中控', '资料'])
-assert.equal(registry.getTools().length, 11)
-assert.equal(new Set(registry.getTools().map(({ id }) => id)).size, 11)
-assert.equal(registry.getTools().at(-1).id, 'productLibrary', '产品资料库追加在工具目录末尾')
+assert.equal(registry.getTools().length, 10)
+assert.deepEqual(registry.getTools().map(({ id }) => id), [
+  'audioWiring', 'cable', 'gainStructure', 'limiter', 'spl', 'camera', 'ledScreen', 'dmxAddress',
+  'controlProtocol', 'productLibrary',
+])
+assert.equal(new Set(registry.getTools().map(({ id }) => id)).size, 10)
+assert.deepEqual(registry.getTools('布线').map(({ id }) => id), ['audioWiring', 'cable'])
+assert.equal(registry.getTools().at(-1).id, 'productLibrary', '产品资料库始终位于工具目录末尾')
 assert.deepEqual(registry.getTools('资料').map(({ id }) => id), ['productLibrary'])
 assert.equal(registry.getTool('productLibrary').title, '产品资料库')
 assert.equal(registry.getTool('productLibrary').path, '/pages/products/library')
@@ -46,7 +52,8 @@ for (const tool of registry.getTools()) {
   if (MODULES[tool.id]) assert.equal(tool.path, MODULES[tool.id].path, `${tool.id} must reuse records registry route`)
 }
 assert.equal(registry.getTool('controlProtocol').path, '/pages/control-protocol/detail')
-assert.equal(registry.getTool('projectWiring').path, '/pages/project-wiring/index')
+assert.equal(registry.getTool('projectWiring'), null)
+assert.equal(fs.existsSync(path.join(root, 'pages/project-wiring')), false)
 assert.equal(registry.getTool('unknown'), null)
 
 const basisTools = registry.getBasisTools()
@@ -55,18 +62,18 @@ for (const item of basisTools) assert.equal(item.path, `/pages/basis/detail?tool
 const { buildBasisPresentation } = require(path.join(root, 'pages/basis/presentation'))
 for (const tool of registry.BASIS_TOOLS) {
   const view = buildBasisPresentation(tool)
-  assert.ok(view.pathSteps.length >= 3 && view.pathSteps.length <= 4, `${tool.id} has a compact process path`)
-  assert.equal(view.methodGroups.map(({ text }) => text).join(''), tool.basis.method, `${tool.id} method copy remains complete`)
-  for (const group of view.methodGroups) assert.equal(`${group.lead}${group.equation || (group.lead ? '' : group.text)}`, group.text, `${tool.id} method presentation preserves every character`)
-  assert.equal(view.inputRows.map(({ label, separator, meaning, ending }) => `${label}${separator}${meaning}${ending}`).join(''), tool.basis.inputs, `${tool.id} input copy remains complete`)
-  assert.equal(view.limitRows.map(({ text }) => text).join(''), tool.basis.limits, `${tool.id} limit copy remains complete`)
-  assert.ok(view.limitRows.length >= 2 && view.limitRows.length <= 4, `${tool.id} limits are split into readable boundary notes`)
-  assert.deepEqual(view.sourceTags, view.sourceTags.filter((tag) => tag.length > 0))
+  assert.equal(view.article.what, tool.basis.what, `${tool.id} article introduction is preserved`)
+  assert.equal(view.article.figure.src, `/pages/basis/assets/${tool.id}.svg`, `${tool.id} article uses its source SVG`)
+  assert.equal(view.article.figure.fallbackSrc, `/pages/basis/assets/${tool.id}.png`, `${tool.id} article retains its PNG fallback`)
+  assert.equal(view.article.inputRows.map(({ label, separator, meaning, ending }) => `${label}${separator}${meaning}${ending}`).join(''),
+    tool.basis.inputs, `${tool.id} article parameter text remains complete`)
+  assert.equal(view.article.methodSections.map(({ text }) => text).join(''), tool.basis.method,
+    `${tool.id} article method sections preserve every source character`)
+  assert.equal(view.article.limitRows.map(({ segments }) => segments.map(({ text }) => text).join('')).join(''), tool.basis.limits,
+    `${tool.id} article boundary notes remain complete`)
+  assert.equal(view.article.sourceRows.map(({ segments }) => segments.map(({ text }) => text).join('')).join(''),
+    tool.basis.sourceSummary, `${tool.id} article source copy remains complete`)
 }
-assert.deepEqual(buildBasisPresentation(registry.getBasisTool('cable')).sourceTags, ['公司线材标准'])
-assert.ok(buildBasisPresentation(registry.getBasisTool('gainStructure')).sourceTags.includes('用户设备实测'))
-assert.ok(buildBasisPresentation(registry.getBasisTool('gainStructure')).sourceTags.includes('所选型号说明书'))
-assert.ok(buildBasisPresentation(registry.getBasisTool('ledScreen')).sourceTags.includes('工具内置规格'))
 const ledInputs = registry.getBasisTool('ledScreen').basis.inputs
 assert.match(ledInputs, /上下预留和观看距离：m；包边：cm\/边；单元尺寸：mm；内部统一换算为 m 计算/)
 assert.match(ledInputs, /目标画面比例；点间距 P：mm。输出净屏和包边尺寸：m/)
@@ -77,7 +84,7 @@ const frameField = ledForm.split(/\r?\n/).find((line) => line.includes('<templat
 assert(frameField.includes('value: frameWidthText') && frameField.includes("label: '包边（每边）'")
   && frameField.includes("unit: 'cm'") && frameField.includes('fieldErrors'),
   'the frame width field retains its label, value, errors and centimetre unit')
-assert.match(ledForm, /<template name="led-number-field">[\s\S]*?<view class="field-label">\{\{label\}\}<\/view>[\s\S]*?<text>\{\{unit\}\}<\/text>/)
+assert.match(ledForm, /<template name="led-number-field">[\s\S]*?<view class="field-label">\{\{label\}\}<\/view>[\s\S]*?<text class="\{\{unit == 'cm' \? 'field-unit-centimeters' : ''\}\}">\{\{unit\}\}<\/text>/)
 assert.match(ledForm, /<view wx:if="\{\{fieldErrors\[field\]\}\}" class="field-error-text">\{\{fieldErrors\[field\]\}\}<\/view>/)
 assert.match(ledScript, /unitWidthMm/)
 assert.match(ledScript, /unitHeightMm/)
@@ -123,51 +130,74 @@ assert.match(toolWxml, /aria-label="打开\{\{item.title\}\}，\{\{item.subtitle
 assert.doesNotMatch(toolWxml, /home-tool-subtitle/)
 const basisWxml = fs.readFileSync(path.join(root, 'pages/basis/detail.wxml'), 'utf8')
 assert.doesNotMatch(basisWxml, /sourceFiles/)
-assert.match(basisWxml, /计算示意/)
-assert.match(basisWxml, /关键计算关系/)
-assert.match(basisWxml, /关键边界/)
-assert.match(basisWxml, /详解/)
 for (const field of ['what', 'method', 'inputs', 'sourceSummary', 'limits']) {
-  assert.match(basisWxml, new RegExp(`data-basis-field="${field}"`), `full explanation exposes ${field} for content-preservation checks`)
+  assert.match(basisWxml, new RegExp(`data-basis-field="${field}"`), `single article exposes ${field} for content-preservation checks`)
 }
-assert.match(basisWxml, /presentation\.article\.completeExplanation\.methodRows/)
-assert.match(basisWxml, /presentation\.article\.completeExplanation\.inputRows/)
-assert.match(basisWxml, /presentation\.article\.completeExplanation\.sourceRows/)
-assert.match(basisWxml, /class="basis-equation-box basis-copy-flow"/)
+assert.match(basisWxml, /article\.figure/)
+assert.match(basisWxml, /article\.inputRows/)
+assert.match(basisWxml, /article\.methodSections/)
+assert.match(basisWxml, /article\.limitRows/)
+assert.match(basisWxml, /article\.sourceRows/)
+assert.match(basisWxml, /data-basis-formula-id="\{\{segment\.id\}\}"/)
 assert.match(basisWxml, /\{\{segment\.displayText\}\}/)
-assert.match(basisWxml, /data-reading-tab="quick"/)
-assert.match(basisWxml, /data-reading-tab="figure"/)
-assert.match(basisWxml, /data-reading-tab="full"/)
-assert.match(basisWxml, /data-reading-panel="quick"/)
-assert.match(basisWxml, /data-reading-panel="figure"/)
-assert.match(basisWxml, /data-reading-panel="full"/)
+const basisArticleOrder = ['what', 'inputs', 'method', 'limits', 'sourceSummary']
+  .map((field) => basisWxml.indexOf(`data-basis-field="${field}"`))
+const basisFigurePosition = basisWxml.indexOf('src="{{figureSrc}}"')
+assert(basisArticleOrder.every((position, index) => position >= 0 && (index === 0 || position > basisArticleOrder[index - 1])),
+  'the single article keeps the requested purpose, parameters, method, limits and source order')
+assert(basisFigurePosition > basisArticleOrder[0] && basisFigurePosition < basisArticleOrder[1],
+  'the article figure follows the introduction and precedes parameters')
+assert.doesNotMatch(basisWxml, /data-reading-tab|data-reading-panel|activeTab|selectReadingTab|basis-detail-tabs|basis-detail-tab-active/)
 assert.doesNotMatch(basisWxml, /toggleFullExplanation|basis-full-toggle|disclosure-motion/)
 const basisIndexWxml = fs.readFileSync(path.join(root, 'pages/index/index.wxml'), 'utf8')
 assert.match(basisIndexWxml, /wx:for="\{\{basisGroups\}\}"/)
 assert.match(basisIndexWxml, /wx:for="\{\{[A-Za-z][\w]*\.tools\}\}"/)
 assert.match(basisIndexWxml, /\{\{[A-Za-z][\w]*\.category\}\}/)
-assert.match(basisIndexWxml, /\{\{[A-Za-z][\w]*\.summary\}\}/)
-assert.match(basisIndexWxml, /计算依据：\{\{tool\.summary\}\}/)
+assert.match(basisIndexWxml, /\{\{tool\.title\}\}/)
+assert.match(basisIndexWxml, /url="\{\{tool\.path\}\}"[^>]*aria-label="查看\{\{tool\.title\}\}计算依据"/)
+assert.doesNotMatch(basisIndexWxml, /home-basis-summary|\{\{tool\.summary\}\}/, 'directory rows omit subtitles')
 assert.doesNotMatch(basisIndexWxml, /sourceFiles|utils\/|data\//)
 const toolsWxss = fs.readFileSync(path.join(root, 'pages/tools/tools.wxss'), 'utf8')
 const basisWxss = fs.readFileSync(path.join(root, 'pages/basis/detail.wxss'), 'utf8')
 const basisIndexWxss = fs.readFileSync(path.join(root, 'pages/index/index.wxss'), 'utf8')
 const settingsWxss = fs.readFileSync(path.join(root, 'pages/settings/settings.wxss'), 'utf8')
+const aboutWxss = fs.readFileSync(path.join(root, 'pages/settings/about.wxss'), 'utf8')
+const settingsWxml = fs.readFileSync(path.join(root, 'pages/settings/settings.wxml'), 'utf8')
 const homeSharedWxss = fs.readFileSync(path.join(root, 'styles/homepage.wxss'), 'utf8')
-for (const source of [homeSharedWxss, settingsWxss]) assert.match(source, /max-width:\s*340px/)
+assert.match(homeSharedWxss, /max-width:\s*340px/)
+assert.match(settingsWxss, /\.settings-tool-row,\.settings-links-panel \.settings-link-row\{[^}]*width:100%[^}]*min-height:56px/,
+  'settings rows span the screen and retain a usable touch area')
+assert.match(settingsWxss, /\.settings-tool-group-disabled \.settings-tool-icon\{[^}]*grayscale\(1\)/)
 for (const source of [basisWxss, basisIndexWxss]) assert.match(source, /max-width:\s*374px/)
 assert.match(basisWxss, /\.basis-formula-text\{[^}]*white-space:normal/)
-assert.match(basisWxss, /\.basis-equation-row/)
-assert.match(basisIndexWxss, /\.home-basis-summary\{[^}]*font-size:14px/)
-assert.match(basisIndexWxss, /@media\s*\(max-width:\s*374px\)[\s\S]*?\.home-basis-summary\{[^}]*font-size:13px/)
+assert.match(basisWxss, /\.basis-method-step\+\.basis-method-step/)
+assert.match(basisWxss, /@media\s*\(max-width:374px\)\{[\s\S]*?\.basis-method-copy\{margin-left:0\}/,
+  'the narrow layout gives long calculation formulas the full article width')
+assert.match(basisIndexWxss, /\.home-basis-row\{[^}]*min-height:56px[^}]*align-items:center/)
+assert.match(basisIndexWxss, /\.home-basis-title\{[^}]*overflow-wrap:anywhere/)
+assert.doesNotMatch(basisIndexWxss, /\.home-basis-summary\{/)
+assert.match(basisIndexWxml, /home-basis-icon home-basis-icon-\{\{tool\.id\}\}/)
+for (const id of ['cable', 'gainStructure', 'limiter', 'spl', 'camera', 'ledScreen']) {
+  assert.match(basisIndexWxss, new RegExp(`\\.home-basis-icon-${id}\\{background-image:url\\("data:image/svg\\+xml,`))
+}
+assert.match(basisIndexWxss, /@media\s*\(prefers-color-scheme:\s*dark\)/)
+assert.doesNotMatch(basisIndexWxss, /\.\/basis-icons\//)
 assert.match(basisWxss, /\.basis-figure\{[^}]*width:100%/)
-assert.match(basisWxss, /\.basis-detail-tabs/)
-assert.match(basisWxss, /\.basis-detail-tab-active/)
+assert.doesNotMatch(basisWxss, /\.basis-detail-tabs|\.basis-detail-tab-active/)
 for (const selector of ['.basis-category-group', '.basis-category-title']) {
   assert([basisIndexWxss, homeSharedWxss].some((source) => source.includes(selector)),
     `${selector} has a matching category style`)
 }
-assert.match(settingsWxss, /\.home-section-label,.settings-row-subtitle,.settings-footnote,.settings-info-label,.settings-info-value\{font-size:13px\}/)
+assert.match(settingsWxss, /\.settings-tool-group-disabled \.settings-tools-panel\{[^}]*background:var\(--theme-surface-muted\)/)
+assert.match(settingsWxss, /\.home-page\.settings-page\{[^}]*background:var\(--theme-page-bg\)/)
+assert.match(aboutWxss, /\.home-page\.about-page\{[^}]*background:var\(--theme-page-bg\)/)
+assert.match(settingsWxss, /\.settings-group-dot\{[^}]*background:#249a53/)
+assert.match(settingsWxml, /<switch\b[^>]*color="#249a53"[^>]*bindchange="onToolVisibilityChange"/)
+assert.match(settingsWxml, /<button\b[^>]*class="settings-link-row"[^>]*open-type="feedback"/)
+assert.match(settingsWxss, /\.settings-chevron::after\{[^}]*border-top:1\.5px solid currentColor;border-right:1\.5px solid currentColor/)
+const settingsPressed = settingsWxss.match(/\.settings-links-panel \.settings-link-pressed\{([^}]*)\}/)?.[1] || ''
+assert(settingsPressed.includes('background:') && !/transform|scale/.test(settingsPressed),
+  'settings rows show a pressed background without scaling')
 assert.doesNotMatch(toolWxml, /home-library-card/)
 assert.doesNotMatch(toolsWxss, /home-library-card|home-library-title/)
 assert.match(toolWxml, /item\.id === 'productLibrary'[\s\S]*?home-tool-title-line">产品<\/view><view class="home-tool-title-line">资料库/)
@@ -282,51 +312,39 @@ globalThis.Page = (definition) => { detailPage = definition }
 require(path.join(root, 'pages/basis/detail.js'))
 let basisPageData = {}
 detailPage.onLoad.call({ setData: (values) => { basisPageData = { ...basisPageData, ...values } } }, { tool: 'limiter' })
-assert.equal(basisPageData.basisTool.id, 'limiter')
-assert.equal(basisPageData.presentation.methodGroups.map(({ text }) => text).join(''), basisPageData.basisTool.basis.method)
-assert.equal(basisPageData.presentation.pathSteps.length, 4)
+assert.equal(basisPageData.basisTool.path, registry.getBasisTool('limiter').path)
+assert.equal(basisPageData.article.what, registry.getBasisTool('limiter').basis.what)
+assert.equal(basisPageData.article.methodSections.map(({ text }) => text).join(''), registry.getBasisTool('limiter').basis.method)
+assert.equal(basisPageData.article.inputRows.map(({ label, separator, meaning, ending }) => `${label}${separator}${meaning}${ending}`).join(''),
+  registry.getBasisTool('limiter').basis.inputs)
+assert.equal(basisPageData.article.figure.src, '/pages/basis/assets/limiter.svg')
 let backCalls = 0
 let navigateCalls = 0
 globalThis.getCurrentPages = () => [{ route: 'pages/limiter/limiter' }, { route: 'pages/basis/detail' }]
 globalThis.wx.navigateBack = ({ delta }) => { backCalls = delta }
 globalThis.wx.navigateTo = () => { navigateCalls += 1 }
-detailPage.openTool.call({ data: { basisTool: registry.getBasisTool('limiter') } })
+detailPage.openTool.call({ data: basisPageData })
 assert.equal(backCalls, 1, 'opening the calculator from its basis detail returns to the existing calculator instance')
 assert.equal(navigateCalls, 0)
 
 let settingsPage
 globalThis.Page = (definition) => { settingsPage = definition }
 require(path.join(root, 'pages/settings/settings.js'))
-let resetModal
-const removedPreferences = []
-let resetToast
-globalThis.wx.showModal = (options) => { resetModal = options }
-globalThis.wx.removeStorageSync = (key) => {
-  removedPreferences.push(key)
-  saved.delete(key)
-}
-globalThis.wx.showToast = (options) => { resetToast = options }
-globalThis.wx.vibrateShort = () => {}
+let settingsRoute
+globalThis.wx.navigateTo = (options) => { settingsRoute = options.url }
 const settingsInstance = { ...settingsPage, data: { ...settingsPage.data }, setData(values) { Object.assign(this.data, values) } }
 saved.set('audioTool.spl.coverage.preferences', { coverage: { length: 8 } })
 saved.set('audioTool.projects.v1', [{ id: 'project-17' }])
 saved.set('audioTool.favorites.v1', [{ id: 'favorite-1' }])
-settingsInstance.resetPreferences()
-assert.match(resetModal.content, /清除七个计算工具记住的上次输入/)
-assert.match(resetModal.content, /重新显示全部工具/)
-assert.match(resetModal.content, /项目、收藏、计算记录和产品资料保留/)
-resetModal.success({ confirm: true })
-assert.deepEqual(removedPreferences, [
-  'audioTool.limiter.preferences', 'audioTool.spl.preferences', 'audioTool.spl.coverage.preferences', 'audioTool.cable.preferences',
-  'audioTool.camera.preferences', 'audioTool.ledScreen.preferences',
-  'audioTool.gainStructure.preferences', 'audioTool.dmxAddress.preferences',
-  'audioTool.toolVisibility.v1',
-])
-assert.equal(saved.has('audioTool.spl.coverage.preferences'), false, 'reset clears the local sound-field layout')
-assert.deepEqual(saved.get('audioTool.projects.v1'), [{ id: 'project-17' }], 'reset preserves projects')
-assert.deepEqual(saved.get('audioTool.favorites.v1'), [{ id: 'favorite-1' }], 'reset preserves favorites')
-assert.equal(saved.get(navigation.STORAGE_KEY), 'tools', 'reset preserves the last valid primary tab')
-assert.equal(saved.get('audioTool.activeProject.v1'), 'project-17', 'reset preserves the inert historical active-project key')
-assert.equal(resetToast.title, '已恢复默认')
+const beforeSettings = structuredClone(saved)
+settingsInstance.onShow()
+assert.equal(typeof settingsInstance.resetPreferences, 'undefined')
+settingsInstance.openAbout()
+assert.equal(settingsRoute, '/pages/settings/about')
+assert.deepEqual(saved, beforeSettings, 'opening settings and about preserves calculator, project and navigation data')
+
+const toolRow = settingsWxml.match(/<view\b[^>]*class="settings-tool-row"[^>]*>/)?.[0]
+assert.ok(toolRow, 'tool rows use a view container')
+assert.doesNotMatch(toolRow, /(?:bind|catch):?tap\s*=/, 'tool rows do not toggle on tap')
 
 console.log('navigation-basis-behavior: all checks passed')

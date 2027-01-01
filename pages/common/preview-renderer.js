@@ -7,6 +7,9 @@ function adaptCanvas2dContext(context) {
     setStrokeStyle: (value) => { context.strokeStyle = value },
     setLineWidth: (value) => { context.lineWidth = value },
     setFontSize: (value) => { context.font = `${value}px -apple-system, BlinkMacSystemFont, "Microsoft YaHei", sans-serif` },
+    setFontWeight: (value) => { context.font = `${value} ${context.font}` },
+    setLineCap: (value) => { context.lineCap = value }, setLineJoin: (value) => { context.lineJoin = value },
+    createLinearGradient: (...args) => context.createLinearGradient?.(...args),
     setTextAlign: (value) => { context.textAlign = value },
     measureText: (value) => Number(context.measureText?.(String(value))?.width) || String(value).length * 7,
     setLineDash: (value) => context.setLineDash?.(value),
@@ -24,7 +27,7 @@ function adaptCanvas2dContext(context) {
 const DARK = {
   background: '#000000', text: '#eef2f6', muted: '#a9b8c1', ghost: '#50777d', ground: '#43858d',
   target: '#73d1da', groundFill: '#0c2227', dimension: '#48dce6', witness: '#438b93',
-  h: '#4caafa', hFill: 'rgba(38,152,236,.14)', v: '#bd8af6', vFill: 'rgba(173,115,241,.14)',
+  h: '#4caafa', hFill: 'rgba(38,152,236,.14)',
   margin: '#e9b654', marginFill: 'rgba(229,177,80,.23)',
   body: ['#9ba8b5', '#cad3dd', '#77828e', '#1a222c'], bodyEdge: '#d4dde6',
   person: '#a0afbb', personBody: '#8395a2', neutral: '#aab9c5', lens: '#08141b',
@@ -32,7 +35,7 @@ const DARK = {
 const LIGHT = {
   background: '#f6f7f9', text: '#243746', muted: '#586e7a', ghost: '#6b9298', ground: '#42828a',
   target: '#087e87', groundFill: '#e5eeee', dimension: '#12828c', witness: '#4d929a',
-  h: '#087bc9', hFill: 'rgba(38,152,236,.12)', v: '#8750ca', vFill: 'rgba(140,83,205,.13)',
+  h: '#087bc9', hFill: 'rgba(38,152,236,.12)',
   margin: '#a86b00', marginFill: 'rgba(200,140,20,.17)',
   body: ['#8797a7', '#c4cfd8', '#778a9a', '#263a47'], bodyEdge: '#647b89',
   person: '#708894', personBody: '#8fa2ad', neutral: '#687c8c', lens: '#152a34',
@@ -55,8 +58,10 @@ function path(context, points, fill, stroke, lineWidth = 1, closed = true, dash 
   }
 }
 
-function text(context, value, x, y, color, size = 12, align = 'left') {
-  context.setFillStyle(color); context.setFontSize(size); context.setTextAlign(align)
+function text(context, value, x, y, color, size = 12, align = 'left', weight) {
+  context.setFillStyle(color); context.setFontSize(size)
+  if (weight) context.setFontWeight?.(weight)
+  context.setTextAlign(align)
   context.fillText(value, x, y)
 }
 
@@ -129,6 +134,135 @@ function drawMarginRing(context, outer, inner, color) {
   }
 }
 
+const SCREEN_LIGHT = { horizontal: '#003D99', vertical: '#C32164', blue: '0,61,153', rose: '195,33,100',
+  shared: 'rgba(76,99,124,.28)', setback: '#0064ad' }
+const SCREEN_DARK = { horizontal: '#82B5FF', vertical: '#FF79B0', blue: '130,181,255', rose: '255,121,176',
+  shared: 'rgba(169,184,193,.42)', setback: '#82B5FF' }
+
+function drawCalculatedRange(context, scene, project, lens, palette) {
+  const rim = (scene.outerFrame || scene.innerFrame).map(project)
+  // The two visible faces meet at the same calculated frame. The back faces
+  // would overlap them in this projection and obscure the directional colors.
+  for (const face of [
+    { index: 2, rgb: palette.blue, near: .43, middle: .21, far: .065 },
+    { index: 1, rgb: palette.rose, near: .285, middle: .125, far: .04 },
+  ]) {
+    const a = rim[face.index], b = rim[(face.index + 1) % 4]
+    const end = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    const gradient = context.createLinearGradient?.(lens.x, lens.y, end.x, end.y)
+    if (gradient) {
+      const color = (alpha) => `rgba(${face.rgb},${alpha})`
+      gradient.addColorStop(0, color(face.near))
+      gradient.addColorStop(.55, color(face.middle))
+      gradient.addColorStop(1, color(face.far))
+    }
+    path(context, [lens, a, b], gradient || `rgba(${face.rgb},.12)`, null)
+  }
+  path(context, [lens, rim[3]], null, `rgba(${palette.blue},.68)`, 1.05, false)
+  path(context, [lens, rim[1]], null, `rgba(${palette.rose},.66)`, .85, false)
+  path(context, [lens, rim[2]], null, palette.shared, .65, false)
+}
+
+function directionMark(context, y, vertical, color) {
+  const x = 19, cy = y - 4
+  context.save(); context.setLineCap?.('round'); context.setLineJoin?.('round')
+  const line = (points) => path(context, points, null, color, 1.35, false)
+  if (vertical) {
+    line([{ x, y: cy - 6 }, { x, y: cy + 6 }])
+    line([{ x: x - 3.2, y: cy - 2.8 }, { x, y: cy - 6 }, { x: x + 3.2, y: cy - 2.8 }])
+    line([{ x: x - 3.2, y: cy + 2.8 }, { x, y: cy + 6 }, { x: x + 3.2, y: cy + 2.8 }])
+  } else {
+    line([{ x: x - 6, y: cy }, { x: x + 6, y: cy }])
+    line([{ x: x - 2.8, y: cy - 3.2 }, { x: x - 6, y: cy }, { x: x - 2.8, y: cy + 3.2 }])
+    line([{ x: x + 2.8, y: cy - 3.2 }, { x: x + 6, y: cy }, { x: x + 2.8, y: cy + 3.2 }])
+  }
+  context.restore()
+}
+
+function drawTargetHeight(context, scene, site, siteTop, width, colors) {
+  const index = scene.ground ? 2 : 3
+  const offset = Math.max(7, Math.min(16, width - 8 - site[index].x))
+  const dimensionLine = dimension(context, siteTop[index], site[index], { x: offset, y: 0 }, colors)
+  const label = scene.ground ? '目标最高' : '目标高'
+  const value = `${number(scene.dimensions.top - scene.dimensions.bottom)} m`
+  const labelX = width - 5
+  context.setFontSize(10.5)
+  const titleWidth = Number(context.measureText?.(label)) || Array.from(label).length * 10.5
+  context.setFontSize(12)
+  const valueWidth = Number(context.measureText?.(value)) || Array.from(value).length * 12
+  const midY = (dimensionLine.start.y + dimensionLine.end.y) / 2
+  const startX = (dimensionLine.start.x + dimensionLine.end.x) / 2
+  const endX = labelX - Math.max(titleWidth, valueWidth) - 5
+  if (endX > startX) path(context, [{ x: startX, y: midY }, { x: endX, y: midY }], null, colors.dimension, .65, false)
+  text(context, label, labelX, midY - 5, colors.muted, 10.5, 'right')
+  text(context, value, labelX, midY + 13, colors.dimension, 12, 'right')
+}
+
+function drawReadableAnnotations(context, result, scene, geometry, width, height, colors, palette) {
+  const { lens, ground, site, siteTop, project } = geometry
+  directionMark(context, 32, false, palette.horizontal)
+  text(context, `镜头横视角 ${number(result.horizontalFov)}°`, 31, 32, palette.horizontal, 12)
+  if (scene.horizontalOnly) text(context, '纵视角未提供 · 垂直未校核', 12, 56, colors.muted, 12)
+  else {
+    directionMark(context, 56, true, palette.vertical)
+    text(context, `镜头纵视角 ${number(result.verticalFov)}°`, 31, 56, palette.vertical, 12)
+  }
+  path(context, [{ x: 12, y: 76 }, { x: 24, y: 76 }], null, colors.neutral, 1.6, false)
+  const pitch = scene.horizontalOnly ? '初始瞄准未校核' : result.presentationPitchLabel
+    || `${scene.pitchDegrees < 0 ? '俯角' : scene.pitchDegrees > 0 ? '仰角' : '俯仰'} ${number(Math.abs(scene.pitchDegrees))}°`
+  text(context, pitch, 31, 80, colors.text, 12)
+  const right = width - 12
+  text(context, `${scene.historical ? '旧版余量' : '取景余量'} ${number(result.marginPercent)}%`, right, 32, colors.margin, 12, 'right')
+  if (scene.marginRatio > 0) {
+    text(context, '目标框', right - 48, 55, colors.target, 10.5, 'right')
+    text(context, '计算框', right, 55, colors.margin, 10.5, 'right')
+    for (const [x, color] of [[right - 93, colors.target], [right - 43, colors.margin]]) {
+      path(context, [{ x, y: 47 }, { x: x + 7, y: 47 }, { x: x + 7, y: 54 }, { x, y: 54 }], null, color, 1)
+    }
+  } else text(context, '目标框 · 无额外余量', right, 55, colors.target, 10.5, 'right')
+  if (!scene.horizontalOnly) {
+    const x = right - 83
+    path(context, [{ x, y: 72 }, { x: x + 4.5, y: 72 }, { x: x + 4.5, y: 81 }, { x, y: 81 }], `rgba(${palette.blue},.32)`, null)
+    path(context, [{ x: x + 4.5, y: 72 }, { x: x + 9, y: 72 }, { x: x + 9, y: 81 }, { x: x + 4.5, y: 81 }], `rgba(${palette.rose},.32)`, null)
+    path(context, [{ x, y: 72 }, { x: x + 9, y: 72 }, { x: x + 9, y: 81 }, { x, y: 81 }], null, colors.muted, .65)
+    text(context, '计算取景范围', right, 80, colors.text, 10.5, 'right')
+  }
+
+  const heightX = Math.max(5, lens.x - 27)
+  const heightStart = { x: heightX, y: lens.y }, heightEnd = { x: heightX, y: ground.y }
+  path(context, [lens, heightStart], null, colors.witness, .65, false, [2, 3])
+  path(context, [ground, heightEnd], null, colors.witness, .65, false, [2, 3])
+  arrow(context, heightStart, heightEnd, colors.dimension)
+  const shortHeight = ground.y - lens.y < 44
+  if (!shortHeight) text(context, '镜头中心高', heightX + 6, ground.y - 24, colors.muted, 10.5)
+  const heightText = result.presentationHeightText || result.presentation?.heightDisplayText || `${number(result.cameraHeightMeters)} m`
+  context.setFontSize(13)
+  const heightWidth = Number(context.measureText?.(heightText)) || String(heightText).length * 7
+  text(context, heightWidth > width * .46 ? '高度完整数值见图下结果文字' : shortHeight ? `高 ${heightText}` : heightText,
+    shortHeight ? ground.x + 12 : heightX + 6, shortHeight ? ground.y + 14 : ground.y - 8, colors.dimension, 13)
+  dimension(context, siteTop[1], siteTop[2], { x: 0, y: -14 }, colors, `宽 ${number(result.widthMeters)} m`, { x: 0, y: -15 })
+  if (scene.ground) dimension(context, site[3], site[2], { x: 9, y: 22 }, colors, `纵深 ${number(result.depthMeters)} m`, { x: 15, y: 15 })
+  drawTargetHeight(context, scene, site, siteTop, width, colors)
+
+  const front = project(scene.frontCenter)
+  const offsetY = Math.min(60, height - 24 - 41 - (ground.y + front.y) / 2)
+  const start = { x: ground.x + 30, y: ground.y + offsetY }, end = { x: front.x + 30, y: front.y + offsetY }
+  path(context, [ground, start], null, colors.witness, .7, false, [2.5, 3])
+  path(context, [front, end], null, colors.witness, .7, false, [2.5, 3])
+  arrow(context, start, end, palette.setback)
+  dot(context, ground, 2.4, colors.background, palette.setback)
+  dot(context, front, 2.4, colors.background, palette.setback)
+  const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
+  path(context, [mid, { x: mid.x, y: mid.y + 20 }], null, palette.setback, .7, false)
+  const distance = result.presentationDistanceText || result.presentation?.distanceText || `${number(getPresentedMinimumDistanceMeters(result))} m`
+  text(context, distance, mid.x, mid.y + 41, palette.setback, 20, 'center', 600)
+  const distanceLabel = result.horizontalOnly
+    ? scene.ground ? '水平覆盖下界 · 前沿' : '水平覆盖下界 · 目标平面'
+    : scene.ground ? '理论最小前沿退距' : '理论最小水平距离'
+  text(context, distanceLabel,
+    mid.x, mid.y + 58, colors.muted, 11, 'center')
+}
+
 function drawPreviewAtSize(context, result, width, height, view = 'spatial', theme = 'dark') {
   if (!context || !result || !(Number(width) > 0) || !(Number(height) > 0)) return
   const colors = theme === 'light' ? LIGHT : DARK
@@ -138,6 +272,9 @@ function drawPreviewAtSize(context, result, width, height, view = 'spatial', the
   const { project, scale } = fitCameraScene(scene, width - 56, height)
   const site = scene.site.map(project)
   const siteTop = scene.siteTop.map(project)
+  const lens = project(scene.lens)
+  const ground = project(scene.groundProjection)
+  const palette = theme === 'light' ? SCREEN_LIGHT : SCREEN_DARK
   if (scene.ground) {
     path(context, site, colors.groundFill, colors.ground, 0.9)
     path(context, siteTop, null, colors.ghost, 0.65, true, [3, 4])
@@ -145,12 +282,9 @@ function drawPreviewAtSize(context, result, width, height, view = 'spatial', the
   } else {
     path(context, [site[0], site[3], siteTop[3], siteTop[0]], null, colors.ghost, 0.8, true, [3, 4])
   }
-  scene.sections.forEach((section) => path(context, section.points.map(project),
-    section.axis === 'horizontal' ? colors.hFill : colors.vFill,
-    section.axis === 'horizontal' ? colors.h : colors.v, 1))
-  const lens = project(scene.lens)
-  const axisEnd = project({ x: scene.distance, y: 0, z: scene.dimensions.cameraHeight + scene.distance * Math.tan(scene.pitchDegrees * Math.PI / 180) })
-  path(context, [lens, axisEnd], null, colors.neutral, 0.55, false, [3, 5])
+  if (!scene.horizontalOnly) drawCalculatedRange(context, scene, project, lens, palette)
+  else scene.sections.forEach((section) => path(context, section.points.map(project),
+    colors.hFill, colors.h, 1))
   scene.people.sort((a, b) => (b.x - b.y) - (a.x - a.y)).forEach((person) => drawPerson(context, person, project, scale, colors))
   const inner = scene.innerFrame.map(project)
   if (scene.outerFrame) {
@@ -159,77 +293,9 @@ function drawPreviewAtSize(context, result, width, height, view = 'spatial', the
     path(context, outer, null, colors.margin, 1.4)
   }
   path(context, inner, null, colors.target, 1.1)
-  const ground = project(scene.groundProjection)
-  path(context, [lens, ground], null, colors.neutral, 0.6, false, [3, 4])
   dot(context, ground, 1.8, colors.neutral)
   drawCamera(context, scene, project, colors)
-
-  const angleX = Math.max(12, width * (scene.ground ? 0.15 : 0.1))
-  const angleY = scene.horizontalOnly ? 32 : 84
-  text(context, `横视角 H ${number(result.horizontalFov)}°`, angleX, angleY, colors.h, 13)
-  text(context, scene.horizontalOnly ? 'V 未提供 · 垂直未校核' : `纵视角 V ${number(result.verticalFov)}°`,
-    angleX, angleY + 25, scene.horizontalOnly ? colors.muted : colors.v, scene.horizontalOnly ? 12 : 13)
-  scene.sections.forEach((section) => {
-    if (scene.horizontalOnly) return
-    const points = section.points.map(project)
-    const center = { x: (points[0].x + points[1].x + points[2].x) / 3,
-      y: (points[0].y + points[1].y + points[2].y) / 3 }
-    const horizontal = section.axis === 'horizontal'
-    path(context, [{ x: angleX + (horizontal ? 98 : 75), y: horizontal ? 89 : 114 },
-      { x: angleX + (horizontal ? 108 : 72), y: horizontal ? 104 : 137 }, center], null,
-    horizontal ? colors.h : colors.v, 0.6, false)
-  })
-  const clipped = scene.sections.some((section) => section.clipped)
-  if (clipped) text(context, '垂直截面按前沿交会范围截取', angleX, 130, colors.muted, 11)
-  const pitchLabel = scene.horizontalOnly ? '初始瞄准未校核'
-    : result.presentationPitchLabel || `${scene.pitchDegrees < 0 ? '俯角' : scene.pitchDegrees > 0 ? '仰角' : '俯仰'} ${number(Math.abs(Number(result.aimAngleDegrees ?? scene.pitchDegrees)))}°`
-  if (!scene.horizontalOnly) text(context, pitchLabel, Math.max(8, lens.x - 28), Math.max(88, lens.y - 24), colors.text, 12)
-  const marginX = width - 57
-  text(context, `${scene.historical ? '旧版余量' : '取景余量'} ${number(result.marginPercent)}%`, marginX, 79, colors.margin, 12, 'right')
-  if (scene.marginRatio > 0) {
-    text(context, '目标框', marginX - 45, 96, colors.target, 10.5, 'right')
-    text(context, '计算框', marginX, 96, colors.margin, 10.5, 'right')
-  } else text(context, '目标框 · 无额外余量', marginX, 96, colors.target, 10.5, 'right')
-
-  const heightLineX = Math.max(7, lens.x - 18)
-  dimension(context, lens, ground, { x: heightLineX - lens.x, y: 0 }, colors)
-  text(context, '镜头中心高', Math.max(8, lens.x - 9), ground.y + 16, colors.muted, 10.5)
-  const heightDisplayText = result.presentationHeightText || result.presentation?.heightDisplayText
-    || `${number(result.cameraHeightMeters)} m`
-  const heightTextWidth = Number(context.measureText?.(heightDisplayText)) || String(heightDisplayText).length * 7
-  const heightLabelText = heightTextWidth > width * 0.46 ? '高度完整数值见图下结果文字' : heightDisplayText
-  text(context, heightLabelText, Math.max(8, lens.x - 9), ground.y + 33, colors.dimension, 13)
-  dimension(context, site[0], site[3], { x: -3, y: 21 }, colors, `宽 ${number(result.widthMeters)} m`,
-    { x: scene.horizontalOnly ? 25 : 0, y: 17 })
-  if (scene.ground) dimension(context, site[3], site[2], { x: 9, y: 22 }, colors,
-    `纵深 ${number(result.depthMeters)} m`, { x: 15, y: 15 })
-  const highestIndex = scene.ground ? 2 : 3
-  const heightOffset = Math.max(7, Math.min(16, width - 8 - site[highestIndex].x))
-  const heightDimension = dimension(context, siteTop[highestIndex], site[highestIndex], { x: heightOffset, y: 0 }, colors)
-  const heightLabel = scene.ground ? '目标最高' : '目标高'
-  const heightValue = `${number(scene.dimensions.top - scene.dimensions.bottom)} m`
-  const labelX = width - 5
-  context.setFontSize(10.5)
-  const titleWidth = Number(context.measureText?.(heightLabel)) || Array.from(heightLabel).length * 10.5
-  context.setFontSize(12)
-  const valueWidth = Number(context.measureText?.(heightValue)) || Array.from(heightValue).length * 12
-  const heightMidY = (heightDimension.start.y + heightDimension.end.y) / 2
-  const leaderY = heightMidY
-  const leaderStartX = (heightDimension.start.x + heightDimension.end.x) / 2
-  const leaderEndX = labelX - Math.max(titleWidth, valueWidth) - 5
-  if (leaderEndX > leaderStartX) {
-    path(context, [{ x: leaderStartX, y: leaderY }, { x: leaderEndX, y: leaderY }], null, colors.dimension, 0.65, false)
-  }
-  text(context, heightLabel, labelX, heightMidY - 5, colors.muted, 10.5, 'right')
-  text(context, heightValue, labelX, heightMidY + 13, colors.dimension, 12, 'right')
-  const setback = dimension(context, ground, project(scene.frontCenter), { x: 30, y: 60 },
-    { ...colors, dimension: colors.neutral })
-  const midpoint = { x: (setback.start.x + setback.end.x) / 2, y: Math.max(setback.start.y, setback.end.y) + 22 }
-  text(context, result.horizontalOnly ? '水平覆盖下界 · 前沿' : scene.ground ? '理论最小前沿退距' : '理论最小水平距离',
-    width / 2, Math.min(height - 27, midpoint.y), colors.muted, 11, 'center')
-  text(context, result.presentationDistanceText || result.presentation?.distanceText
-    || `${number(getPresentedMinimumDistanceMeters(result))} m`, width / 2,
-  Math.min(height - 7, midpoint.y + 21), colors.text, 17, 'center')
+  drawReadableAnnotations(context, result, scene, { lens, ground, site, siteTop, project }, width, height, colors, palette)
 }
 
 module.exports = { adaptCanvas2dContext, drawPreviewAtSize }

@@ -560,14 +560,52 @@ function testStalePdfActionsAndUnload() {
   assert.strictEqual(openCalls, openCountBeforeStaleModal, '卸载后的 PDF 分享确认回调不得打开文件')
 
   controller._unloaded = false
+  controller.data.mode = 'preview'
+  controller.data.isExportingPdf = false
+  controller._reportPdfPath = ''
+  controller.data.reportPdfPath = ''
+  controller.data.pdfStatusText = ''
+  assert.strictEqual(definition.cancelReportPdfExport.call(controller, '误报已取消'), false)
+  assert.strictEqual(controller.data.pdfStatusText, '', '尚未生成 PDF 且没有活动任务时不得写取消状态')
+
+  controller._reportPdfPath = '/user/report.pdf'
+  controller.data.reportPdfPath = '/user/report.pdf'
+  controller.data.pdfStatusText = 'PDF 已生成，共 1 页。'
+  assert.strictEqual(definition.cancelReportPdfExport.call(controller, '误报已取消'), false)
+  assert.strictEqual(controller.data.pdfStatusText, 'PDF 已生成，共 1 页。', '没有活动任务时取消不得覆盖已生成状态')
+  definition.backToSelection.call(controller)
+  assert.strictEqual(controller.data.pageStatus, '已返回选择，原选择仍保留。')
+  assert.strictEqual(controller.data.pdfStatusText, 'PDF 已生成，共 1 页。', '返回选择不得误报 PDF 被取消')
+  assert.strictEqual(controller._reportPdfPath, '/user/report.pdf', '无活动任务时保留已完成 PDF')
+
+  controller.data.mode = 'preview'
+  controller.data.isExportingPdf = true
+  controller.data.pdfStatusText = '正在转换第 1 / 2 页…'
+  let cancelCalls = 0
   controller._activeReportPdfJob = {
     outputPath: '/user/partial.pdf',
+    outputWriteStarted: false,
+    tempPaths: new Set(),
+    cancelPendingExport() { cancelCalls += 1 },
+  }
+  definition.backToSelection.call(controller)
+  assert.strictEqual(controller._activeReportPdfJob, null, '返回选择应取消活动中的 PDF 导出')
+  assert.strictEqual(cancelCalls, 1, '活动导出只取消一次')
+  assert.strictEqual(controller.data.pdfStatusText, '已取消 PDF 生成。', '活动任务取消应更新状态')
+  assert.strictEqual(controller._reportPdfPath, '/user/report.pdf', '页面隐藏不得删除已完成 PDF')
+  assert(!removed.includes('/user/report.pdf'))
+
+  controller.data.mode = 'preview'
+  controller.data.isExportingPdf = true
+  controller.data.pdfStatusText = '正在转换第 1 / 2 页…'
+  controller._activeReportPdfJob = {
+    outputPath: '/user/partial-on-hide.pdf',
     outputWriteStarted: false,
     tempPaths: new Set(['/tmp/page.jpg']),
   }
   definition.onHide.call(controller)
   assert.strictEqual(controller._activeReportPdfJob, null, '页面隐藏应取消活动中的 PDF 导出')
-  assert.strictEqual(controller._reportPdfPath, '/user/report.pdf', '页面隐藏不得删除已完成 PDF')
+  assert.strictEqual(controller.data.pdfStatusText, '页面已离开，PDF 生成已取消。')
   assert(removed.includes('/tmp/page.jpg') && !removed.includes('/user/report.pdf'))
 
   definition.openReportPdf.call(controller)

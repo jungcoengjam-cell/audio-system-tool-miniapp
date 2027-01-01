@@ -16,18 +16,18 @@ const source = reportModel.loadProjectReportSource(seed.projectId)
 assert.equal(source.ok, true, source.error)
 const items = reportModel.getProjectReportSections(source).flatMap((section) => section.items)
 const audioItem = items.find((item) => item.record?.module === 'audioWiring')
-const wiringItems = items.filter((item) => item.type === 'wiring')
-assert.ok(audioItem && wiringItems.length === 2)
+assert.ok(audioItem)
+assert.deepEqual(items.filter((item) => item.type === 'wiring'), [])
+assert.equal(Object.hasOwn(source.project, 'wiringSchedule'), false)
+const fingerprint = reportModel.getReportSourceFingerprint(source)
 
 const definitions = []
 global.Page = (definition) => definitions.push(definition)
-require('../../../pages/project-wiring/report-bridge')
 require('../../../pages/audio-wiring/report-bridge')
 require('../../../pages/records/report')
-const projectBridgeDefinition = definitions[0]
-const audioBridgeDefinition = definitions[1]
-const reportPageDefinition = definitions[2]
-assert.ok(projectBridgeDefinition && audioBridgeDefinition && reportPageDefinition)
+const audioBridgeDefinition = definitions[0]
+const reportPageDefinition = definitions[1]
+assert.ok(audioBridgeDefinition && reportPageDefinition)
 
 function createCanvas() {
   const state = { calls: [], font: '16px sans-serif' }
@@ -131,126 +131,6 @@ function withFakeTimers(run) {
     global.setTimeout = originalSetTimeout
     global.clearTimeout = originalClearTimeout
   }
-}
-
-const selectedSchedule = reportModel.buildReportPayload(source, wiringItems.map((item) => item.id)).selectedSchedule
-assert.equal(selectedSchedule.version, source.schedule.version, 'the report bridge snapshot must retain the schedule version')
-assert.equal(selectedSchedule.revision, source.schedule.revision, 'the report bridge snapshot must retain its saved revision')
-const fingerprint = reportModel.getReportSourceFingerprint(source)
-const projectPayload = {
-  bridge: 'projectWiring', ticket: '20:projectWiring:test', fingerprint, revision: 20,
-  projectName: source.project.name, items: wiringItems, schedule: selectedSchedule,
-}
-
-// Both selected lines are rendered from the batch's frozen schedule in one bridge page.
-{
-  const channel = createChannel()
-  const page = createPage(projectBridgeDefinition, channel)
-  const harness = createWx()
-  global.wx = harness.wx
-  page.onLoad()
-  channel.emit('generate-report', projectPayload)
-  assert.equal(channel.results.length, 1)
-  const result = channel.results[0]
-  assert.equal(result.ok, true, result.message)
-  assert.equal(result.bridge, 'projectWiring')
-  assert.equal(result.ticket, projectPayload.ticket)
-  assert.equal(result.fingerprint, fingerprint)
-  assert.equal(result.revision, 20)
-  assert.deepEqual(result.items[0].lineIds, wiringItems.map((item) => item.line.id))
-  assert.ok(result.items[0].pages.length > 0)
-  assert.equal(harness.state.backCount, 1)
-  page.onUnload()
-}
-
-// A selected line omitted from the frozen batch must fail visibly and never return a partial image.
-{
-  const channel = createChannel()
-  const page = createPage(projectBridgeDefinition, channel)
-  const harness = createWx()
-  global.wx = harness.wx
-  page.onLoad()
-  channel.emit('generate-report', { ...projectPayload, schedule: { ...selectedSchedule, lines: selectedSchedule.lines.slice(0, 1) } })
-  assert.equal(channel.results.length, 1)
-  assert.equal(channel.results[0].ok, false)
-  assert.ok(Object.keys(channel.results[0].errors).length === 2)
-  assert.equal(harness.state.exportCount, 0)
-  page.onUnload()
-}
-
-// Cancel while a native draw callback is pending; late drawing must not export or emit a second result.
-{
-  const channel = createChannel()
-  const page = createPage(projectBridgeDefinition, channel)
-  const harness = createWx({ deferDraw: true })
-  global.wx = harness.wx
-  page.onLoad()
-  channel.emit('generate-report', projectPayload)
-  assert.equal(harness.state.pendingDraws.length, 1)
-  channel.emit('cancel-report', { ticket: projectPayload.ticket })
-  assert.equal(channel.results.length, 1)
-  assert.equal(channel.results[0].cancelled, true)
-  harness.state.pendingDraws[0]?.()
-  assert.equal(harness.state.exportCount, 0)
-  assert.equal(channel.results.length, 1)
-  assert.equal(harness.state.backCount, 1)
-  page.onUnload()
-}
-
-// A parent can cancel after navigation succeeds but before the child-ready handshake
-// allows it to send the frozen payload. The child must still leave the route stack.
-{
-  const channel = createChannel()
-  const page = createPage(projectBridgeDefinition, channel)
-  const harness = createWx()
-  global.wx = harness.wx
-  const cancelTicket = '21:projectWiring:cancel-before-payload'
-  page.onLoad({ ticket: cancelTicket, revision: '21' })
-  assert.equal(channel.results.length, 0, 'ready alone must not fabricate a task result')
-  channel.emit('cancel-report', { ticket: cancelTicket })
-  assert.equal(channel.results.length, 1)
-  assert.equal(channel.results[0].cancelled, true)
-  assert.equal(channel.results[0].ticket, cancelTicket)
-  assert.equal(channel.results[0].revision, 21)
-  assert.equal(harness.state.backCount, 1, 'cancel-before-payload must not strand the child route')
-  page.onUnload()
-}
-
-// A native back gesture before the parent payload still returns a ticketed cancellation.
-// The parent accepts it only for the active bridge ticket and revision, then cancels the
-// report after onShow without starting another route.
-{
-  const ticket = '23:projectWiring:system-back-before-payload'
-  const active = { ticket, bridge: 'projectWiring', revision: 23, childReady: true,
-    routeOpened: true, parentReturned: false, backComplete: false }
-  const channel = createChannel((name, value) => {
-    if (name === 'report-bridge-result') reportPageDefinition.handleReportBridgeResult.call(parent, value, active)
-    if (name === 'report-bridge-back-complete') reportPageDefinition.handleReportBridgeBackComplete.call(parent, value, active)
-  })
-  const page = createPage(projectBridgeDefinition, channel)
-  const parent = {
-    ...reportPageDefinition,
-    data: { ...structuredClone(reportPageDefinition.data), mode: 'rendering', isGenerating: true },
-    _unloaded: false,
-    _reportRevision: 23,
-    _sourceFingerprint: fingerprint,
-    _activeReportBridge: active,
-    _pendingBridgeResult: null,
-    _buildingPages: [],
-    setData(changes) { this.data = { ...this.data, ...changes } },
-  }
-  global.wx = { navigateBack() { throw new Error('system back must not trigger a second navigateBack') }, showToast() {} }
-  page.onLoad({ ticket, revision: '23' })
-  page.onUnload()
-  assert.equal(channel.results.length, 1)
-  assert.equal(channel.results[0].cancelled, true)
-  assert.equal(channel.results[0].ticket, ticket)
-  assert.equal(channel.results[0].fingerprint, undefined,
-    'a pre-payload cancel must not invent snapshot fingerprint data')
-  parent.onShow()
-  assert.equal(parent._activeReportBridge, null)
-  assert.equal(parent.data.mode, 'select')
-  assert.equal(parent.data.isGenerating, false)
 }
 
 // The audio bridge uses the frozen preferences/resultText and generates the native connector-photo image.
@@ -443,7 +323,7 @@ const projectPayload = {
         'the parent must register the result event before opening the child route')
       const route = options.url
       assert.ok(route.startsWith('/pages/audio-wiring/report-bridge?'),
-        'selected project wiring must not open the project-wiring image bridge')
+        'audio wiring opens its own dedicated report bridge')
       const bridge = 'audioWiring'
       events.push(`navigateTo:${bridge}`)
       navigationBusy = true
@@ -453,7 +333,7 @@ const projectPayload = {
         if (name === 'report-bridge-result') events.push(`result-event:${bridge}`)
       })
       Object.entries(options.events).forEach(([name, listener]) => channel.on(name, listener))
-      const definition = bridge === 'audioWiring' ? audioBridgeDefinition : projectBridgeDefinition
+      const definition = audioBridgeDefinition
       const page = createPage(definition, channel)
       routes.push({ bridge, page })
       const params = new URL(`https://test.local${options.url}`).searchParams
@@ -527,7 +407,7 @@ const projectPayload = {
   const result = {
     ok: true, bridge: active.bridge, ticket: active.ticket, fingerprint, revision: active.revision,
     items: [{ id: audioItem.id,
-      pages: [{ path: 'temp://project-line.png', width: 720, height: 360 }] }],
+      pages: [{ path: 'temp://audio-wiring.png', width: 720, height: 360 }] }],
   }
   reportPageDefinition.handleReportBridgeResult.call(parent, result, active)
   reportPageDefinition.handleReportBridgeBackComplete.call(parent, {
@@ -565,7 +445,7 @@ for (const terminalAction of ['cancel', 'unload']) {
     const result = {
       ok: true, bridge: active.bridge, ticket: active.ticket, fingerprint, revision: active.revision,
       items: [{ id: audioItem.id,
-        pages: [{ path: 'temp://project-line.png', width: 720, height: 360 }] }],
+        pages: [{ path: 'temp://audio-wiring.png', width: 720, height: 360 }] }],
     }
     reportPageDefinition.handleReportBridgeResult.call(parent, result, active)
     reportPageDefinition.handleReportBridgeBackComplete.call(parent, {
@@ -583,4 +463,4 @@ for (const terminalAction of ['cancel', 'unload']) {
   })
 }
 
-console.log('Report bridge checks passed (batch line coverage, cancellation ownership, late callback, dual return signals, 500 ms route settling, and timer cleanup).')
+console.log('Report bridge checks passed (audio batch coverage, cancellation ownership, late callback, dual return signals, 500 ms route settling, and timer cleanup).')

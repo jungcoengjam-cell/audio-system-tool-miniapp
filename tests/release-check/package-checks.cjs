@@ -1,3 +1,5 @@
+const { SOURCE_BUDGETS, assessSource, measureSource } = require('./source-budget.cjs')
+
 function createPackageChecks(context) {
   const {
     assert,
@@ -8,26 +10,12 @@ function createPackageChecks(context) {
     themeAliasMap,
     evaluateDraftProtocolPackageGate,
   } = context
-
-  const PACKAGE_BUDGETS = Object.freeze({
-    total: 5120 * 1024,
-    // Source-only ceiling; the compiled WeChat package still needs a DevTools size check.
-    mainTotal: Math.floor(1.45 * 1024 * 1024),
-    mainJavaScript: 1558 * 1024,
-    subPackageJavaScript: 352 * 1024,
-    '.wxss': 576 * 1024,
-    '.wxml': 368 * 1024,
-    media: 1680 * 1024,
-    singleJavaScript: 160 * 1024,
-  })
-
   const EXPECTED_APP_PAGES = Object.freeze([
     'pages/index/index',
     'pages/tools/tools',
     'pages/projects/projects',
     'pages/settings/settings',
     'pages/basis/detail',
-    'pages/projects/favorite-detail',
     'pages/projects/recovery',
     'pages/records/report',
     'pages/limiter/limiter',
@@ -43,16 +31,15 @@ function createPackageChecks(context) {
     'pages/dmx-layout/dmx-layout',
     'pages/products/library',
     'pages/products/detail',
+    'pages/products/comparison',
     'pages/records/project',
-    'pages/project-wiring/index',
-    'pages/project-wiring/report-bridge',
     'pages/control-protocol/index',
     'pages/control-protocol/detail',
+    'pages/settings/about',
   ])
 
   const EXPECTED_TOOL_PRELOAD_PACKAGES = Object.freeze([
     'pages/audio-wiring',
-    'pages/project-wiring',
     'pages/dmx-address',
     'pages/camera',
     'pages/led-screen',
@@ -174,20 +161,13 @@ function createPackageChecks(context) {
     return result
   }
 
-  function collectMediaFiles(directory, result = []) {
-    fs.readdirSync(directory, { withFileTypes: true }).forEach((entry) => {
-      const fullPath = path.join(directory, entry.name)
-      if (entry.isDirectory()) collectMediaFiles(fullPath, result)
-      else if (/\.(png|jpe?g|gif|bmp|webp|mp3|wav|aac|m4a)$/i.test(entry.name)) result.push(fullPath)
-    })
-    return result
-  }
-
-  function collectFiles(directory, result = []) {
+  function collectFiles(directory, result = [], ignoreRules = [], relativeDirectory = '') {
     fs.readdirSync(directory, { withFileTypes: true }).forEach((entry) => {
       if (entry.name === '.git') return
       const fullPath = path.join(directory, entry.name)
-      if (entry.isDirectory()) collectFiles(fullPath, result)
+      const relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name
+      if (isPackageIgnored(relativePath, ignoreRules)) return
+      if (entry.isDirectory()) collectFiles(fullPath, result, ignoreRules, relativePath)
       else result.push(fullPath)
     })
     return result
@@ -207,11 +187,28 @@ function createPackageChecks(context) {
 
   function getEffectivePackageFiles(projectConfig) {
     const ignoreRules = projectConfig.packOptions?.ignore || []
-    return collectFiles(root).filter((file) => !isPackageIgnored(normalizeRelativePath(file), ignoreRules))
+    return collectFiles(root, [], ignoreRules)
   }
 
   function formatKiB(bytes) {
     return `${(bytes / 1024).toFixed(1)} KiB`
+  }
+
+  function inspectSourceBudget(appConfig, projectConfig, packageFiles = getEffectivePackageFiles(projectConfig)) {
+    const metrics = measureSource(root, appConfig, packageFiles)
+    const baselinePath = path.join(root, 'tests/release-check/budget-baseline.json')
+    const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+    const assessment = assessSource(metrics, baseline)
+    assessment.lines.forEach((line) => console.log(line))
+    assessment.warnings.forEach((warning) => console.warn(`体积预警：${warning}`))
+    assert.strictEqual(assessment.blocks.length, 0, `源码体积硬门禁失败：\n${assessment.blocks.join('\n')}`)
+    return { metrics, ...assessment }
+  }
+
+  function checkSourceBudget(appConfig, projectConfig, packageFiles) {
+    const report = inspectSourceBudget(appConfig, projectConfig, packageFiles)
+    console.log('微信编译包尚未验证。请运行当前版本微信预览检查，不沿用历史编译结果。')
+    return report
   }
 
   function findSensitiveApiCalls(files) {
@@ -242,13 +239,15 @@ function createPackageChecks(context) {
   function checkReleasePackageGates() {
     const projectConfig = JSON.parse(fs.readFileSync(path.join(root, 'project.config.json'), 'utf8'))
     const appConfig = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
+    assert(!(appConfig.subPackages || []).some((item) => item.root === 'pages/project-wiring'),
+      '已下线的项目布线分包不得保留在 app.json')
     const packageFiles = getEffectivePackageFiles(projectConfig)
     const toolPreloadRule = appConfig.preloadRule?.['pages/tools/tools']
     assert(toolPreloadRule && Array.isArray(toolPreloadRule.packages), '工具页 Wi-Fi 预加载清单缺失')
     const toolPreloadPackages = toolPreloadRule.packages
     assert.strictEqual(toolPreloadRule.network, 'wifi', '工具页预加载网络条件应保持 Wi-Fi')
     assert.deepStrictEqual([...toolPreloadPackages].sort(), [...EXPECTED_TOOL_PRELOAD_PACKAGES].sort(),
-      '工具页 Wi-Fi 预加载应覆盖接线、布线、编址、摄像机、LED 和增益架构')
+      '工具页 Wi-Fi 预加载应覆盖接线、编址、摄像机、LED 和增益架构')
     assert(toolPreloadPackages.every((rootPath) => (appConfig.subPackages || []).some((item) => item.root === rootPath)),
       '工具页预加载目标必须都是有效注册的分包根目录')
     const projectPreloadRule = appConfig.preloadRule?.['pages/projects/projects']
@@ -300,7 +299,7 @@ function createPackageChecks(context) {
       'pages/limiter/limiter.wxss', 'pages/spl/spl.wxss', 'pages/cable/cable.wxss',
       'pages/camera/camera.wxss', 'pages/led-screen/led-screen.wxss',
       'pages/gain-structure/gain-structure.wxss', 'pages/products/library.wxss',
-      'pages/products/detail.wxss',
+      'pages/products/detail.wxss', 'pages/products/comparison.wxss',
       'pages/dmx-address/dmx-address.wxss', 'pages/dmx-address/channel-guide.wxss',
       'pages/control-protocol/index.wxss', 'pages/control-protocol/detail.wxss',
     ]
@@ -327,6 +326,7 @@ function createPackageChecks(context) {
       'pages/led-screen/led-screen.wxss': [],
       'pages/products/library.wxss': [],
       'pages/products/detail.wxss': [],
+      'pages/products/comparison.wxss': [],
       'pages/dmx-address/dmx-address.wxss': ['.address-chip', '.fixture-name'],
       'pages/dmx-address/channel-guide.wxss': ['.product-name.product-name', '.mode.mode-active'],
     }
@@ -372,8 +372,8 @@ function createPackageChecks(context) {
     // Archived verification snapshots are outside the production page source set.
     collectWxss(path.join(root, 'pages'))
     const sharedImportFiles = wxssFiles.filter((file) => fs.readFileSync(file, 'utf8').includes('@import "../../styles/theme-page-shared.wxss"'))
-    const expectedSharedThemePages = secondThemePages.concat('pages/audio-wiring/index.wxss', 'pages/project-wiring/index.wxss', 'pages/records/report.wxss')
-    assert.strictEqual(sharedImportFiles.length, expectedSharedThemePages.length, '共享主题导入集合必须严格等于第二批页面与布线分包页面')
+    const expectedSharedThemePages = secondThemePages.concat('pages/audio-wiring/index.wxss', 'pages/records/report.wxss')
+    assert.strictEqual(sharedImportFiles.length, expectedSharedThemePages.length, '共享主题导入集合必须严格等于第二批页面与接线助手及报告页面')
     assert(expectedSharedThemePages.every((file) => sharedImportFiles.includes(path.join(root, file))), '共享主题导入集合与预期页面不一致')
     const secondThemeRoots = {
       'pages/limiter/limiter.wxss': '.page-root, .page-scroll',
@@ -384,6 +384,7 @@ function createPackageChecks(context) {
       'pages/gain-structure/gain-structure.wxss': '.page-root',
       'pages/products/library.wxss': '.page-scroll',
       'pages/products/detail.wxss': '.page-scroll',
+      'pages/products/comparison.wxss': '.comparison-page',
       'pages/dmx-address/dmx-address.wxss': '.page-root',
       'pages/dmx-address/channel-guide.wxss': '.page',
     }
@@ -410,20 +411,32 @@ function createPackageChecks(context) {
       && /--theme-control:\s*#2c2c2e/.test(appDarkThemeForProject)
       && /--theme-text:\s*#fff/.test(appDarkThemeForProject),
     '项目内部页需使用首页共享样式与有效的全局深色主题变量')
-    assert(/\.interior-filter-row \.home-chip-active\{[^}]*background:var\(--theme-primary-fill\)[^}]*color:#fff/.test(projectDarkCss),
+    assert(/\.interior-filter-option-active\{[^}]*background:var\(--theme-primary-fill\)[^}]*color:#fff/.test(projectDarkCss),
       '项目内部页深色筛选选中项需保持蓝底白字')
     assert(/\.interior-menu-button\{[^}]*width:44px[^}]*max-width:44px[^}]*flex:0 0 44px/.test(recordsTheme)
       && /\.interior-report-button\{[^}]*min-width:44px;[^}]*height:44px;[^}]*min-height:44px;[^}]*flex:0 0 auto/.test(recordsTheme)
-      && /\.interior-filter-row \.home-chip\{[^}]*min-height:60px;[^}]*height:auto;[^}]*flex:1 1 0/.test(recordsTheme),
-    '项目管理、报告和四项筛选需保留最小触区与等宽布局')
+      && /\.interior-filter-row\{[^}]*height:44px/.test(recordsTheme)
+      && /\.interior-filter-option\{[^}]*min-height:44px;[^}]*flex:1 1 0/.test(recordsTheme),
+    '项目管理、报告和三项内容筛选需保留最小触区与等宽布局')
     assert(recordsTheme.includes('.interior-root{height:100vh;background:var(--theme-page-bg);color:var(--theme-text)}')
       && recordsTheme.includes('.interior-item{') && recordsTheme.includes('background:var(--theme-surface)')
       && recordsWxmlTheme.includes('class="interior-project-title"')
+      && recordsWxmlTheme.includes('class="interior-project-meta"')
       && recordsWxmlTheme.includes('class="interior-report-button" disabled="{{workspaceError}}" bindtap="openProjectReport"')
       && recordsWxmlTheme.includes('project.recordCount')
-      && recordsWxmlTheme.includes('project.wiringLineCount')
+      && !recordsWxmlTheme.includes('project.wiringLineCount')
+      && !recordsWxmlTheme.includes('data-swipe-type="line"')
+      && recordsWxmlTheme.includes("projectViewFilter !== 'all'")
+      && recordsWxmlTheme.includes('搜索记录、灯具或地址')
+      && recordsWxmlTheme.includes('搜索灯具、型号或地址')
       && recordsWxmlTheme.includes('project.lightingSummaryError')
       && recordsWxmlTheme.includes('project.lightingFixtureCount')
+      && recordsWxmlTheme.includes('class="interior-lighting-summary-main"')
+      && recordsWxmlTheme.includes('class="interior-lighting-address"')
+      && recordsWxmlTheme.includes('已布置 {{project.lightingPlacedCount}} / {{project.lightingFixtureCount}} 台')
+      && !recordsWxmlTheme.includes('class="interior-filter-count"')
+      && !recordsWxmlTheme.includes('class="interior-section-count">共 ')
+      && recordsWxmlTheme.indexOf('class="interior-section-title">灯位方案') < recordsWxmlTheme.indexOf('class="interior-section-title">计算记录')
       && recordsWxmlTheme.includes('class="interior-search-input"')
       && recordsWxmlTheme.includes('class="interior-item'),
     '项目内部页需使用首页共享样式、全局主题变量及当前真实结构')
@@ -493,7 +506,7 @@ function createPackageChecks(context) {
     ;['pages/dmx-layout/dmx-layout.wxss']
       .forEach((file) => assert(!fs.readFileSync(path.join(root, file), 'utf8').includes('theme-page-shared'), `${file} 不得导入第二批共享主题`))
     ;['pages/led-screen/led-screen.json', 'pages/gain-structure/gain-structure.json', 'pages/products/library.json',
-      'pages/products/detail.json', 'pages/dmx-address/dmx-address.json', 'pages/dmx-address/channel-guide.json',
+      'pages/products/detail.json', 'pages/products/comparison.json', 'pages/dmx-address/dmx-address.json', 'pages/dmx-address/channel-guide.json',
       'pages/dmx-layout/dmx-layout.json']
       .forEach((file) => {
         const source = fs.readFileSync(path.join(root, file), 'utf8')
@@ -547,7 +560,6 @@ function createPackageChecks(context) {
       `拒绝发布：包内仍含未正式收录的控制协议开发样本/照片：${draftProtocolGate.resources.join('、')}。开发样本只能存放在 tests/fixtures 中。`)
     const packageGroups = getPackageGroups(packageFiles, appConfig)
     const mainPackage = packageGroups.find((group) => !group.root)
-    const mainPackageBytes = mainPackage.files.reduce((total, file) => total + fs.statSync(file).size, 0)
     checkPackageDependencies(packageGroups, appConfig)
     for (const name of ['camera', 'led-screen', 'dmx-layout', 'gain-structure']) {
       const group = appConfig.subPackages.find((item) => item.root === `pages/${name}`)
@@ -561,8 +573,9 @@ function createPackageChecks(context) {
     assert(basisSubPackage?.pages?.includes('detail'), '依据详情页未注册为独立分包')
     assert(!appConfig.pages.includes('pages/basis/detail'), '依据详情页仍位于主包 pages 中')
     const productsSubPackage = (appConfig.subPackages || []).find((subPackage) => subPackage.root === 'pages/products')
-    assert.deepStrictEqual(productsSubPackage?.pages, ['library', 'detail'], '产品库和详情应注册为按需独立分包页面')
+    assert.deepStrictEqual(productsSubPackage?.pages, ['library', 'detail', 'comparison'], '产品库、详情和型号对比应注册为按需独立分包页面')
     assert(!appConfig.pages.includes('pages/products/library') && !appConfig.pages.includes('pages/products/detail')
+      && !appConfig.pages.includes('pages/products/comparison')
       && !appConfig.pages.includes('pages/products/coverage/index'), '产品页面或声场覆盖组件仍位于主包 pages 中')
     const splConfig = JSON.parse(fs.readFileSync(path.join(root, 'pages/spl/spl.json'), 'utf8'))
     const coverageConfig = JSON.parse(fs.readFileSync(path.join(root, 'pages/products/coverage/index.json'), 'utf8'))
@@ -586,15 +599,15 @@ function createPackageChecks(context) {
     ;['pages/records/project.js', 'pages/records/report.js', 'pages/records/report-model.js'].forEach((file) => {
       assert(!mainPackagePaths.has(file), `${file} 不应计入主包`)
     })
-    assert(mainPackagePaths.has('utils/report-preferences.js'), '收藏详情与报告共用的轻量偏好格式化 helper 必须留在主包')
-    const favoriteDetailSource = fs.readFileSync(path.join(root, 'pages/projects/favorite-detail.js'), 'utf8')
+    const recordsSubPackagePaths = new Set((packageGroups.find((group) => group.root === 'pages/records')?.files || []).map(normalizeRelativePath))
+    assert(recordsSubPackagePaths.has('pages/records/report-preferences.js') && !mainPackagePaths.has('pages/records/report-preferences.js')
+      && !mainPackagePaths.has('utils/report-preferences.js'), '报告偏好格式化 helper 必须位于 records 分包')
+    assert(!appConfig.pages.includes('pages/projects/favorite-detail')
+      && ['js', 'json', 'wxml', 'wxss'].every((ext) => !fs.existsSync(path.join(root, `pages/projects/favorite-detail.${ext}`))),
+    '独立收藏详情路由及页面文件应已移除')
     const reportModelSource = fs.readFileSync(path.join(root, 'pages/records/report-model.js'), 'utf8')
-    assert(/require\(['"]\.\.\/\.\.\/utils\/report-preferences['"]\)/.test(favoriteDetailSource),
-      '收藏详情应从主包 helper 加载偏好格式化逻辑')
-    assert(/require\(['"]\.\.\/\.\.\/utils\/report-preferences['"]\)/.test(reportModelSource),
-      '报告模型应复用主包偏好格式化逻辑')
-    assert(!/require\(['"][^'"]*records\/report-model['"]\)/.test(favoriteDetailSource),
-      '主包收藏详情不得静态 require records 分包报告模型')
+    assert(/require\(['"]\.\/report-preferences['"]\)/.test(reportModelSource),
+      '报告模型应复用同分包偏好格式化逻辑')
     assert(!mainPackagePaths.has('data/speaker-specifications.js'), '产品专用音箱补充规格仍计入主包')
     assert(!mainPackagePaths.has('utils/products.js') && !mainPackagePaths.has('utils/dmx-product-import.js'),
       '产品专用 helper 仍位于主包')
@@ -608,49 +621,7 @@ function createPackageChecks(context) {
     assert(fs.existsSync(path.join(root, 'pages/dmx-address/utils/dmx-channel-guide.js')))
     assert(!fs.existsSync(path.join(root, 'data/stage-lighting-channels.js')), '详细灯具通道资料仍位于主包 data')
     assert(!fs.existsSync(path.join(root, 'utils/dmx-channel-guide.js')), 'DMX 通道工具仍位于主包 utils')
-    const bytesByExtension = packageFiles.reduce((totals, file) => {
-      const extension = path.extname(file).toLowerCase()
-      totals[extension] = (totals[extension] || 0) + fs.statSync(file).size
-      return totals
-    }, {})
-    const totalBytes = packageFiles.reduce((total, file) => total + fs.statSync(file).size, 0)
-    const javascriptFiles = packageFiles
-      .filter((file) => path.extname(file).toLowerCase() === '.js')
-      .map((file) => ({ file, bytes: fs.statSync(file).size }))
-      .sort((left, right) => right.bytes - left.bytes)
-    const largestJavaScript = javascriptFiles[0] || { file: '', bytes: 0 }
-
-    assert(
-      totalBytes <= PACKAGE_BUDGETS.total,
-      `有效正式包超过 ${formatKiB(PACKAGE_BUDGETS.total)}：${formatKiB(totalBytes)}`,
-    )
-    assert(
-      mainPackageBytes <= PACKAGE_BUDGETS.mainTotal,
-      `主包源码资源超过 ${formatKiB(PACKAGE_BUDGETS.mainTotal)}：${formatKiB(mainPackageBytes)}`,
-    )
-    ;['.wxss', '.wxml'].forEach((extension) => {
-      const actual = bytesByExtension[extension] || 0
-      assert(
-        actual <= PACKAGE_BUDGETS[extension],
-        `有效正式包 ${extension.slice(1).toUpperCase()} 超过 ${formatKiB(PACKAGE_BUDGETS[extension])}：${formatKiB(actual)}`,
-      )
-    })
-    assert(
-      largestJavaScript.bytes <= PACKAGE_BUDGETS.singleJavaScript,
-      `单个 JS 超过 ${formatKiB(PACKAGE_BUDGETS.singleJavaScript)}：${normalizeRelativePath(largestJavaScript.file)} ${formatKiB(largestJavaScript.bytes)}`,
-    )
-    packageGroups.forEach((group) => {
-      const javascriptBytes = group.files
-        .filter((file) => path.extname(file).toLowerCase() === '.js')
-        .reduce((total, file) => total + fs.statSync(file).size, 0)
-      const javascriptBudget = group.root
-        ? PACKAGE_BUDGETS.subPackageJavaScript
-        : PACKAGE_BUDGETS.mainJavaScript
-      assert(
-        javascriptBytes <= javascriptBudget,
-        `${group.name} JS 超过 ${formatKiB(javascriptBudget)}：${formatKiB(javascriptBytes)}`,
-      )
-    })
+    const budgetReport = checkSourceBudget(appConfig, projectConfig, packageFiles)
 
     assert.strictEqual(new Set(appConfig.pages).size, appConfig.pages.length, 'app.json 页面清单存在重复路径')
     const registeredPages = getRegisteredPagePaths(appConfig)
@@ -676,23 +647,7 @@ function createPackageChecks(context) {
       )).join('\n')}`,
     )
 
-    const javascriptByPackage = packageGroups.map((group) => {
-      const bytes = group.files
-        .filter((file) => path.extname(file).toLowerCase() === '.js')
-        .reduce((total, file) => total + fs.statSync(file).size, 0)
-      const budget = group.root
-        ? PACKAGE_BUDGETS.subPackageJavaScript
-        : PACKAGE_BUDGETS.mainJavaScript
-      return `${group.name} JS ${formatKiB(bytes)} / ${formatKiB(budget)}`
-    }).join('；')
-    console.log(
-      `发布包门禁：总计 ${formatKiB(totalBytes)} / ${formatKiB(PACKAGE_BUDGETS.total)}；`
-      + `主包源码资源 ${formatKiB(mainPackageBytes)} / ${formatKiB(PACKAGE_BUDGETS.mainTotal)}（非微信编译包实测值）；`
-      + `${javascriptByPackage}；`
-      + `WXSS ${formatKiB(bytesByExtension['.wxss'] || 0)} / ${formatKiB(PACKAGE_BUDGETS['.wxss'])}；`
-      + `WXML ${formatKiB(bytesByExtension['.wxml'] || 0)} / ${formatKiB(PACKAGE_BUDGETS['.wxml'])}；`
-      + `最大 JS ${normalizeRelativePath(largestJavaScript.file)} ${formatKiB(largestJavaScript.bytes)} / ${formatKiB(PACKAGE_BUDGETS.singleJavaScript)}。`,
-    )
+    console.log(`源码体积门禁通过：${formatKiB(budgetReport.metrics.total)} / ${formatKiB(SOURCE_BUDGETS.totalHard)} 硬上限。`)
     console.log(`页面清单门禁：${appConfig.pages.length} 个主包页面、${registeredPages.length - appConfig.pages.length} 个分包页面、${tabPages.length} 个 tabBar 页面均完整。`)
     console.log('分包依赖与 Wi-Fi 预加载检查通过，灯位图从编址页和项目详情预加载。')
     console.log('项目页 Wi-Fi 预加载门禁：records 页面分包有效；离开项目页时按需加载。')
@@ -704,18 +659,21 @@ function createPackageChecks(context) {
   }
 
   return {
-    PACKAGE_BUDGETS,
+    SOURCE_BUDGETS,
     EXPECTED_APP_PAGES,
     SENSITIVE_WECHAT_APIS,
     getRegisteredPagePaths,
     getPackageGroups,
     checkPackageDependencies,
     collectJavaScriptFiles,
-    collectMediaFiles,
     collectFiles,
     normalizeRelativePath,
     isPackageIgnored,
     getEffectivePackageFiles,
+    inspectSourceBudget,
+    checkSourceBudget,
+    measureSource: (appConfig, packageFiles) => measureSource(root, appConfig, packageFiles),
+    assessSource,
     formatKiB,
     findSensitiveApiCalls,
     checkReleasePackageGates,

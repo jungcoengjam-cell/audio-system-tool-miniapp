@@ -1,8 +1,11 @@
 <template name="basis-copy-rows">
-  <view wx:for="{{rows}}" wx:key="id" class="basis-copy-paragraph{{equation ? ' basis-equation-row' : ''}}">
+  <view wx:for="{{rows}}" wx:key="id" class="basis-copy-paragraph">
     <block wx:for="{{item.segments}}" wx:for-item="segment" wx:key="id">
       <text wx:if="{{segment.type == 'text'}}" class="basis-copy-text">{{segment.text}}</text>
-      <text wx:else class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+      <block wx:else>
+        <view wx:if="{{segment.displayBlock}}" class="basis-formula-break" aria-hidden="true"></view>
+        <text class="basis-formula-text" aria-label="{{segment.text}}" data-basis-formula-id="{{segment.id}}">{{segment.displayText}}</text>
+      </block>
     </block>
   </view>
 </template>
@@ -14,104 +17,69 @@
       <view class="home-empty-copy">请从计算依据目录重新选择工具。</view>
     </view>
 
-    <block wx:elif="{{basisTool && presentation}}">
+    <block wx:elif="{{basisTool && article}}">
       <view class="basis-detail-heading">
         <view class="basis-detail-heading-main">
           <view class="basis-detail-icon-wrap"><image class="basis-detail-icon" src="{{basisTool.icon}}" mode="aspectFit" aria-hidden="true" /></view>
           <view class="basis-detail-heading-copy">
             <view class="basis-detail-title">{{basisTool.title}}</view>
-            <view class="basis-detail-kicker">{{basisTool.category}} · 计算依据</view>
+            <view class="basis-detail-kicker">{{basisTool.category}}</view>
           </view>
         </view>
       </view>
 
-      <view id="basis-reading-tabs" class="basis-detail-tabs" role="tablist" aria-label="计算依据阅读方式">
-        <button id="basis-tab-quick" class="basis-detail-tab {{activeTab == 'quick' ? 'basis-detail-tab-active' : ''}}" bindtap="selectReadingTab" data-reading-tab="quick" role="tab" aria-selected="{{activeTab == 'quick'}}">速查</button>
-        <button id="basis-tab-figure" class="basis-detail-tab {{activeTab == 'figure' ? 'basis-detail-tab-active' : ''}}" bindtap="selectReadingTab" data-reading-tab="figure" role="tab" aria-selected="{{activeTab == 'figure'}}">图解</button>
-        <button id="basis-tab-full" class="basis-detail-tab {{activeTab == 'full' ? 'basis-detail-tab-active' : ''}}" bindtap="selectReadingTab" data-reading-tab="full" role="tab" aria-selected="{{activeTab == 'full'}}">详解</button>
-      </view>
+      <view class="basis-article-intro basis-article-copy" data-basis-field="what">{{article.what}}</view>
 
-      <view wx:if="{{activeTab == 'quick'}}" id="basis-panel-quick" class="basis-detail-panel basis-quick-panel" data-reading-panel="quick" role="tabpanel" aria-labelledby="basis-tab-quick">
-        <view class="basis-purpose">{{presentation.quick.purpose}}</view>
-
-        <view class="basis-reading-section basis-relations-section">
-          <view class="basis-reading-title">关键计算关系</view>
-          <view class="basis-equation-box basis-copy-flow" data-basis-field="quickMethod">
-            <template is="basis-copy-rows" data="{{rows: presentation.article.quickMethodRows, equation: true}}"/>
+      <view wx:if="{{article.figure}}" class="basis-article-figure">
+        <view class="basis-figure-frame">
+          <view wx:if="{{!figureImageFailed && !figureZoomOpen}}" class="basis-figure-image-button" bindtap="openFigureZoom" hover-class="home-pressed" role="button" aria-label="{{article.figure.alt}}；点击图片全屏查看，双指缩放并拖动">
+            <image class="basis-figure" src="{{figureSrc}}" data-image-src="{{figureSrc}}" mode="aspectFit" binderror="onFigureImageError" aria-hidden="true" />
+          </view>
+          <view wx:if="{{figureImageFailed}}" class="basis-figure-error" aria-live="polite">
+            <view class="basis-figure-error-copy">图示暂时无法加载</view>
+            <button class="home-secondary-button basis-figure-retry" bindtap="retryFigureImage">重新加载图示</button>
           </view>
         </view>
+        <view class="basis-figure-caption">{{article.figure.caption}}</view>
+        <view wx:if="{{!figureImageFailed}}" class="basis-figure-hint">点击放大 · 双指缩放</view>
+      </view>
 
-        <view wx:if="{{presentation.article.quickParameterRows.length}}" class="basis-reading-section">
-          <view class="basis-reading-title">参数与单位</view>
-          <view class="basis-parameter-table">
-            <view wx:for="{{presentation.article.quickParameterRows}}" wx:key="id" class="basis-parameter">
-              <view class="basis-parameter-label">{{item.label}}</view>
-              <view class="basis-parameter-value {{item.numeric ? 'basis-parameter-number' : ''}}">
-                <template is="basis-copy-rows" data="{{rows: item.valueRows}}"/>
-              </view>
+      <view class="basis-article-section" data-basis-field="inputs">
+        <view class="basis-article-section-title">参数与单位</view>
+        <view class="basis-parameter-table">
+          <view wx:for="{{article.inputRows}}" wx:key="id" class="basis-parameter{{item.full ? ' basis-parameter-full' : ''}}" role="text" aria-label="{{item.label}}{{item.separator}}{{item.meaning}}{{item.ending}}">
+            <view wx:if="{{!item.full}}" class="basis-parameter-label">{{item.label}}</view>
+            <view class="basis-parameter-value">
+              <template is="basis-copy-rows" data="{{rows: item.valueRows}}"/>
             </view>
           </view>
         </view>
+      </view>
 
-        <view class="basis-reading-section basis-source-section">
-          <view class="basis-reference-block">
-            <view class="basis-reading-title">来源</view>
-            <view class="basis-copy-flow basis-reference-copy" data-basis-field="quickSource">
-              <template is="basis-copy-rows" data="{{rows: presentation.article.quickSourceRows}}"/>
-            </view>
+      <view class="basis-article-section basis-method-section" data-basis-field="method">
+        <view class="basis-article-section-title">计算步骤</view>
+        <view wx:for="{{article.methodSections}}" wx:key="id" class="basis-method-step">
+          <view class="basis-method-heading">
+            <text class="basis-method-number" aria-hidden="true">{{item.number}}</text>
+            <view class="basis-method-step-title">{{item.title}}</view>
           </view>
-          <view class="basis-limit-block">
-            <view class="basis-reading-title">关键边界</view>
-            <view class="basis-reference-copy">{{presentation.quick.limit}}</view>
+          <view class="basis-method-copy">
+            <template is="basis-copy-rows" data="{{rows: item.rows}}"/>
           </view>
         </view>
       </view>
 
-      <view wx:if="{{activeTab == 'figure'}}" id="basis-panel-figure" class="basis-detail-panel basis-figure-tab-panel" data-reading-panel="figure" role="tabpanel" aria-labelledby="basis-tab-figure">
-        <view wx:if="{{presentation.figure}}" class="basis-reading-section basis-figure-section">
-          <view class="basis-reading-title">计算示意</view>
-          <view wx:if="{{!figureImageFailed && !figureZoomOpen}}" class="basis-figure-image-button" bindtap="openFigureZoom" hover-class="home-pressed" role="button" aria-label="{{presentation.figure.alt}}；点击图片全屏查看，双指缩放并拖动">
-            <image class="basis-figure" src="{{figureSrc}}" data-image-src="{{figureSrc}}" mode="widthFix" binderror="onFigureImageError" aria-hidden="true" />
-          </view>
-          <view wx:if="{{figureImageFailed}}" class="basis-figure-error" aria-live="polite">图示暂时无法加载</view>
-          <view class="basis-figure-caption">{{presentation.figure.caption}}</view>
-          <view class="basis-figure-hint">点击图片全屏查看 · 双指缩放 · 拖动查看</view>
-          <button wx:if="{{figureImageFailed}}" class="home-secondary-button basis-figure-retry" bindtap="retryFigureImage">重新加载图示</button>
-        </view>
-        <view wx:else class="home-empty-state basis-figure-empty">
-          <view class="home-empty-title">暂未提供图示</view>
-          <view class="home-empty-copy">可以查看速查公式与完整计算说明。</view>
+      <view class="basis-article-section" data-basis-field="limits">
+        <view class="basis-article-section-title">适用边界</view>
+        <view class="basis-article-copy">
+          <template is="basis-copy-rows" data="{{rows: article.limitRows}}"/>
         </view>
       </view>
 
-      <view wx:if="{{activeTab == 'full'}}" id="basis-panel-full" class="basis-detail-panel basis-full-panel" data-reading-panel="full" role="tabpanel" aria-labelledby="basis-tab-full">
-        <view class="basis-full-field">
-          <view class="basis-full-label">计算用途</view>
-          <view class="basis-full-copy" data-basis-field="what">{{presentation.completeExplanation.what}}</view>
-        </view>
-        <view class="basis-full-field">
-          <view class="basis-full-label">方法与公式</view>
-          <view class="basis-copy-flow basis-full-copy" data-basis-field="method">
-            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.methodRows}}"/>
-          </view>
-        </view>
-        <view class="basis-full-field">
-          <view class="basis-full-label">参数与单位</view>
-          <view class="basis-copy-flow basis-full-copy" data-basis-field="inputs">
-            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.inputRows}}"/>
-          </view>
-        </view>
-        <view class="basis-full-field">
-          <view class="basis-full-label">来源</view>
-          <view class="basis-copy-flow basis-full-copy basis-full-reference-copy" data-basis-field="sourceSummary">
-            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.sourceRows}}"/>
-          </view>
-        </view>
-        <view class="basis-full-field basis-full-field-last">
-          <view class="basis-full-label">适用边界</view>
-          <view class="basis-copy-flow basis-full-copy" data-basis-field="limits">
-            <template is="basis-copy-rows" data="{{rows: presentation.article.completeExplanation.limitRows}}"/>
-          </view>
+      <view class="basis-article-section basis-source-section" data-basis-field="sourceSummary">
+        <view class="basis-article-section-title">资料来源</view>
+        <view class="basis-source-copy">
+          <template is="basis-copy-rows" data="{{rows: article.sourceRows}}"/>
         </view>
       </view>
 
@@ -124,8 +92,8 @@
   <view wx:if="{{figureZoomOpen}}" class="basis-zoom-shell">
     <view id="basis-zoom-stage" class="basis-zoom-stage" bindtap="onFigureViewerTap" bindtouchstart="onFigureViewerTouchStart" bindtouchmove="onFigureViewerTouchMove" bindtouchcancel="onFigureViewerTouchCancel">
       <movable-area wx:if="{{figureZoomFrame}}" class="basis-zoom-area" style="width:{{figureZoomFrame.areaWidth}}px;height:{{figureZoomFrame.areaHeight}}px;" scale-area>
-        <movable-view id="basis-zoom-view" class="basis-zoom-content" style="width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;" x="{{figureZoomFrame.x}}" y="{{figureZoomFrame.y}}" direction="all" scale="{{true}}" scale-min="1" scale-max="4" scale-value="1" aria-label="{{presentation.figure.alt}}；单击关闭，双指缩放并拖动查看">
-          <image class="basis-zoom-image" src="{{figureSrc}}" data-image-src="{{figureSrc}}" style="width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;" mode="aspectFit" binderror="onFigureImageError" aria-label="{{presentation.figure.alt}}" />
+        <movable-view id="basis-zoom-view" class="basis-zoom-content" style="width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;" x="{{figureZoomFrame.x}}" y="{{figureZoomFrame.y}}" direction="all" scale="{{true}}" scale-min="1" scale-max="4" scale-value="1" aria-label="{{article.figure.alt}}；单击关闭，双指缩放并拖动查看">
+          <image class="basis-zoom-image" src="{{figureSrc}}" data-image-src="{{figureSrc}}" style="width:{{figureZoomFrame.imageWidth}}px;height:{{figureZoomFrame.imageHeight}}px;" mode="aspectFit" binderror="onFigureImageError" aria-label="{{article.figure.alt}}" />
         </movable-view>
       </movable-area>
     </view>

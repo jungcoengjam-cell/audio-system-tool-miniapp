@@ -14,7 +14,6 @@ const {
   buildReportPayload,
   getProjectReportSections,
   getReportSourceFingerprint,
-  groupReportWiring,
   loadProjectReportSource,
   summarizeSelection,
 } = require('./report-model')
@@ -42,7 +41,7 @@ function errorsForItems(items, message) {
 function reportPageEstimate(body, attachments, tools, pending) {
   const prefix = pending ? '至少' : ''
   return `正文 ${body} 页 · 附件 ${attachments} 页 · 工具图${prefix} ${tools} 页。预计${prefix} ${body + attachments + tools} 页。`
-    + (pending ? '接线图分页待测量。' : '')
+    + (pending ? '工具图分页待测量。' : '')
     + `导出时还需检查 JPEG 总大小（上限 ${MAX_JPEG_BYTES / 1048576} MiB）。`
 }
 
@@ -59,7 +58,6 @@ function prepareReportImagePlan(items, projectName, measureContext, lightingPlan
       return
     }
     if (!result?.ok) errors[item.id] = result?.error || '此项无法生成原生工具图片。'
-    else if (result.inline === true && item.type === 'wiring') return
     else if (result.bridge === 'audioWiring') bridges.audioWiring.push(item)
     else if (result.inline || result.bridge) errors[item.id] = '此项没有匹配的原生图片处理方式。'
     else if (item.type === 'lighting') {
@@ -77,37 +75,19 @@ function asSelectionSections(sections, selectedIds = [], extraErrors = {}) {
   const selected = new Set(selectedIds)
   const errors = extraErrors || {}
   return sections.map(({ key, title, items }) => {
-    if (key === 'wiring') {
-      const groups = groupReportWiring(items).map((group) => {
-        const rows = group.items.map(({ id, line, statusText }) => ({
-          id, checked: selected.has(id), code: line.code,
-          fromPort: line.fromPort, toPort: line.toPort,
-          lengthText: line.lengthText, status: line.status, statusText,
-          spec: group.spec ? '' : line.spec || '规格待确认',
-          long: line.fromPort.length > 7 || line.toPort.length > 7 || line.lengthText.length > 5,
-          imageError: errors[id] || '',
-        }))
-        return {
-          id: group.id, title: group.title, spec: group.spec, rows,
-          selectedCount: rows.filter((row) => row.checked).length,
-        }
-      })
-      return {
-        key, title, groups,
-        selectedCount: groups.reduce((sum, group) => sum + group.selectedCount, 0),
-        totalCount: items.length,
-      }
-    }
+    const rows = items.map((item) => ({
+      id: item.id,
+      type: item.type,
+      title: item.title,
+      subtitle: item.subtitle,
+      checked: selected.has(item.id),
+      imageError: errors[item.id] || '',
+    }))
     return {
       key, title,
-      items: items.map((item) => ({
-        id: item.id,
-        type: item.type,
-        title: item.title,
-        subtitle: item.subtitle,
-        checked: selected.has(item.id),
-        imageError: errors[item.id] || '',
-      })),
+      items: rows,
+      selectedCount: rows.filter((item) => item.checked).length,
+      totalCount: rows.length,
     }
   })
 }
@@ -115,21 +95,17 @@ function asSelectionSections(sections, selectedIds = [], extraErrors = {}) {
 function reportAttachments(sections, selectedIds, snapshot, previous = {}) {
   const selected = new Set(selectedIds)
   const items = sections.flatMap((section) => section.items)
-  const hasWiringContent = items.some((item) => item.type === 'wiring')
   const hasLightingContent = items.some((item) => item.type === 'lighting')
-  const canIncludeWiringDetails = items.some((item) => item.type === 'wiring' && selected.has(item.id))
   const canIncludeDmxDetails = items.some((item) => item.type === 'lighting' && selected.has(item.id))
   const attachmentOptions = []
   const state = {
-    hasWiringContent, hasLightingContent, canIncludeWiringDetails, canIncludeDmxDetails, attachmentOptions,
-    includeWiringDetails: false, includeDmxDetails: false, includeLightingDetails: false,
+    hasLightingContent, canIncludeDmxDetails, attachmentOptions,
+    includeDmxDetails: false, includeLightingDetails: false,
   }
   function add(key, title, enabled, subtitle) {
     state[key] = enabled && !!previous[key]
     attachmentOptions.push({ key, title, enabled, subtitle, checked: state[key] })
   }
-  if (hasWiringContent) add('includeWiringDetails', '逐线明细', canIncludeWiringDetails,
-    canIncludeWiringDetails ? '逐条列出接线与完整备注' : '选择线路后可用')
   if (hasLightingContent) {
     if (snapshot?.detailCount) add('includeLightingDetails', '灯位局部图', canIncludeDmxDetails,
       `${snapshot.unlabeledPointCount} 个点位需要查看局部图 · 可附 ${snapshot.detailCount} 张${canIncludeDmxDetails ? '' : ' · 选择灯位后可用'}`)
@@ -143,17 +119,16 @@ Page({
   data: {
     projectName: '',
     selectionSections: [],
-    collapsedWiring: {},
     selectedItemIds: [],
-    includeWiringDetails: false,
     includeDmxDetails: false,
     includeLightingDetails: false,
     attachmentOptions: [],
     pageEstimateText: '',
-    hasWiringContent: false,
     hasLightingContent: false,
-    canIncludeWiringDetails: false,
     canIncludeDmxDetails: false,
+    lightingReadError: '',
+    canUsePartialReport: false,
+    lightingFallbackConfirmed: false,
     selectedCount: 0,
     totalCount: 0,
     allSelected: false,
@@ -183,6 +158,9 @@ Page({
     this._activeReportPdfJob = null
     this._reportPdfPath = ''
     this._reportPdfSignature = ''
+    this._reportSelectionTouched = false
+    this._pendingLightingSelection = null
+    this._lightingFallbackApprovedFingerprint = ''
     this.loadSource()
   },
 
@@ -234,6 +212,7 @@ Page({
 
   loadSource(options = {}) {
     this.invalidateReportPdf()
+    const preserveSelection = options.preserveSelection && this._reportSelectionTouched
     const previousSelectedIds = options.preserveSelection && Array.isArray(this.data.selectedItemIds)
       ? [...this.data.selectedItemIds]
       : null
@@ -251,6 +230,9 @@ Page({
         pageError: source.error,
         selectionSections: [],
         selectedItemIds: previousSelectedIds || [],
+        lightingReadError: '',
+        canUsePartialReport: false,
+        lightingFallbackConfirmed: false,
       })
       return
     }
@@ -259,14 +241,22 @@ Page({
     this._sections = sections
     const allIds = sections.flatMap((section) => section.items.map((item) => item.id))
     const defaultDetailIds = sections.flatMap((section) => section.items)
-      .filter((item) => item.type === 'wiring' || item.type === 'lighting')
+      .filter((item) => item.type === 'lighting')
       .map((item) => item.id)
-    const selectedSet = new Set(previousSelectedIds || [])
-    const selectedIds = previousSelectedIds === null
-      ? (defaultDetailIds.length ? defaultDetailIds : allIds)
-      : allIds.filter((id) => selectedSet.has(id))
+    const defaultSelectedIds = preserveSelection && previousSelectedIds !== null
+      ? previousSelectedIds
+      : (defaultDetailIds.length ? defaultDetailIds : allIds)
+    const coordinated = this.coordinateReportSelection(defaultSelectedIds, allIds, source.lightingError, {
+      rememberedIds: previousSelectedIds || defaultSelectedIds,
+      preserveAttachments: preserveSelection,
+    })
+    const selectedIds = coordinated.selectedIds
+    const fingerprint = getReportSourceFingerprint(source)
+    const lightingFallbackConfirmed = !!source.lightingError
+      && this._lightingFallbackApprovedFingerprint === fingerprint
+    this._lightingFallbackApprovedFingerprint = lightingFallbackConfirmed ? fingerprint : ''
     this._lightingPlan = source.lighting && buildLightingOverviewSnapshot(source.lighting)
-    this._sourceFingerprint = getReportSourceFingerprint(source)
+    this._sourceFingerprint = fingerprint
     this.reportSignature = ''
     this._reportPages = []
     this.setData({
@@ -274,8 +264,11 @@ Page({
       projectName: source.project.name,
       selectionSections: asSelectionSections(sections, selectedIds),
       selectedItemIds: selectedIds,
-      ...reportAttachments(sections, selectedIds, this._lightingPlan?.snapshot, previousSelectedIds ? this.data : {}),
+      ...reportAttachments(sections, selectedIds, this._lightingPlan?.snapshot, coordinated.previousAttachments),
       ...summarizeSelection(sections, selectedIds),
+      lightingReadError: source.lightingError || '',
+      canUsePartialReport: !!source.lightingError && allIds.length > 0,
+      lightingFallbackConfirmed,
       isLoading: false,
       pageError: '',
       pageStatus: '',
@@ -284,6 +277,50 @@ Page({
 
   retryLoadSource() {
     this.loadSource({ preserveSelection: true })
+  },
+
+  coordinateReportSelection(selectedIds, availableIds, lightingError, options = {}) {
+    const lightingId = `lighting:${this.projectId}`
+    const rememberedIds = options.rememberedIds || selectedIds
+    if (lightingError && rememberedIds.includes(lightingId)) {
+      const previous = this._pendingLightingSelection
+      this._pendingLightingSelection = {
+        id: lightingId,
+        includeLightingDetails: Boolean(previous?.includeLightingDetails || this.data.includeLightingDetails),
+        includeDmxDetails: Boolean(previous?.includeDmxDetails || this.data.includeDmxDetails),
+      }
+    }
+    const pending = this._pendingLightingSelection
+    const selected = new Set(selectedIds)
+    const restorePendingLighting = !lightingError && Boolean(pending) && availableIds.includes(pending.id)
+    if (restorePendingLighting) selected.add(pending.id)
+    const previousAttachments = options.preserveAttachments
+      ? { includeLightingDetails: this.data.includeLightingDetails, includeDmxDetails: this.data.includeDmxDetails }
+      : {}
+    if (restorePendingLighting) {
+      if (pending.includeLightingDetails) previousAttachments.includeLightingDetails = true
+      if (pending.includeDmxDetails) previousAttachments.includeDmxDetails = true
+    }
+    if (!lightingError) this._pendingLightingSelection = null
+    return {
+      selectedIds: availableIds.filter((id) => selected.has(id)),
+      previousAttachments,
+    }
+  },
+
+  confirmLightingFallback() {
+    if (!this.data.lightingReadError || !this.data.canUsePartialReport) return
+    const confirmed = !this.data.lightingFallbackConfirmed
+    this._reportSelectionTouched = true
+    this._lightingFallbackApprovedFingerprint = confirmed ? this._sourceFingerprint : ''
+    if (confirmed) this._pendingLightingSelection = null
+    this.setData({
+      lightingFallbackConfirmed: confirmed,
+      pageStatus: confirmed
+        ? '已确认仅导出当前有效的计算记录，灯位内容不会加入报告。'
+        : '已取消部分导出确认。',
+    })
+    vibrate('light')
   },
 
   backToSelection() {
@@ -299,32 +336,21 @@ Page({
   stopEvent() {},
 
   updateSelection(selectedIds) {
+    this._reportSelectionTouched = true
     this.invalidateReportPdf()
     const selected = new Set(selectedIds)
     const changes = {}
     this.data.selectionSections.forEach((section, index) => {
       const path = `selectionSections[${index}]`
+      const selectedCount = section.items.filter((row) => selected.has(row.id)).length
+      if (section.selectedCount !== selectedCount) changes[`${path}.selectedCount`] = selectedCount
       const updateRow = (row, rowPath) => {
         const checked = selected.has(row.id)
         if (row.checked !== checked) changes[`${rowPath}.checked`] = checked
         if (row.imageError) changes[`${rowPath}.imageError`] = ''
         return checked
       }
-      if (!section.groups) {
-        section.items.forEach((row, i) => updateRow(row, `${path}.items[${i}]`))
-        return
-      }
-      let total = 0
-      section.groups.forEach((group, i) => {
-        const groupPath = `${path}.groups[${i}]`
-        let count = 0
-        group.rows.forEach((row, j) => {
-          if (updateRow(row, `${groupPath}.rows[${j}]`)) count++
-        })
-        if (count !== group.selectedCount) changes[`${groupPath}.selectedCount`] = count
-        total += count
-      })
-      if (total !== section.selectedCount) changes[`${path}.selectedCount`] = total
+      section.items.forEach((row, i) => updateRow(row, `${path}.items[${i}]`))
     })
     this.reportSignature = ''
     this._reportPages = []
@@ -342,6 +368,7 @@ Page({
     const index = event.currentTarget.dataset.index
     const option = this.data.attachmentOptions[index]
     if (!this.reportSource || this.data.mode !== 'select' || !option?.enabled) return
+    this._reportSelectionTouched = true
     this.invalidateReportPdf()
     this.reportSignature = ''
     this._reportPages = []
@@ -352,21 +379,6 @@ Page({
       pageStatus: '',
     })
     vibrate('light')
-  },
-
-  toggleWiringGroup(event) {
-    const id = event.currentTarget.dataset.id
-    const collapsed = { ...this.data.collapsedWiring }
-    if (collapsed[id]) delete collapsed[id]
-    else collapsed[id] = true
-    this.setData({ collapsedWiring: collapsed })
-    vibrate('light')
-  },
-
-  toggleWiringGroupSelection(event) {
-    const wiring = this.data.selectionSections.find((section) => section.key === 'wiring')
-    const group = wiring.groups.find((entry) => entry.id === event.currentTarget.dataset.id)
-    if (group) this.toggleReportItems(group.rows.map((row) => row.id))
   },
 
   toggleReportItem(event) {
@@ -395,11 +407,11 @@ Page({
   },
 
   generateReport() {
-    if (!this.reportSource || this.data.isGenerating || !this.data.hasSelection) return
+    if (!this.reportSource || this.data.isGenerating || !this.data.hasSelection
+      || (this.data.lightingReadError && !this.data.lightingFallbackConfirmed)) return
     if (!this.refreshSourceForGeneration()) return
     const selectedIds = [...this.data.selectedItemIds]
     const options = {
-      includeWiringDetails: this.data.canIncludeWiringDetails && this.data.includeWiringDetails,
       includeLightingDetails: this.data.includeLightingDetails,
       includeDmxDetails: this.data.canIncludeDmxDetails && this.data.includeDmxDetails,
     }
@@ -526,16 +538,24 @@ Page({
 
     const sections = getProjectReportSections(refreshed)
     const availableIds = sections.flatMap((section) => section.items.map((item) => item.id))
-    const available = new Set(availableIds)
-    const selectedIds = this.data.selectedItemIds.filter((id) => available.has(id))
-    const selectionChanged = selectedIds.length !== this.data.selectedItemIds.length
     const fingerprint = getReportSourceFingerprint(refreshed)
+    const lightingFallbackConfirmed = !!refreshed.lightingError
+      && this._lightingFallbackApprovedFingerprint === fingerprint
+    const coordinated = this.coordinateReportSelection(
+      this.data.selectedItemIds,
+      availableIds,
+      refreshed.lightingError && !lightingFallbackConfirmed,
+      { preserveAttachments: true },
+    )
+    const selectedIds = coordinated.selectedIds
+    const selectionChanged = selectedIds.length !== this.data.selectedItemIds.length
     const sourceChanged = fingerprint !== this._sourceFingerprint
     this.reportSource = refreshed
     this._sections = sections
     this._sourceFingerprint = fingerprint
     if (sourceChanged || selectionChanged) {
       this._lightingPlan = refreshed.lighting && buildLightingOverviewSnapshot(refreshed.lighting)
+      this._lightingFallbackApprovedFingerprint = lightingFallbackConfirmed ? fingerprint : ''
       this.invalidateReportPdf()
       this.reportSignature = ''
       this._reportPages = []
@@ -546,8 +566,11 @@ Page({
         projectName: refreshed.project.name,
         selectionSections: asSelectionSections(sections, selectedIds),
         selectedItemIds: selectedIds,
-        ...reportAttachments(sections, selectedIds, this._lightingPlan?.snapshot, this.data),
+        ...reportAttachments(sections, selectedIds, this._lightingPlan?.snapshot, coordinated.previousAttachments),
         ...summarizeSelection(sections, selectedIds),
+        lightingReadError: refreshed.lightingError || '',
+        canUsePartialReport: !!refreshed.lightingError && availableIds.length > 0,
+        lightingFallbackConfirmed,
         pageStatus: selectionChanged
           ? '项目内容有变化，已移除无法找到的内容并刷新候选。请检查选择后重新生成。'
           : '项目内容有变化，候选已刷新。请检查选择后重新生成。',
@@ -782,7 +805,7 @@ Page({
     const queue = []
     const missing = []
     items.forEach((item) => {
-      if (item.type === 'wiring' || item.type === 'lighting') return
+      if (item.type === 'lighting') return
       if (Array.isArray(imagePlan.tasksById[item.id]) && imagePlan.tasksById[item.id].length) {
         imagePlan.tasksById[item.id].forEach((task) => queue.push({ kind: 'task', itemId: item.id, task }))
         return
@@ -1272,22 +1295,21 @@ Page({
   },
 
   cancelReportPdfExport(statusText = 'PDF 生成已取消。', silent = false) {
-    this._pdfRevision = (this._pdfRevision || 0) + 1
     const job = this._activeReportPdfJob
-    if (job) {
-      if (typeof job.cancelPendingExport === 'function') job.cancelPendingExport()
-      this.releaseReportPdfCanvas(job)
-      this._activeReportPdfJob = null
-      job.tempPaths.forEach((path) => this.cleanupReportPdfFile(path))
-      if (job.outputWriteStarted) this.cleanupReportPdfFile(job.outputPath)
-    }
+    if (!job) return false
+    this._pdfRevision = (this._pdfRevision || 0) + 1
+    if (typeof job.cancelPendingExport === 'function') job.cancelPendingExport()
+    this.releaseReportPdfCanvas(job)
+    this._activeReportPdfJob = null
+    job.tempPaths.forEach((path) => this.cleanupReportPdfFile(path))
+    if (job.outputWriteStarted) this.cleanupReportPdfFile(job.outputPath)
     if (!silent && !this._unloaded) {
       this.setData({
         isExportingPdf: false,
         pdfStatusText: statusText,
       })
     }
-    return Boolean(job)
+    return true
   },
 
   invalidateReportPdf() {

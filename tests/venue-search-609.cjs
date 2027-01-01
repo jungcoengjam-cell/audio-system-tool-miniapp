@@ -6,7 +6,7 @@ const path = require('node:path')
 const expandIncludes = require('./helpers/expand-wxml.cjs')
 const { projectChoice } = require('../pages/common/project-save')
 const projects = [
-  { id: '1', name: '演出', venueName: '南区会展中心东侧主楼 Hall-B 二层', wiringSchedule: { lines: [1] }, notes: '不参与' },
+  { id: '1', name: '演出', venueName: '南区会展中心东侧主楼 Hall-B 二层', notes: '不参与' },
   { id: '2', name: 'Hall-A', venueName: '北馆' },
   { id: '3', name: '旧项目' },
 ]

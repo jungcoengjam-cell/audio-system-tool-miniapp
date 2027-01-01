@@ -67,7 +67,7 @@ function run(name, body, results) {
 
 const results = []
 
-run('project deletion persists recovery first and restores project, record links, and wiring snapshot', () => {
+run('project deletion and restore preserve project fields and record links without retired wiring', () => {
   const withWiring = { ...project, wiringSchedule: { version: 1, revision: 1, nextNumber: 2, devices: [], lines: [] } }
   const fixture = setup({ projects: [withWiring] })
   assert.equal(fixture.api.deleteProject(project.id), true)
@@ -80,7 +80,7 @@ run('project deletion persists recovery first and restores project, record links
   const entry = reloaded.getRecoveryEntries().find((item) => item.kind === 'project' && item.targetId === project.id)
   assert.ok(entry)
   assert.equal(reloaded.restoreRecoveryEntry(entry.id), true)
-  assert.deepEqual(reloaded.getProjects().find((item) => item.id === project.id).wiringSchedule, withWiring.wiringSchedule)
+  assert.equal(Object.prototype.hasOwnProperty.call(reloaded.getProjects().find((item) => item.id === project.id), 'wiringSchedule'), false)
   assert.equal(reloaded.getProjectRecords(project.id)[0].id, record.id)
 }, results)
 
@@ -338,39 +338,39 @@ run('recovery page asks before permanently deleting and describes the copy scope
 }, results)
 
 run('favorite load preflight blocks unsupported models without changing preferences or navigation', () => {
-  const fixture = setup()
-  let detail
-  global.Page = (definition) => { detail = definition }
-  const favoriteDetailPath = require.resolve('../../pages/projects/favorite-detail')
-  delete require.cache[favoriteDetailPath]
-  const favoriteDetail = require(favoriteDetailPath)
+  const favoriteLoadPath = require.resolve('../../pages/projects/favorite-load-check')
+  const { checkFavoriteLoad } = require(favoriteLoadPath)
   const invalid = {
-    id: 'favorite-unknown-model', module: 'limiter', title: 'legacy',
+    ...favorite, id: 'favorite-unknown-model', module: 'limiter', title: 'legacy',
     preferences: { ...record.preferences, amplifierModel: 'QA 功放2x2', speakerModel: 'KF-D12F' },
     resultText: '保留的历史结果',
   }
-  assert.equal(favoriteDetail.checkFavoriteLoad(invalid).canLoad, false)
+  const fixture = setup({ favorites: [invalid] })
+  let projectsPage
+  global.Page = (definition) => { projectsPage = definition }
+  const projectsPath = require.resolve('../../pages/projects/projects')
+  delete require.cache[projectsPath]
+  require(projectsPath)
+  const page = { ...projectsPage, data: { ...projectsPage.data }, setData(changes) { Object.assign(this.data, changes) } }
+  page.refresh({ forceRefresh: true })
+  assert.equal(checkFavoriteLoad(invalid).canLoad, false)
   let navigated = false
   global.wx.navigateTo = () => { navigated = true }
   const before = clone(Object.fromEntries(fixture.storage))
-  const page = {
-    data: { favorite: { ...invalid, canLoad: false } },
-    setData(changes) { Object.assign(this.data, changes) },
-  }
-  detail.openWorkingCopy.call(page)
+  page.openFavorite({ currentTarget: { dataset: { id: invalid.id } } })
   assert.equal(navigated, false)
-  assert.equal(page.data.favorite.canLoad, false)
-  assert.match(page.data.favorite.loadReason, /不可用/)
+  assert.equal(page.data.favoriteHistory.id, invalid.id)
+  assert.match(page.data.favoriteHistory.reason, /不可用/)
   assert.deepEqual(clone(Object.fromEntries(fixture.storage)), before)
-  assert.equal(favoriteDetail.checkFavoriteLoad({
+  assert.equal(checkFavoriteLoad({
     ...invalid, preferences: { amplifierModel: 'KT-P21000', speakerModel: 'KF-D12F' },
   }).canLoad, true)
-  assert.equal(favoriteDetail.checkFavoriteLoad({
+  assert.equal(checkFavoriteLoad({
     id: 'favorite-camera-manual', module: 'camera',
     preferences: { sourceMode: 'manual', cameraModel: 'QA camera', viewIndex: 0 },
     resultText: '完整历史结果',
   }).canLoad, false, 'camera favorites must not map manual settings onto the current library-only editor')
-  assert.equal(favoriteDetail.checkFavoriteLoad({
+  assert.equal(checkFavoriteLoad({
     id: 'favorite-wiring-valid', module: 'audioWiring',
     preferences: {
       version: 1, outputId: 'xlrBalanced', inputId: 'xlrBalanced',
@@ -378,18 +378,18 @@ run('favorite load preflight blocks unsupported models without changing preferen
     },
     resultText: '已保存的接线结果',
   }).canLoad, true)
-  assert.equal(favoriteDetail.checkFavoriteLoad({
+  assert.equal(checkFavoriteLoad({
     id: 'favorite-wiring-legacy', module: 'audioWiring',
     preferences: { version: 0, outputId: 'unknown', inputId: 'xlrBalanced' },
     resultText: '旧接线结果',
   }).canLoad, false)
-  assert.equal(favoriteDetail.checkFavoriteLoad({
+  assert.equal(checkFavoriteLoad({
     id: 'favorite-wiring-invalid-controls', module: 'audioWiring',
     preferences: { version: 1, outputId: 'xlrBalanced', inputId: 'xlrBalanced' },
     resultText: '接线结果',
   }).canLoad, false, 'wiring work copies must reject malformed controls instead of falling back to defaults')
   assert.doesNotMatch(
-    require('node:fs').readFileSync(favoriteDetailPath, 'utf8'),
+    require('node:fs').readFileSync(favoriteLoadPath, 'utf8'),
     /require\(['"]\.\.\/audio-wiring\/wiring-model['"]\)/,
     'main-package favorite detail must not load audio-wiring subpackage code',
   )
@@ -402,25 +402,28 @@ run('favorite detail hides camera source rows in display while retaining saved r
   const current = { ...history, id: 'camera-current', resultText: '新说明\n计算过程：新数据\n资料来源：当前资料' }
   const other = { ...favorite, id: 'other-module', resultText: '非相机说明\r\n资料来源：保留\r\n计算过程：原样' }
   const fixture = setup({ favorites: [history, current, other] })
-  let detail
-  const previousPage = global.Page
-  const detailPath = require.resolve('../../pages/projects/favorite-detail')
-  global.Page = (definition) => { detail = definition }
-  delete require.cache[detailPath]
-  require(detailPath)
-  if (previousPage === undefined) delete global.Page
-  else global.Page = previousPage
-  const page = { ...detail, data: { ...detail.data }, setData(changes) { Object.assign(this.data, changes) } }
+  let projectsPage
+  const projectsPath = require.resolve('../../pages/projects/projects')
+  global.Page = (definition) => { projectsPage = definition }
+  delete require.cache[projectsPath]
+  require(projectsPath)
+  const page = { ...projectsPage, data: { ...projectsPage.data }, setData(changes) { Object.assign(this.data, changes) } }
+  page.refresh({ forceRefresh: true })
+  let navigated = false
+  global.wx.navigateTo = () => { navigated = true }
+  const open = (id) => page.openFavorite({ currentTarget: { dataset: { id } } })
   for (const [saved, display] of [[history, '历史说明\r\n\r\n\r\n计算过程：旧数据'], [current, '新说明\n计算过程：新数据']]) {
-    page.favoriteId = saved.id
-    assert.equal(page.refresh({ forceRefresh: true }), true)
-    assert.equal(page.data.favorite.resultDisplayText, display)
-    assert.equal(page.data.favorite.resultText, saved.resultText, '展示过滤不得改写已保存的结果')
+    assert.equal(open(saved.id), false)
+    assert.equal(page.data.favoriteHistory.resultText, display)
+    assert(page.data.favoriteHistory.reason)
+    assert.equal(fixture.storage.get(favoriteKey).find((item) => item.id === saved.id).resultText, saved.resultText,
+      '展示过滤不得改写已保存的结果')
   }
-  page.favoriteId = other.id
-  assert.equal(page.refresh({ forceRefresh: true }), true)
-  assert.equal(page.data.favorite.resultText, other.resultText)
-  assert.equal(Object.hasOwn(page.data.favorite, 'resultDisplayText'), false)
+  assert.equal(open(other.id), false)
+  assert.equal(page.data.favoriteHistory.resultText, other.resultText, '非相机结果不过滤资料来源')
+  assert.equal(open(other.id), false)
+  assert.equal(page.data.favoriteHistory, null, '再次点按收起历史结果')
+  assert.equal(navigated, false)
   assert.deepEqual(fixture.storage.get(favoriteKey), [history, current, other])
 }, results)
 

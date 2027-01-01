@@ -156,11 +156,12 @@ function calculateReadyState(state) {
   if (!validIndex(state.sensitivities, state.sensitivityIndex)) missing.push(['settings', '输入灵敏度'])
 
   if (missing.length) {
-    const labels = GROUPS.map(({ key, label }) => {
+    const missingGroups = GROUPS.map(({ key, label }) => {
       const fields = missing.filter(([group]) => group === key).map(([, name]) => name)
-      return fields.length ? `${label}（${fields.join('、')}）` : ''
-    }).filter(Boolean)
-    return { result: null, calculationState: INPUT_FIELDS.some((field) => inputValue(state, field) != null) ? 'incomplete' : 'empty', missingMessage: labels.length ? `还需选择：${labels.join('；')}` : '' }
+      return { key, label, fields: fields.join('、') }
+    }).filter((group) => group.fields)
+    const labels = missingGroups.map(({ label, fields }) => `${label}（${fields}）`)
+    return { result: null, calculationState: INPUT_FIELDS.some((field) => inputValue(state, field) != null) ? 'incomplete' : 'empty', missingMessage: labels.length ? `还需选择：${labels.join('；')}` : '', missingGroups }
   }
 
   const count = state.counts[state.countIndex]
@@ -212,6 +213,7 @@ function resultView(state) {
     result,
     calculationState: calculated.calculationState,
     missingMessage: calculated.missingMessage,
+    missingGroups: calculated.missingGroups || [],
     hasValidResult: valid,
     currentFavorite: valid ? state.currentFavorite : false,
     thresholdText: valid ? String(result.thresholdDbfs) : '—',
@@ -307,7 +309,7 @@ Page({
     selectorCategoryIndex: 0, selectorCategories: [], selectorItems: [], selectorTotalCount: 0,
     activeGroup: 'device', groupTabs: groupsWithReminders(),
     reminderActive: false, reminderGroups: [], reminderSeconds: 0, reminderText: '',
-    calculationState: 'empty', missingMessage: '', outputStatus: '等待输入', outputHint: '',
+    calculationState: 'empty', missingMessage: '', missingGroups: [], outputStatus: '等待输入', outputHint: '',
     thresholdText: '—', impedanceText: '— Ω', powerText: '— W', voltageText: '— V', dbuText: '— dBu',
     attackText: '— ms', releaseText: '— ms', highPassText: '未选择', timingReady: false,
     result: null, hasValidResult: false, canReset: false, currentFavorite: false,
@@ -1271,7 +1273,7 @@ Page({
     const reminderGroups = GROUPS.filter((item) => item.key !== group).map((item) => item.key)
     this.setData({
       reminderActive: true, reminderGroups, reminderSeconds: initialSeconds,
-      reminderText: `${labels[group]}已更改，请留意另外两组 · 倒计时结束后收起提醒，沿用当前值`,
+      reminderText: `${labels[group]}已更改，沿用${reminderGroups.map((key) => labels[key]).join('、')}现值`,
       groupTabs: groupsWithReminders(reminderGroups),
     })
   },

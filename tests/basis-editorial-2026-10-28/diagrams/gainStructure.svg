@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1344" viewBox="0 0 750 560" role="img" aria-labelledby="title desc">
-  <title id="title">DSP 目标与功放满功率输入级对齐</title>
-  <desc id="desc">DSP 目标 dBFS 经本项目设备实测标定换算为 dBu，再与功放满功率输入级的 dBu 比较得到总衰减对齐差值。</desc>
+  <title id="title">DSP 与功放输入电平对齐</title>
+  <desc id="desc">DSP 输出经本项目设备实测标定对应 dBu，再与功放满功率输入 dBu 对齐；两条参考线的位置仅为差值示意，不代表固定数值或正负方向。</desc>
   <defs>
-    <marker id="arrow" markerWidth="11" markerHeight="11" refX="5" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#2867c7"/></marker>
+    <marker id="signal" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#2867c7"/></marker>
     <style>
       text{font-family:Arial,"Microsoft YaHei","PingFang SC",sans-serif}
       .ink{fill:#17314b}.sub{fill:#536b82}.blue{fill:#2867c7}.green{fill:#16775f}.orange{fill:#c66a15}
@@ -11,30 +11,36 @@
   </defs>
   <rect width="750" height="560" fill="#f7f9fb"/>
 
-  <!-- DSP target passes through the equipment-specific calibration -->
-  <text x="113" y="62" text-anchor="middle" class="ink" font-size="30" font-weight="700">DSP 目标</text>
-  <rect x="43" y="83" width="140" height="66" fill="#eaf1fc" stroke="#2867c7" stroke-width="2.5"/>
-  <text x="113" y="126" text-anchor="middle" class="blue" font-size="32" font-weight="700">dBFS</text>
-  <line x1="184" y1="116" x2="265" y2="116" stroke="#2867c7" stroke-width="3" marker-end="url(#arrow)"/>
-  <ellipse cx="375" cy="116" rx="110" ry="68" fill="#fff" stroke="#16775f" stroke-width="3"/>
-  <text x="375" y="107" text-anchor="middle" class="green" font-size="27" font-weight="700">本设备标定</text>
-  <text x="375" y="150" text-anchor="middle" class="green" font-size="30" font-weight="700">+18.4 dBu</text>
-  <line x1="485" y1="116" x2="537" y2="116" stroke="#2867c7" stroke-width="3" marker-end="url(#arrow)"/>
-  <rect x="551" y="83" width="156" height="66" fill="#eaf1fc" stroke="#2867c7" stroke-width="2.5"/>
-  <text x="629" y="109" text-anchor="middle" class="blue" font-size="27" font-weight="700">DSP 目标</text>
-  <text x="629" y="137" text-anchor="middle" class="blue" font-size="27" font-weight="700">dBu</text>
+  <text x="375" y="48" text-anchor="middle" class="ink" font-size="32" font-weight="700">DSP 与功放输入电平对齐</text>
+  <rect x="46" y="82" width="154" height="108" rx="9" fill="#eaf0f6" stroke="#17314b" stroke-width="3"/>
+  <rect x="61" y="99" width="64" height="43" rx="4" fill="#fff" stroke="#8fa2b5" stroke-width="2"/>
+  <path d="M70 129l10-13 9 7 13-15 14 13" fill="none" stroke="#2867c7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="76" cy="163" r="5" fill="#16775f"/><circle cx="93" cy="163" r="5" fill="#9db0c2"/><circle cx="110" cy="163" r="5" fill="#9db0c2"/>
+  <text x="158" y="155" text-anchor="middle" class="ink" font-size="28" font-weight="700">DSP</text>
+  <rect x="550" y="82" width="154" height="108" rx="9" fill="#eaf0f6" stroke="#17314b" stroke-width="3"/>
+  <path d="M568 108h118M568 159h118" stroke="#8fa2b5" stroke-width="2"/>
+  <rect x="568" y="119" width="74" height="27" rx="3" fill="#fff" stroke="#8fa2b5" stroke-width="2"/>
+  <path d="M576 132h42" stroke="#2867c7" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="665" cy="132" r="9" fill="#fff" stroke="#17314b" stroke-width="2.5"/>
+  <circle cx="665" cy="132" r="2.5" fill="#2867c7"/>
+  <text x="627" y="180" text-anchor="middle" class="ink" font-size="28" font-weight="700">功放</text>
+  <line x1="206" y1="136" x2="542" y2="136" stroke="#2867c7" stroke-width="4" marker-end="url(#signal)"/>
+  <text x="375" y="218" text-anchor="middle" class="green" font-size="28" font-weight="700">本机实测标定</text>
+  <text x="375" y="256" text-anchor="middle" class="ink" font-size="32" font-weight="700">0 dBFS ↔ +18.4 dBu</text>
 
-  <!-- The two values enter the same-unit subtraction without assigning either a fixed level -->
-  <line x1="45" y1="188" x2="705" y2="188" class="hair"/>
-  <text x="375" y="232" text-anchor="middle" class="sub" font-size="28" font-weight="700">同单位读数后比较</text>
-  <path d="M64 267H308L344 303" fill="none" stroke="#2867c7" stroke-width="3" marker-end="url(#arrow)"/>
-  <path d="M686 267H442L406 303" fill="none" stroke="#d77719" stroke-width="3" marker-end="url(#arrow)"/>
-  <text x="74" y="262" class="blue" font-size="26" font-weight="700">DSP 目标 dBu</text>
-  <text x="676" y="262" text-anchor="end" class="orange" font-size="26" font-weight="700">功放满功率输入 dBu</text>
-  <path d="M375 287L393 305L375 323L357 305Z" fill="#fff" stroke="#16775f" stroke-width="3"/>
-  <text x="375" y="315" text-anchor="middle" class="green" font-size="23" font-weight="700">−</text>
-  <line x1="375" y1="325" x2="375" y2="354" stroke="#16775f" stroke-width="3" marker-end="url(#arrow)"/>
-  <text x="375" y="390" text-anchor="middle" class="green" font-size="28" font-weight="700">系统对齐差值 · 总衰减核对位置</text>
-  <text x="375" y="455" text-anchor="middle" class="blue" font-size="34" font-weight="700">dBu = dBFS + 18.4</text>
-  <text x="375" y="520" text-anchor="middle" class="ink" font-size="30" font-weight="700">Δ = DSP目标 dBu − 功放满功率输入 dBu</text>
+  <line x1="45" y1="278" x2="705" y2="278" class="hair"/>
+  <text x="82" y="319" class="blue" font-size="29" font-weight="700">DSP 目标 dBu</text>
+  <line x1="82" y1="341" x2="668" y2="341" stroke="#2867c7" stroke-width="4" stroke-linecap="round"/>
+  <path d="M514 329v24" stroke="#2867c7" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="514" cy="341" r="7" fill="#f7f9fb" stroke="#2867c7" stroke-width="3"/>
+
+  <text x="82" y="402" class="orange" font-size="29" font-weight="700">功放满功率输入 dBu</text>
+  <line x1="82" y1="424" x2="668" y2="424" stroke="#c66a15" stroke-width="4" stroke-linecap="round"/>
+  <path d="M364 412v24" stroke="#c66a15" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="364" cy="424" r="7" fill="#f7f9fb" stroke="#c66a15" stroke-width="3"/>
+
+  <path d="M514 350v102m-8 0h16M364 433v19m-8 0h16" fill="none" stroke="#16775f" stroke-width="2.5" stroke-dasharray="6 7" stroke-linecap="round"/>
+  <path d="M364 452v12m150-12v12M364 452h150" fill="none" stroke="#16775f" stroke-width="3" stroke-linecap="round"/>
+  <text x="439" y="500" text-anchor="middle" class="green" font-size="29" font-weight="700">对齐差值 · 示意</text>
+  <text x="375" y="540" text-anchor="middle" class="sub" font-size="24" font-weight="600">实际差值由两端电平决定</text>
 </svg>

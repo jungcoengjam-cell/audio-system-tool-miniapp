@@ -108,29 +108,6 @@ function route(name) {
     },
   })
 
-  if (name === 'project-wiring') return common({
-    reportPreviewVisible: true, reportImages: [
-      { path: 'wxfile://wiring-preview-1.png', title: '第 1 页' },
-      { path: 'wxfile://wiring-preview-2.png', title: '第 2 页' },
-    ], reportImagePath: 'wxfile://wiring-preview-1.png', reportPageIndex: 0,
-    reportSaveRunning: false, reportSaveInFlight: false, reportSaveMessage: '',
-    editorVisible: false, batchVisible: false, project: { id: 'project-1', name: '回归 fixture' },
-  }, {
-    module: 'pages/project-wiring/index.js', visible: 'reportPreviewVisible', path: 'reportImagePath',
-    signature: '_reportSignature', array: 'reportImages', input: ['workspaceTab'],
-    preview: 'previewReportImage', share: 'shareReportImage', urls: [
-      'wxfile://wiring-preview-1.png', 'wxfile://wiring-preview-2.png',
-    ], state: { _hidden: false, _destroyed: false, _skipNextShowRefresh: true,
-      _reportSignature: 'project-wiring-signature', projectId: 'project-1', _reportRevision: 1,
-      _reportPending: false, _reportSaveJob: null, _reportSaveInFlight: null },
-    stubs: {
-      traceWorkspaceInteraction() {}, closeWorkspaceSwipeRow() {}, cancelWorkspaceSwipeGesture() {},
-      nextWorkspaceTransitionRevision() {}, clearWorkspaceRetiringRow() {}, cancelWorkspaceOverlayTimers() {},
-      invalidateWorkspaceEditorDelete() {}, clearFormKeyboardViewport() {}, updateFormViewportBaseline() {},
-      updateWorkspaceNavigation() {}, syncUnloadWarning() {},
-    },
-  })
-
   if (name === 'dmx-layout') return common({
     previewVisible: true, previewClosing: false, isGeneratingImage: false,
     layoutImagePath: 'wxfile://layout-preview-1.png',
@@ -462,8 +439,7 @@ function verifyLocalImageAccessCallbacks() {
 }
 
 async function verifyAllShareEntrances() {
-  const names = ['cable', 'camera', 'gain', 'dmx-address', 'led', 'project-wiring',
-    'dmx-layout', 'limiter', 'spl', 'audio-wiring']
+  const names = ['cable', 'camera', 'gain', 'dmx-address', 'led', 'dmx-layout', 'limiter', 'spl', 'audio-wiring']
   const nativeReturns = { camera: undefined, gain: undefined, 'dmx-address': undefined }
   for (const name of names) {
     const native = route(name)
@@ -507,7 +483,7 @@ async function verifyAllShareEntrances() {
 async function verifyRouteLateFailures() {
   const expectations = {
     cable: false, camera: false, gain: false, 'dmx-address': false, led: false,
-    'project-wiring': false, 'dmx-layout': false, limiter: false, spl: false,
+    'dmx-layout': false, limiter: false, spl: false,
   }
   for (const [name, expectedVisible] of Object.entries(expectations)) {
     const testRoute = route(name)
@@ -537,7 +513,7 @@ async function run() {
   verifyLocalImageAccessCallbacks()
   const routes = []
   routes.push(await verifyRouteReturn('cable', 'immediate'))
-  for (const name of ['camera', 'gain', 'dmx-address', 'led', 'project-wiring', 'dmx-layout', 'limiter', 'spl', 'audio-wiring']) {
+  for (const name of ['camera', 'gain', 'dmx-address', 'led', 'dmx-layout', 'limiter', 'spl', 'audio-wiring']) {
     routes.push(await verifyRouteReturn(name, 'delayed'))
   }
   await verifyCableFailureAndFallback()
@@ -547,7 +523,7 @@ async function run() {
   await verifyHelperTimeout()
   await verifyAllShareEntrances()
   await verifyRouteLateFailures()
-  console.log(`Report image preview lifecycle regression passed (${routes.length} report routes, native/fallback sharing, delayed return, page-specific failure, ordinary hide, and close paths).`)
+  console.log(`Report image preview lifecycle regression passed (${routes.length} remaining report routes, native/fallback sharing, delayed return, page-specific failure, ordinary hide, and close paths).`)
 }
 
 run().catch((error) => {

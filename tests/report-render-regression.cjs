@@ -168,4 +168,48 @@ for (const unitKey of Object.keys(LED_UNIT_SPECS)) {
   ))), `${unitKey} values must render at their measured font size`)
 }
 
-console.log('LED report grid and three single-line equal-size parameter layouts passed')
+for (const sample of [
+  { width: 40, height: 24, columns: 124, rows: 146, step: 1 },
+  { width: 100, height: 70, columns: 312, rows: 369, step: 2 },
+]) {
+  const result = calculateLedScreenPlan({
+    wallWidthMeters: sample.width, wallHeightMeters: sample.height,
+    topReserveMeters: 0.2, bottomReserveMeters: 0.2, frameWidthMeters: 0.05,
+    viewingDistanceMeters: 3, aspectRatioKey: '16:9', unitKey: 'module', pixelPitch: 'recommended',
+  })
+  assert.equal(result.error, undefined)
+  assert.deepEqual([result.columns, result.rows], [sample.columns, sample.rows])
+  const payload = buildLedScreenReportPayload({
+    wallWidthText: String(sample.width), wallHeightText: String(sample.height),
+    viewingDistanceText: '3', result,
+  })
+  for (const [theme, palette] of [
+    ['light', ['#e8e8ed', '#c7c7cc', '#4f46e5']],
+    ['dark', ['#2c2c2e', '#626268', '#5856d6']],
+  ]) {
+    const rectStart = fillRects.length
+    const segmentStart = segments.length
+    const textStart = textDraws.length
+    const layout = buildLedScreenReportLayout(context, payload)
+    const diagram = layout.sections.find(({ type }) => type === 'diagram')
+    assert.equal(diagram.gridNote, sample.step > 1 ? '网格已简化 · 312 列 × 369 行' : '')
+    drawLedScreenReport(context, payload, layout, theme)
+    const rects = fillRects.slice(rectStart)
+    const screen = rects.find(({ fillStyle: color }) => color === palette[2]).rect
+    const [x, y, width, height] = screen
+    const lines = segments.slice(segmentStart)
+    const vertical = lines.filter(({ from, to }) => close(from[0], to[0]) && close(from[1], y)
+      && close(to[1], y + height) && from[0] > x && from[0] < x + width)
+    const horizontal = lines.filter(({ from, to }) => close(from[1], to[1]) && close(from[0], x)
+      && close(to[0], x + width) && from[1] > y && from[1] < y + height)
+    assert.equal(vertical.length, Math.floor((sample.columns - 1) / sample.step))
+    assert.equal(horizontal.length, Math.floor((sample.rows - 1) / sample.step))
+    vertical.forEach(({ from }, index) => assert(close(from[0], x + (index + 1) * sample.step / sample.columns * width)))
+    horizontal.forEach(({ from }, index) => assert(close(from[1], y + (index + 1) * sample.step / sample.rows * height)))
+    assert.deepEqual(rects.slice(-3).map(({ fillStyle: color }) => color), palette,
+      `${theme} legend must match the wall, frame and screen fills`)
+    assert.equal(textDraws.slice(textStart).some(({ text }) => text.includes('网格已简化')), sample.step > 1)
+  }
+}
+
+console.log('LED report grid, palettes, dense-grid notes and parameter layouts passed')

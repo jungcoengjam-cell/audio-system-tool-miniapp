@@ -28,6 +28,7 @@ const {
   REPORT_CANVAS_ID,
   REPORT_HEIGHT,
   REPORT_WIDTH,
+  LED_GRID_LIMIT,
   buildLedScreenReportLayout,
   buildLedScreenReportPayload,
   drawLedScreenReport,
@@ -292,8 +293,11 @@ function decorateResult(result, state) {
       : result.statusKey === 'surplus'
         ? `${result.viewingDistanceMeters} m 超过舒适距离参考上限 ${result.comfortableMaximumMeters} m，当前点间距清晰度有余。`
         : ''
+  const gridColumnStep = Math.max(1, Math.ceil(result.columns / LED_GRID_LIMIT))
+  const gridRowStep = Math.max(1, Math.ceil(result.rows / LED_GRID_LIMIT))
   return {
     ...result,
+    gridSimplified: gridColumnStep > 1 || gridRowStep > 1,
     layoutText: `横向${unitTypeLabel} ${result.columns} × 纵向${unitTypeLabel} ${result.rows}，总共 ${result.totalUnits} 块`,
     ratioFallback,
     ratioDeviationPercent,
@@ -324,7 +328,7 @@ function decorateResult(result, state) {
       `top:${screenTop.toFixed(3)}%`,
       `width:${screenWidth.toFixed(3)}%`,
       `height:${screenHeight.toFixed(3)}%`,
-      `background-size:${(100 / result.columns).toFixed(3)}% ${(100 / result.rows).toFixed(3)}%`,
+      `background-size:${(100 * gridColumnStep / result.columns).toFixed(6)}% ${(100 * gridRowStep / result.rows).toFixed(6)}%`,
     ].join(';'),
   }
 }

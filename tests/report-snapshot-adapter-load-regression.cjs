@@ -57,10 +57,16 @@ const limiterItem = {
     resultText: '结果性质：理论估算\n输出阈值：-2 dB',
   },
 }
-const wiringItem = {
-  id: 'wiring:bridge-still-available',
-  type: 'wiring',
-  line: { id: 'line:bridge-still-available' },
+const audioWiringItem = {
+  id: 'record:audio-wiring-bridge',
+  type: 'calculation',
+  record: {
+    module: 'audioWiring',
+    preferences: {
+      version: 1, outputId: 'output-1', inputId: 'input-1',
+      manualSelected: { output: false, input: false }, selections: {},
+    },
+  },
 }
 const measureContext = {
   font: '',
@@ -82,7 +88,7 @@ Module._load = function (request, parent, isMain) {
 }
 let failedPlan
 try {
-  failedPlan = prepareReportImagePlan([limiterItem, wiringItem], '隔离检查', measureContext)
+  failedPlan = prepareReportImagePlan([limiterItem, audioWiringItem], '隔离检查', measureContext)
 } finally {
   Module._load = load
 }
@@ -90,12 +96,12 @@ try {
 assert.equal(interceptedLoads, 1, 'the limiter renderer loads only when its branch is planned')
 assert.equal(failedPlan.errors[limiterItem.id], 'fixture: limiter renderer failed to load',
   'the existing report page boundary reports only the item whose renderer failed')
-assert.equal(failedPlan.errors[wiringItem.id], undefined,
-  'valid project wiring is accepted as inline report content alongside an unrelated renderer failure')
-assert.equal(failedPlan.tasksById[wiringItem.id], undefined,
-  'inline project wiring does not create a duplicate appendix image task')
-assert.equal(failedPlan.bridges.audioWiring.length, 0,
-  'inline project wiring does not enqueue a bridge route')
+assert.equal(failedPlan.errors[audioWiringItem.id], undefined,
+  'the independent audio wiring bridge survives an unrelated renderer failure')
+assert.equal(failedPlan.tasksById[audioWiringItem.id], undefined,
+  'audio wiring stays on its existing report bridge instead of becoming a local task')
+assert.equal(failedPlan.bridges.audioWiring.length, 1)
+assert.equal(failedPlan.bridges.audioWiring[0].id, audioWiringItem.id)
 assert.equal(Object.keys(failedPlan.tasksById).length, 0)
 
 const firstPlan = adapter.buildReportImageTasks(limiterItem, '隔离检查', measureContext)
@@ -137,4 +143,4 @@ for (const name of ['spl', 'cable']) {
   }
 }
 
-console.log('Report snapshot adapter lazy-load regression passed: adapter-only import, branch failure isolation, and cached renderer reuse.')
+console.log('Report snapshot adapter lazy-load regression passed: adapter-only import, branch failure isolation, audio wiring bridge, and cached renderer reuse.')

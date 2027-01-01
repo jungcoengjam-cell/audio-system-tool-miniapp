@@ -25,8 +25,12 @@ function checkToolGridAndProjectButtons() {
   const projectsCss = read('pages/projects/projects.wxss')
   assert.doesNotMatch(projectsWxml, /size="mini"/)
   assert.doesNotMatch(projectsWxml, /project-current-badge|当前项目/)
-  assert.match(projectsCss, /\.project-header \.project-header-actions button\.project-recovery-button[^}]*height:44px;min-height:44px;max-height:44px/)
-  assert.match(projectsCss, /\.project-header \.project-header-actions button\.project-recovery-button[^}]*padding:0 14px;[^}]*align-items:center;justify-content:center;[^}]*line-height:44px/)
+  assert.match(projectsCss, /\.project-tabs \.project-tab\{[^}]*min-width:44px;[^}]*min-height:44px;[^}]*flex:none/)
+  assert.match(projectsCss, /\.project-tabs \.project-tab-active\{[^}]*font-size:28px;[^}]*font-weight:700/)
+  const projectHeaderButtonDeclarations = projectsCss.match(/\.project-header-actions\s+\.project-recovery-button\s*,\s*\.project-header-actions\s+\.project-create-button\{([^}]*)\}/)?.[1].replace(/\s+/g, '').split(';')
+  assert(projectHeaderButtonDeclarations && ['width:44px', 'height:44px', 'min-width:44px', 'min-height:44px', 'margin:0']
+    .every((declaration) => projectHeaderButtonDeclarations.includes(declaration)))
+  assert.match(projectsCss, /\.project-add-icon\{[^}]*width:30px;height:30px/)
 }
 
 function checkProjectDetailsHeader() {

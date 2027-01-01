@@ -13,19 +13,16 @@ global.wx = {
 }
 
 const recordsPath = require.resolve('../utils/records')
-const projectWiringPath = require.resolve('../utils/project-wiring')
 const workspacePath = require.resolve('../pages/common/lighting-workspace')
 const dmxAddressPath = require.resolve('../utils/dmx-address')
 const stageLightingPath = require.resolve('../data/stage-lighting')
 const projectsPagePath = require.resolve('../pages/projects/projects')
-;[projectsPagePath, workspacePath, recordsPath, projectWiringPath, dmxAddressPath, stageLightingPath]
+;[projectsPagePath, workspacePath, recordsPath, dmxAddressPath, stageLightingPath]
   .forEach((file) => delete require.cache[file])
 
 let projectsPageDefinition
 global.Page = (definition) => { projectsPageDefinition = definition }
 require(projectsPagePath)
-assert.equal(require.cache[projectWiringPath], undefined,
-  'the projects page cold load must not eagerly load the wiring model')
 assert.equal(require.cache[dmxAddressPath], undefined,
   'the projects page cold load must not eagerly load the DMX calculator')
 assert.equal(require.cache[stageLightingPath], undefined,
@@ -42,8 +39,6 @@ const page = {
 page.onShow()
 assert.equal(page.data.workspaceError, '')
 assert.equal(page.data.lightingWarning, '')
-assert.equal(require.cache[projectWiringPath], undefined,
-  'an empty-storage projects onShow must not load the project wiring model')
 assert.equal(require.cache[dmxAddressPath], undefined,
   'initializing an empty lighting workspace must not load the DMX calculator')
 assert.equal(require.cache[stageLightingPath], undefined,
@@ -52,13 +47,6 @@ assert.equal(require.cache[stageLightingPath], undefined,
 const records = require(recordsPath)
 const project = records.createProject('懒加载检查项目')
 assert(project, 'the records API must still create a project')
-assert.equal(require.cache[projectWiringPath], undefined,
-  'ordinary project creation must not load the wiring model')
-const emptyWiring = records.getProjectWiring(project.id)
-assert.equal(emptyWiring.ok, true, emptyWiring.error)
-assert.deepEqual(emptyWiring.schedule, { version: 1, revision: 0, nextNumber: 1, lines: [] })
-assert.ok(require.cache[projectWiringPath], 'the first wiring read must load the existing model')
-
 const workspace = require(workspacePath)
 const emptyCalculation = workspace.calculateScheme(workspace.createLightingScheme())
 assert.equal(emptyCalculation.ok, true)
@@ -88,4 +76,4 @@ assert.equal(populatedCalculation.result.totalFixtures, 2)
 assert.ok(require.cache[dmxAddressPath], 'a populated calculation must load the DMX calculator')
 assert.ok(require.cache[stageLightingPath], 'a populated calculation must load the lighting catalog')
 
-console.log('Lighting workspace lazy-load regression passed: project cold load, empty onShow/calculation, and first wiring/fixture use.')
+console.log('Lighting workspace lazy-load regression passed: project cold load, empty onShow/calculation, and first fixture use.')

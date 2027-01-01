@@ -3,10 +3,13 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { createDelayedEnvironment } = require('./p2-safety-remediation/minimal/delayed-environment.cjs')
-const { createProject, addRecordToProject, saveProjectWiring } = require('../utils/records')
+const { createProject, addRecordToProject } = require('../utils/records')
 const { getProjectReportSections, loadProjectReportSource } = require('../pages/records/report-model')
 const { buildReportImageTasks } = require('../pages/records/report-snapshot-adapter')
 const { createPdfFromJpegPages } = require('../pages/records/report-pdf')
+const { decorateCameraResult, buildCameraResultText } = require('../pages/common/camera-result')
+const { cameras } = require('../data/cameras')
+const { resolveLibraryOptics } = require('../utils/camera-fov')
 
 for (const preferences of [
   { sceneMode: 'ground', heightMode: 'auto' },
@@ -14,6 +17,8 @@ for (const preferences of [
   { sceneMode: 'plane', heightMode: 'auto' },
   { sceneMode: 'plane', heightMode: 'fixed' },
   { cameraModel: 'TS-0650JSM', viewIndex: 1 },
+  { cameraModel: 'TS-0650JSM', viewIndex: 1, sceneMode: 'plane', heightMode: 'fixed',
+    planeWidthText: '6', planeHeightText: '2.5', planeBottomHeightText: '0.8', fixedCameraHeightText: '1.0010' },
   { heightMode: 'fixed', groundWidthText: '1.629', groundDepthText: '9.591', subjectHeightText: '1.697', fixedCameraHeightText: '8.258' },
   { cameraCalculationVersion: 1 },
 ]) {
@@ -30,13 +35,18 @@ for (const preferences of [
       else assert.equal(payload.preferences[key], value)
     }
     if (preferences.viewIndex) assert.equal(presentation.statusKind, 'horizontal-reference')
-    if (preferences.fixedCameraHeightText) assert.equal(presentation.statusKind, 'display-unverified')
-    const { id } = createProject('摄像机与线路')
+    if (preferences.fixedCameraHeightText && !(preferences.cameraModel === 'TS-0650JSM' && preferences.viewIndex === 1)) {
+      assert.equal(presentation.statusKind, 'display-unverified')
+    }
+    const { id } = createProject('摄像机项目')
     addRecordToProject(payload, id)
-    assert.ok(saveProjectWiring(id, {
-      type: 'upsert',
-      line: { fromDevice: '调音台', fromPort: '1', toPort: '2', buildType: 'finished', cableType: 'balanced', status: 'pending' },
-    }, 0).ok)
+    const projectsWithLegacySchedule = env.storage.get('audioTool.projects.v1')
+    const legacyProject = projectsWithLegacySchedule.find((project) => project.id === id)
+    legacyProject.wiringSchedule = {
+      version: 1, revision: 1, nextNumber: 2, devices: [],
+      lines: [{ id: 'legacy-camera-line', code: 'L001', fromDevice: '调音台', toDevice: '音箱', fromPort: '1', toPort: '2' }],
+    }
+    env.storage.set('audioTool.projects.v1', projectsWithLegacySchedule)
     const texts = []
     const createCanvas = env.wx.createCanvasContext
     env.wx.createCanvasContext = () => {
@@ -50,8 +60,10 @@ for (const preferences of [
     const items = getProjectReportSections(report.reportSource).flatMap(section => section.items)
     const item = items.find(entry => entry.record?.module === 'camera')
     assert.equal(item.record.resultText, payload.resultText)
-    const before = structuredClone(env.storage)
-    assert.ok(items.some(entry => entry.type === 'wiring'))
+    assert.equal(Object.hasOwn(report.reportSource.project, 'wiringSchedule'), false)
+    assert.deepEqual(items.map((entry) => entry.type), ['calculation'])
+    const storageAfterLoad = structuredClone(env.storage)
+
     report.updateSelection(items.map(entry => entry.id))
     env.flushNextTicks()
     report.generateReport()
@@ -63,10 +75,19 @@ for (const preferences of [
       env.flushNextTicks()
     }
     assert.equal(report.data.mode, 'preview', report.data.pageStatus)
-    assert.deepEqual(env.storage, before)
-    assert.ok(report._buildingPayload.pages.some(page => page.lines.some(line => line.style === 'wiring-table-row')))
+    assert.deepEqual(env.storage, storageAfterLoad, 'report generation does not mutate the retired project snapshot')
+    assert.equal(Object.hasOwn(report._buildingPayload, 'selectedSchedule'), false)
+    assert.equal(report._buildingPayload.selectedTypes.includes('wiring'), false)
+    assert.equal(JSON.stringify(report._buildingPayload).includes('legacy-camera-line'), false)
     for (const value of [presentation.distanceText, presentation.heightDisplayText, presentation.aimValue, presentation.statusText]) {
       assert.ok(texts.join('').includes(value), value)
+    }
+    if (preferences.cameraModel === 'TS-0650JSM' && preferences.sceneMode === 'plane') {
+      assert.equal(presentation.distanceText, '7.51 m')
+      assert.ok(item.record.resultText.includes('目标平面边界保持输入值'))
+      assert.ok(item.record.resultText.includes('求解目标面水平距离'))
+      assert.ok(texts.join('').includes('水平覆盖下界 · 目标平面'))
+      assert.ok(texts.join('').includes('镜头中心 → 目标平面（水平）'))
     }
     if (preferences.sceneMode === 'ground' && preferences.heightMode === 'auto') {
       await checkMixedProjectPdf(env.wx, report)
@@ -83,6 +104,66 @@ for (const preferences of [
     }
   })
 }
+
+test('6.1.1 平面旧计算行精确识别并按当前精度导出', () => {
+  const env = createDelayedEnvironment()
+  const preferences = { cameraModel: 'TV-6124HK', sceneMode: 'plane', heightMode: 'fixed',
+    planeWidthText: '6', planeHeightText: '2.5', planeBottomHeightText: '0.8', fixedCameraHeightText: '3.001' }
+  env.storage.set('audioTool.camera.preferences', preferences)
+  const tool = env.loadPage('pages/camera/camera.js')
+  tool.onLoad()
+  env.flushNextTicks()
+  const payload = tool.getRecordPayload()
+  const oldText = buildCameraResultText(tool.data.result, { legacyPlaneCalculationText: true })
+  assert.notEqual(oldText, payload.resultText, '6.1.1 fixture differs only in the former plane calculation wording')
+  assert.match(oldText, /场地纵深保持输入值/)
+  assert.match(oldText, /求解前沿退距/)
+  const item = { type: 'calculation', record: { ...payload, resultText: oldText } }
+  const canvas = env.wx.createCanvasContext()
+  const plan = buildReportImageTasks(item, '', canvas)
+  assert.ok(plan.ok, plan.error)
+  const texts = []
+  canvas.fillText = value => texts.push(String(value))
+  plan.tasks[0].drawSegment(canvas, 0, plan.tasks[0].height)
+  assert.ok(texts.join('').includes('4.77 m'), '6.1.1 text uses the current displayed distance in the report')
+  assert.deepEqual(item.record.preferences, payload.preferences, 'saved preferences remain unchanged')
+  assert.equal(item.record.resultText, oldText, 'saved historical text remains unchanged')
+  assert.equal(buildReportImageTasks({ ...item, record: { ...item.record, resultText: `${oldText}!` } }, '', canvas).ok, false)
+})
+
+test('平面旧精度文本只按完整历史文本识别并保留原展示距离', () => {
+  const env = createDelayedEnvironment()
+  const preferences = { cameraModel: 'TV-6124HK', sceneMode: 'plane', heightMode: 'fixed',
+    planeWidthText: '6', planeHeightText: '2.5', planeBottomHeightText: '0.8', fixedCameraHeightText: '3.001' }
+  env.storage.set('audioTool.camera.preferences', preferences)
+  const tool = env.loadPage('pages/camera/camera.js')
+  tool.onLoad()
+  env.flushNextTicks()
+  const payload = tool.getRecordPayload()
+  const oldResult = structuredClone(tool.data.result)
+  const camera = cameras.find(item => item.model === preferences.cameraModel)
+  const fov = resolveLibraryOptics(camera, 0)
+  const presentation = { statusKind: 'legacy-snapshot', recommendationAllowed: false,
+    distanceMeters: oldResult.primaryDistanceMeters, distanceText: `${oldResult.primaryDistanceMeters} m` }
+  decorateCameraResult(oldResult, camera, fov, preferences, presentation)
+  const oldText = buildCameraResultText(oldResult)
+  assert.notEqual(oldText, payload.resultText, 'legacy precision fixture differs from the current presentation')
+  assert.match(oldText, /摄像机距目标平面：4.76 m/)
+  const item = { type: 'calculation', record: { ...payload, resultText: oldText } }
+  const canvas = env.wx.createCanvasContext()
+  const plan = buildReportImageTasks(item, '', canvas)
+  assert.ok(plan.ok, plan.error)
+  const texts = []
+  canvas.fillText = value => texts.push(String(value))
+  plan.tasks[0].drawSegment(canvas, 0, plan.tasks[0].height)
+  assert.ok(texts.join('').includes('4.76 m'), 'legacy report keeps the exact historical distance')
+  assert.ok(texts.join('').includes('旧版展示值，未按当前展示精度校核，请勿据此安装。'))
+  assert.ok(!texts.join('').includes('摄像机安装建议'))
+  const tamperedText = oldText.replace('摄像机距目标平面：4.76 m', '摄像机距目标平面：4.77 m')
+  assert.notEqual(tamperedText, oldText)
+  assert.equal(buildReportImageTasks({ ...item, record: { ...item.record, resultText: tamperedText } }, '', canvas).ok, false,
+    'a changed legacy distance fails complete-text verification')
+})
 
 async function checkMixedProjectPdf(wx, report) {
   // 模拟微信 Canvas 2D 和文件系统，使用页面自己的 JPEG 转换流程与 PDF 写入器。
@@ -118,7 +199,7 @@ async function checkMixedProjectPdf(wx, report) {
   report.generateReportPdf()
   await report._pdfPromise
   const { reportPdfPath, pdfStatusText } = report.data
-  assert.match(reportPdfPath, /^\/user\/摄像机与线路-项目报告-.+\.pdf$/, pdfStatusText)
+  assert.match(reportPdfPath, /^\/user\/摄像机项目-项目报告-.+\.pdf$/, pdfStatusText)
   assert.deepEqual([...files.keys()], [reportPdfPath])
   assert.equal(jpegCount, pageCount)
   const pdf = Buffer.from(files.get(reportPdfPath)).toString('latin1')
@@ -168,6 +249,8 @@ test('旧版展示格式保留原始距离，拒绝替换值与损坏的参数',
   const { createReportQaStorage, projectId } = require('./homepage-refactor-2026-10-18/revision-2/qa-report-seed.cjs')
   for (const [key, value] of Object.entries(createReportQaStorage())) env.storage.set(key, value)
   const saved = structuredClone(env.storage)
+  const expectedProjects = saved.get('audioTool.projects.v1')
+  expectedProjects.forEach((project) => { delete project.wiringSchedule })
   const items = getProjectReportSections(loadProjectReportSource(projectId)).flatMap(section => section.items)
   const { record } = items.find(entry => entry.record?.module === 'camera')
   const before = structuredClone(record)
@@ -185,6 +268,7 @@ test('旧版展示格式保留原始距离，拒绝替换值与损坏的参数',
   assert.match(drawn, /旧版展示值.*请勿据此安装/)
   assert.doesNotMatch(drawn, /4\.66 m|摄像机安装建议/)
   assert.deepEqual(record, before)
+  assert.ok(env.storage.get('audioTool.projects.v1').every((project) => !Object.hasOwn(project, 'wiringSchedule')))
   assert.deepEqual(env.storage, saved)
   assert.equal(build({ ...record, resultText: record.resultText.replace('4.65 m', '4.66 m') }).ok, false)
   for (const patch of [{ cameraModel: 'unknown' }, { viewLabel: '错误' }, { groundWidthText: '' },

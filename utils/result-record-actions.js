@@ -94,12 +94,18 @@ function togglePageFavorite(page) {
   const wasFavorite = Boolean(getFavoriteByPayload(payload))
   const record = toggleFavorite(payload)
   const currentFavorite = Boolean(record?.favorite)
-  const removedFavorite = wasFavorite && !record && !getFavoriteByPayload(payload)
   if (wasFavorite && currentFavorite) {
     showToast('取消收藏失败，原收藏仍然保留')
     return false
   }
-  if (!record && !removedFavorite) {
+  if (wasFavorite && !record) {
+    const remainingFavorite = getFavoriteByPayload(payload)
+    page.setData({ currentFavorite: Boolean(remainingFavorite) })
+    vibrate('medium')
+    showToast(remainingFavorite ? '已移除一条，仍有相同收藏' : '已取消收藏')
+    return true
+  }
+  if (!record) {
     showToast('保存失败，请检查本地存储')
     return
   }
@@ -126,7 +132,7 @@ function saveEditorRecord(page, saveAs = false, onComplete = () => {}) {
     }
     session = page._resultEditorSession
   }
-  const pendingSave = session.pendingSave || null
+  let pendingSave = session.pendingSave || null
   const effectiveSaveAs = pendingSave ? pendingSave.saveAs : saveAs === true
   const isExistingRecord = session.sourceKind === 'project-record' && Boolean(session.recordId)
   if (isExistingRecord && !effectiveSaveAs && !pendingSave && !isEditorDirty(page)) {
@@ -144,15 +150,37 @@ function saveEditorRecord(page, saveAs = false, onComplete = () => {}) {
     page._editorSavePending = false
     onComplete(success, record, details)
   }
+  const snapshot = getFreshWorkspace()
+  if (!snapshot) return finish(false)
+  const originProjectExists = Boolean(session.projectId
+    && snapshot.projects.some((project) => project.id === session.projectId))
+  const sourceRecord = session.recordId
+    ? snapshot.records.find((record) => record.id === session.recordId)
+    : null
+  const originRecordExists = Boolean(sourceRecord)
+  const invalidOrigin = Boolean(session.projectId && !originProjectExists)
+    || Boolean(session.sourceKind === 'project-record' && session.recordId && !originRecordExists)
+    || Boolean(session.resumeBaselineLocked === true && session.sourceKind === 'project-record'
+      && originProjectExists && sourceRecord && !sourceRecord.projectIds?.includes(session.projectId))
+  const resumedInvalidOrigin = session.resumeBaselineLocked === true && invalidOrigin
+
+  if (pendingSave) {
+    const committed = snapshot.records.find((record) => record.editorSaveToken === pendingSave.token)
+    if (committed) {
+      const sessionSaved = reconcilePendingEditorSave(page)
+      showToast(sessionSaved ? '记录已保存，编辑状态已同步' : '记录已保存；编辑状态同步失败，请重试')
+      return finish(sessionSaved, committed, { recordPersisted: true, sessionPersistenceError: !sessionSaved })
+    }
+  }
+
   const saveToProject = (projectId, projectName) => {
     if (!isPending()) return
     if (!isSaveCurrent(page, () => true, payloadSignature)) {
       showToast('输入内容已变化，请等待计算完成后重试')
       return finish(false)
     }
-    const operationSaveAs = page._resultEditorSession?.pendingSave
-      ? page._resultEditorSession.pendingSave.saveAs
-      : effectiveSaveAs
+    const operationSaveAs = Boolean(page._resultEditorSession?.pendingSave?.saveAs
+      || effectiveSaveAs || invalidOrigin)
     const preparedSave = prepareEditorSave(page, projectId, payloadSignature, operationSaveAs)
     if (!preparedSave) {
       showToast('编辑状态同步失败，未创建项目记录，请重试')
@@ -174,22 +202,25 @@ function saveEditorRecord(page, saveAs = false, onComplete = () => {}) {
     else showToast('记录已保存；编辑状态同步失败，请重试以完成同步')
     finish(sessionSaved, saved, { recordPersisted: true, sessionPersistenceError: !sessionSaved })
   }
-  const snapshot = getFreshWorkspace()
-  if (!snapshot) return finish(false)
   if (pendingSave) {
     const target = snapshot.projects.find((item) => item.id === pendingSave.projectId)
-    if (!target) {
-      showToast('上次保存的目标项目已不存在，编辑草稿仍保留')
-      return finish(false, null, { sessionPersistenceError: true })
+    if (!target || invalidOrigin) {
+      if (!reconcilePendingEditorSave(page)) {
+        showToast('上次保存状态无法核对，编辑草稿仍保留')
+        return finish(false, null, { sessionPersistenceError: true })
+      }
+      session = page._resultEditorSession
+      pendingSave = null
+    } else {
+      saveToProject(target.id, target.name)
+      return true
     }
-    saveToProject(target.id, target.name)
-    return true
   }
   const intendedProjectId = session.projectId || ''
   const intendedProject = intendedProjectId
     ? snapshot.projects.find((item) => item.id === intendedProjectId)
     : null
-  if (intendedProject) {
+  if (intendedProject && !resumedInvalidOrigin) {
     saveToProject(intendedProject.id, intendedProject.name)
     return true
   }
